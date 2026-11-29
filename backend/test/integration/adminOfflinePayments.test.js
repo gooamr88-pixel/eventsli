@@ -241,6 +241,53 @@ test('a paid sale at 0% is named, with the event and its rate now', async () => 
   assert.equal(list.body.meta.totals.byCurrency.USD.commissionCents, 1875, 'the 1.5% sale still counts');
 });
 
+test('Fees & payouts: card processing, Eventsli and the organizer, per event and across events', async () => {
+  // One card sale on the organizer's own Stripe account, as the checkout stores it.
+  const { data: card, error } = await supabase.from('orders').insert({
+    event_id: ids.eventId, organizer_id: ids.organizerId, channel: 'stripe', status: 'paid', currency: 'USD',
+    quantity: 1, subtotal_cents: 10000, event_tax_cents: 0, commission_cents: 150, commission_tax_cents: 0,
+    payment_fee_cents: 0, fee_bearer: 'organizer', buyer_total_cents: 10000, organizer_net_cents: 9530,
+    stripe_cost_cents: 320, charge_model: 'direct', stripe_account_id: 'acct_test_fees', paid_at: new Date().toISOString(),
+    guest_name: 'Card Buyer', guest_email: `card-${stamp}@eventsli-test.invalid`,
+  }).select('id').single();
+  assert.ifError(error);
+  ids.cardOrder = card.id;
+
+  const r = await ids.org('GET', `/events/${ids.eventId}/fees`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const f = r.body.data;
+  assert.equal(f.currency, 'USD');
+  assert.deepEqual(
+    { orders: f.card.orders, paid: f.card.buyersPaidCents, stripe: f.card.processingCents, eventsli: f.card.eventsliCents, keep: f.card.keepCents },
+    { orders: 1, paid: 10000, stripe: 320, eventsli: 150, keep: 9530 },
+  );
+  // Two Zelle sales of $1,250: one at 1.5% ($18.75), one at 0%.
+  assert.deepEqual(
+    { orders: f.offline.orders, paid: f.offline.buyersPaidCents, stripe: f.offline.processingCents, eventsli: f.offline.eventsliCents, keep: f.offline.keepCents },
+    { orders: 2, paid: 250000, stripe: 0, eventsli: 1875, keep: 248125 },
+  );
+  assert.equal(f.offline.owedCents, 1875);
+  assert.equal(f.totals.keepCents + f.totals.processingCents + f.totals.eventsliCents + f.totals.refundedCents, f.totals.buyersPaidCents);
+  assert.equal(f.rates.stripePct > 0, true);
+  assert.equal(f.examples[0].priceCents, 125000, "the event's own ticket price");
+  assert.equal(f.examples[0].offline.youGetCents, 125000, 'the event is at 0% now');
+
+  const all = await ids.org('GET', '/organizer/fees');
+  assert.equal(all.status, 200, JSON.stringify(all.body));
+  assert.equal(all.body.data.currencies.USD.totals.keepCents, f.totals.keepCents);
+  assert.equal(all.body.data.events[0].id, ids.eventId);
+
+  // The event summary's "net" counts a Zelle sale's commission once, not twice.
+  const { data: summary } = await supabase.rpc('event_sales_summary', { p_event_id: ids.eventId, p_days: 30 });
+  assert.equal(Number(summary.netCents), 9530 + 248125);
+
+  // Another organizer cannot read it.
+  const stranger = client();
+  await signUp(stranger, 'stranger');
+  const denied = await stranger('GET', `/events/${ids.eventId}/fees`);
+  assert.ok([403, 404].includes(denied.status), String(denied.status));
+});
+
 /** A buyer reserves one ticket to pay offline; returns the reservation id. */
 async function reserveOne(name) {
   const buyer = client();

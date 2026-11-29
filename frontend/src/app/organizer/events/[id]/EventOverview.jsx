@@ -16,6 +16,7 @@ import { useNowMinute } from '../../../hooks/useNowMinute';
 import { isComingSoon } from '../../../lib/comingSoon';
 import ComingSoonLive from './ComingSoonLive';
 import PartnersCard from './PartnersCard';
+import MoneyCard from './money/MoneyCard';
 import { PURCHASE_MODE_LABELS } from '../../../lib/purchaseModes';
 
 /**
@@ -175,6 +176,9 @@ function Overview({ event, refresh }) {
       )}
 
       {ticketed && !preLaunch && !teaser && <OverviewStats stats={stats} currency={event.currency} />}
+
+      {/* Who took what of the money (2026-11-29): Stripe, Eventsli, the organizer. */}
+      {ticketed && !teaser && <MoneyCard eventId={event.id} />}
 
       {preLaunch && <PreLaunch event={event} onChanged={refresh} />}
 

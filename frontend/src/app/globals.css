@@ -21960,3 +21960,79 @@ button.es-vb-doc__tile:focus-visible { outline: 3px solid var(--es-accent); outl
     .es-ledger__side { grid-column: 2; justify-items: start; text-align: start; padding-top: 0; }
   }
 }
+
+/* ─── Fees & payouts (2026-11-29) ─────────────────────────────────────────
+   Owner: "the organizer does not know what Stripe or card fees take and what
+   Eventsli takes". One bar to scale, a statement per way of selling, the
+   rules in words. Four parts, four fixed hues: you keep = success green,
+   card processing = Stripe's indigo, Eventsli = the brand coral, refunds =
+   neutral grey. Each is also named and numbered, never colour alone. ─── */
+@layer components {
+  .es-split { display: grid; gap: 0.9rem; }
+  .es-split__headline { margin: 0; font-size: var(--es-text-md); color: var(--es-text-muted); }
+  .es-split__headline b {
+    font-family: var(--es-font-display); font-size: clamp(1.6rem, 1.2rem + 1.4vw, 2.25rem); font-weight: 900;
+    color: var(--es-text); margin-inline: 0.25rem;
+  }
+  .es-split__bar {
+    display: flex; gap: 3px; height: 1.1rem; overflow: hidden; border-radius: var(--es-radius-full);
+    background: color-mix(in srgb, var(--es-text) 6%, transparent);
+  }
+  .es-split--compact .es-split__bar { height: 0.7rem; }
+  .es-split__seg { flex-basis: 0; min-width: 4px; }
+  .es-split__seg:first-child { border-start-start-radius: inherit; border-end-start-radius: inherit; }
+  .es-split__seg:last-child { border-start-end-radius: inherit; border-end-end-radius: inherit; }
+  .es-split [data-tone="keep"] { --es-split-hue: var(--es-success); }
+  .es-split [data-tone="card"] { --es-split-hue: #635bff; }
+  .es-split [data-tone="eventsli"] { --es-split-hue: var(--es-brand-coral, var(--es-accent)); }
+  .es-split [data-tone="refund"] { --es-split-hue: color-mix(in srgb, var(--es-text) 35%, transparent); }
+  .es-split__seg { background: var(--es-split-hue); }
+
+  .es-split__legend {
+    display: grid; gap: 0.5rem 1.25rem; margin: 0;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  }
+  .es-split__item { display: grid; gap: 0.15rem; min-width: 0; }
+  .es-split__item dt { display: flex; align-items: center; gap: 0.45rem; font-size: var(--es-text-sm); color: var(--es-text-muted); }
+  .es-split__swatch { flex: none; width: 0.7rem; height: 0.7rem; border-radius: 3px; background: var(--es-split-hue); }
+  .es-split__item dd { display: flex; align-items: baseline; gap: 0.5rem; margin: 0; padding-inline-start: 1.15rem; }
+  .es-split__item dd b { font-weight: 800; color: var(--es-text); }
+  .es-split__item dd span { font-size: var(--es-text-xs); color: var(--es-text-subtle); }
+  .es-split--compact .es-split__legend { gap: 0.35rem 1rem; }
+  .es-split--compact .es-split__item dd b { font-weight: 700; }
+
+  .es-statement { display: grid; gap: 0; margin: 0; }
+  .es-statement__row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1rem; align-items: start;
+    padding: 0.7rem 0; border-top: 1px solid var(--es-border);
+  }
+  .es-statement__row:first-child { border-top: 0; padding-top: 0; }
+  .es-statement__row dt { display: grid; gap: 0.15rem; min-width: 0; }
+  .es-statement__label { font-weight: 600; color: var(--es-text); }
+  .es-statement__note { font-size: var(--es-text-xs); color: var(--es-text-muted); overflow-wrap: anywhere; }
+  .es-statement__row dd { margin: 0; font-weight: 700; color: var(--es-text); white-space: nowrap; }
+  .es-statement__row[data-tone="card"] dd { color: #4b44d6; }
+  .es-statement__row[data-tone="eventsli"] dd { color: var(--es-accent); }
+  .es-statement__row[data-tone="refund"] dd { color: var(--es-text-muted); }
+  .es-statement__row[data-strong] { border-top: 2px solid var(--es-text); margin-top: 0.15rem; }
+  .es-statement__row[data-strong] .es-statement__label { font-weight: 800; }
+  .es-statement__row[data-strong] dd { font-size: var(--es-text-lg); font-weight: 900; color: var(--es-success); }
+  .es-statement__aside {
+    display: flex; align-items: flex-start; gap: 0.4rem; margin: 0.6rem 0 0; padding: 0.6rem 0.75rem;
+    border-radius: var(--es-radius-md); background: color-mix(in srgb, var(--es-text) 4%, transparent);
+    font-size: var(--es-text-xs); color: var(--es-text-muted);
+  }
+  .es-statement__aside svg { flex: none; margin-top: 0.1rem; }
+
+  .es-feerules { display: grid; gap: 1rem; margin: 0; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); }
+  .es-feerules > div { display: grid; gap: 0.35rem; padding: 0.9rem 1rem; border: 1px solid var(--es-border); border-radius: var(--es-radius-lg); }
+  .es-feerules dt { display: flex; align-items: center; gap: 0.45rem; font-weight: 700; color: var(--es-text); }
+  .es-feerules dt svg { color: var(--es-accent); }
+  .es-feerules dd { margin: 0; font-size: var(--es-text-sm); color: var(--es-text-muted); line-height: 1.55; }
+  .es-feerules dd b { color: var(--es-text); }
+
+  :root[data-theme="dark"] .es-statement__row[data-tone="card"] dd { color: #a5a0ff; }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) .es-statement__row[data-tone="card"] dd { color: #a5a0ff; }
+  }
+}

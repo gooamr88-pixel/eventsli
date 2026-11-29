@@ -30,6 +30,7 @@ const FAMILIES = [
       { key: 'orders', label: 'Orders', suffix: '/orders' },
       { key: 'offline', label: 'Offline payments', suffix: '/offline' },
       { key: 'commission', label: 'Commission', suffix: '/commission' },
+      { key: 'money', label: 'Fees & payouts', suffix: '/money' },
     ],
   },
   {

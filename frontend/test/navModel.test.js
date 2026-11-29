@@ -412,6 +412,8 @@ describe('the simpler organizer sidebar', () => {
     expect(lit('/offline')).toEqual(['orders']);
     expect(lit('/commission/invoices/abc')).toEqual(['orders']);
     expect(lit('/devices')).toEqual(['staff']);
+    // Fees & payouts (2026-11-29) is its own row, so organizers find it.
+    expect(lit('/money')).toEqual(['money']);
   });
 
   test('setup counts only what is required for this event', () => {
@@ -424,7 +426,7 @@ describe('the simpler organizer sidebar', () => {
 
   test('the tabs on top of each family', () => {
     const tabs = (suffix, event) => sectionTabsFor(`/organizer/events/${EVENT}${suffix}`, EVENT, event);
-    expect(tabs('/orders').tabs.map((t) => t.key)).toEqual(['orders', 'offline', 'commission']);
+    expect(tabs('/orders').tabs.map((t) => t.key)).toEqual(['orders', 'offline', 'commission', 'money']);
     expect(tabs('/commission/invoices/abc').tabs.find((t) => t.current).key).toBe('commission');
     expect(tabs('/staff').tabs.map((t) => t.key)).toEqual(['staff', 'devices']);
     // General admission sells no tables, so Tickets has one tab — and no strip.

@@ -86,6 +86,8 @@ router.get(
 
 // Sold, capacity and revenue per event, for the cards on "Your events".
 router.get('/event-figures', requireAuth, requireRole('organizer'), stats.organizerEventFigures);
+// Fees & payouts across every event, per currency (2026-11-29).
+router.get('/fees', requireAuth, requireRole('organizer'), require('../controllers/feeReportController').forOrganizer);
 
 // A banned organizer keeps READING their profile and payouts, but cannot
 // rename themselves or start a payout account — the same line the event

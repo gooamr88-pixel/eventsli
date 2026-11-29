@@ -553,6 +553,8 @@ router.post(
 
 router.get('/:eventId/manual-sales', verifyEventOwner, manual.listSales);
 router.get('/:eventId/commission', verifyEventOwner, manual.debt);
+// Fees & payouts (2026-11-29): card processing, Eventsli and the organizer, from the orders.
+router.get('/:eventId/fees', verifyEventOwner, require('../controllers/feeReportController').forEvent);
 
 // ─── Offline checkout (phase 2) — the organizer's side ─────────────────────
 const offlineCtrl = require('../controllers/offlineCheckoutController');

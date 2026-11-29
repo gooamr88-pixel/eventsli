@@ -15,6 +15,7 @@ import OrganizerNotices from '../OrganizerNotices';
 import { GettingStarted } from './DashboardPanels';
 import { RevenueOverview, NeedsYou, QuickActions } from './OverviewPanels';
 import YourEvents from './YourEvents';
+import FeesOverview from './FeesOverview';
 import { EventPerformance, TicketsByType, AttendeesByLocation } from './InsightPanels';
 import { currencyFor } from '../../lib/markets';
 
@@ -182,6 +183,9 @@ export default function Dashboard() {
               <QuickActions focus={data.upcoming?.[0] || insights?.eventList?.[0] || null} />
             </div>
           </div>
+
+          {/* Who took what of the money, every event (2026-11-29). */}
+          <FeesOverview currency={currency} />
 
           <YourEvents events={insights?.eventList} />
 

@@ -103,6 +103,8 @@ const MIGRATIONS = [
   ['20261224090000_log_management.sql', fn('log_archive')],
   // Archive / delete offline reservations (2026-11-29): the lists select archived_at.
   ['20261225090000_offline_archive_delete.sql', col('offline_payments', 'archived_at')],
+  // Zelle commission counted once in "net" (2026-11-29).
+  ['20261226090000_offline_net_once.sql', body('event_sales_summary', "manual_source = 'door'")],
 ];
 
 const EXTRA = [

@@ -227,6 +227,9 @@ export function organizerNavGroups({
         // find it. Shown for an event that takes offline payments (or has
         // some), with the number waiting for approval beside it.
         ...(offline?.show ? [{ ...item('offline', 'Offline payments', 'cash', '/offline'), badge: offline.awaiting > 0 ? offline.awaiting : null }] : []),
+        // FEES & PAYOUTS, its own row (owner, 2026-11-29: organizers did not know
+        // what Stripe takes and what Eventsli takes). Also a tab beside Orders.
+        item('money', 'Fees & payouts', 'coins', '/money'),
         item('share', 'Share & QR', 'qr', '/share'),
         item('promos', 'Discounts', 'tag', '/promos'),
         // Whose guest each buyer is, and their hosts (2026-11-23).
