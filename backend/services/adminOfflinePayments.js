@@ -69,12 +69,15 @@ function applyFilters(query, { organizerId, eventId, since, search }) {
 async function totalsFor(filters) {
   const rows = await fetchAll(({ from, to }, first) => applyFilters(
     supabase.from('offline_payments')
-      .select('id, status, currency, amount_cents, breakdown', first ? { count: 'exact' } : undefined),
+      .select('id, status, currency, amount_cents, breakdown, event_id', first ? { count: 'exact' } : undefined),
     filters,
   ).order('id').range(from, to), { what: 'offline payments' });
 
   const byCurrency = {};
   const byStatus = Object.fromEntries(STATUSES.map((s) => [s, 0]));
+  // Paid sales that earned Eventsli nothing, by event (2026-11-29: $2,450 of
+  // Zelle sales showed $0.00 owed — the event was at 0% when they sold).
+  const uncharged = new Map();
   for (const r of rows) {
     byStatus[r.status] = (byStatus[r.status] || 0) + 1;
     const t = byCurrency[r.currency] || (byCurrency[r.currency] = {
@@ -84,12 +87,31 @@ async function totalsFor(filters) {
       t.paidCents += cents(r.amount_cents);
       t.paidCount += 1;
       t.commissionCents += commissionOf(r);
+      if (commissionOf(r) === 0 && cents(r.amount_cents) > 0) {
+        const u = uncharged.get(r.event_id) || { eventId: r.event_id, currency: r.currency, count: 0, paidCents: 0 };
+        u.count += 1;
+        u.paidCents += cents(r.amount_cents);
+        uncharged.set(r.event_id, u);
+      }
     } else if (r.status === 'awaiting') {
       t.awaitingCents += cents(r.amount_cents);
       t.awaitingCount += 1;
     }
   }
-  return { count: rows.length, byStatus, byCurrency };
+
+  const events = await namesFor('events', 'title, commission_pct, commission_fixed_cents', [...uncharged.keys()]);
+  const noCommission = [...uncharged.values()].map((u) => {
+    const ev = events.get(u.eventId);
+    return {
+      ...u,
+      title: ev?.title || null,
+      // The rate NOW — if still 0, every future sale is uncharged too.
+      commissionPct: Number(ev?.commission_pct) || 0,
+      commissionFixedCents: cents(ev?.commission_fixed_cents),
+    };
+  }).sort((a, b) => b.paidCents - a.paidCents);
+
+  return { count: rows.length, byStatus, byCurrency, noCommission };
 }
 
 async function namesFor(table, column, ids) {

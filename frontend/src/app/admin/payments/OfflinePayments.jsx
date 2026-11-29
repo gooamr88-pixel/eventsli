@@ -9,7 +9,7 @@ import { PageHeader, Panel } from '../../components/ui/Page';
 import { Segmented, SearchBox, Pagination } from '../../components/ui/Filters';
 import DataTable from '../../components/ui/DataTable';
 import { Kpi, KpiRow } from '../../components/ui/Kpi';
-import { Loading, ErrorNotice } from '../../components/Feedback';
+import { Loading, ErrorNotice, Notice } from '../../components/Feedback';
 import NavIcon from '../../components/shell/NavIcon';
 
 /**
@@ -55,11 +55,27 @@ const ACTION_LABEL = {
   'order.refunded': 'Order refunded — commission reversed',
 };
 
-/** One figure per currency, side by side — CAD and USD are never summed. */
+/**
+ * One figure per currency, ONE PER LINE — CAD and USD are never summed. A
+ * currency with nothing in it is left out (2026-11-29: "$2,450.00 · CA$0.0"
+ * ran off the tile); if every one is zero, the busiest currency's zero shows.
+ */
 function perCurrency(byCurrency, key) {
   const entries = Object.entries(byCurrency || {});
   if (!entries.length) return '—';
-  return entries.map(([currency, t]) => formatMoney(t[key], currency)).join(' · ');
+  const shown = entries.filter(([, t]) => Number(t[key]) > 0);
+  const lines = shown.length
+    ? shown
+    : [[...entries].sort((a, b) => Number(b[1].paidCents || 0) - Number(a[1].paidCents || 0))[0]];
+  return lines.map(([currency, t]) => (
+    <span key={currency} className="block">{formatMoney(t[key], currency)}</span>
+  ));
+}
+
+/** "1.5%", "1.5% + $0.50 a ticket", or "0%". */
+function rateText(pct, fixedCents, currency) {
+  const p = `${Number(pct) || 0}%`;
+  return fixedCents > 0 ? `${p} + ${formatMoney(fixedCents, currency)} a ticket` : p;
 }
 
 const who = (p) => (p ? [p.name, p.email && `(${p.email})`].filter(Boolean).join(' ') : null);
@@ -105,6 +121,26 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
           <Kpi icon="clock" label="Awaiting payment" value={perCurrency(totals.byCurrency, 'awaitingCents')} note={`${totals.byStatus?.awaiting ?? 0} reservations holding seats`} />
           <Kpi icon="list" label="All reservations" value={(totals.count ?? 0).toLocaleString()} note="Every state, these filters" />
         </KpiRow>
+      )}
+
+      {totals?.noCommission?.length > 0 && (
+        <Notice tone="danger" title="Paid sales that earned Eventsli no commission">
+          <p>
+            These events were set to 0% commission when the organizer marked the payments as paid, so nothing is owed on
+            them. Set the commission on each event under <strong>Fees, tax and commission</strong>. That applies to sales from then on; sales
+            already made keep the rate they were sold at.
+          </p>
+          <ul className="fx-stack fx-stack--sm mt-2">
+            {totals.noCommission.map((u) => (
+              <li key={u.eventId}>
+                <Link href={`/admin/events/${u.eventId}`} className="text-accent">{u.title || 'Event'}</Link>
+                {' — '}{u.count} paid {u.count === 1 ? 'sale' : 'sales'}, {formatMoney(u.paidCents, u.currency)}.
+                {' '}Commission now: <strong>{rateText(u.commissionPct, u.commissionFixedCents, u.currency)}</strong>
+                {u.commissionPct === 0 && !u.commissionFixedCents ? ' — future sales will not be charged either.' : '.'}
+              </li>
+            ))}
+          </ul>
+        </Notice>
       )}
 
       <Segmented label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={STATUSES} />
@@ -184,8 +220,12 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
                     <span className={`es-nums ${r.commissionOwed ? 'text-ink' : 'text-muted line-through'}`}>
                       {formatMoney(r.commissionCents, r.currency)}
                     </span>
-                    {r.commissionOwed && r.commissionCents === 0 && (
-                      <span className="text-xs text-danger">0% on this event</span>
+                    {r.commissionOwed && r.commissionCents === 0 ? (
+                      <span className="text-xs text-danger">Sold at 0%</span>
+                    ) : r.event?.commissionPct !== undefined && (
+                      <span className="text-xs text-muted">
+                        Event at {rateText(r.event.commissionPct, r.event.commissionFixedCents, r.currency)}
+                      </span>
                     )}
                   </span>
                 ),

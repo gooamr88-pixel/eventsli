@@ -214,6 +214,32 @@ test('the commission is owed on the overview and ready to invoice', async () => 
   assert.ok(overview.body.data.receivables.USD.uninvoicedCents >= 1875);
 });
 
+test('a paid sale at 0% is named, with the event and its rate now', async () => {
+  // The owner's case: $2,450 of Zelle sales, $0.00 owed — the event at 0%.
+  await supabase.from('events').update({ commission_pct: 0 }).eq('id', ids.eventId);
+  const buyer = client();
+  const hold = await buyer('POST', `/public/events/${ids.slug}/hold`, { lines: [{ tierId: ids.tierId, quantity: 1 }] });
+  assert.equal(hold.status, 201, JSON.stringify(hold.body));
+  const res = await buyer('POST', `/public/reservations/${hold.body.data.reservationId}/offline`, {
+    methodId: ids.methodId, name: 'Adam Buyer', email: `buyer-${randomUUID().slice(0, 8)}@eventsli-test.invalid`,
+    acceptTerms: true, signature: { method: 'typed', name: 'Adam Buyer' },
+  }, { 'x-access-token': hold.body.data.reservationToken });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  const paid = await ids.org('POST', `/events/${ids.eventId}/offline-payments/${res.body.data.id}/confirm`, { amountCents: 125000 });
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+
+  const list = await ids.admin('GET', `/admin/offline-payments?organizerId=${ids.organizerId}`);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  const free = list.body.data.find((r) => r.id === res.body.data.id);
+  assert.equal(free.commissionCents, 0);
+  assert.equal(free.event.commissionPct, 0);
+  assert.deepEqual(list.body.meta.totals.noCommission, [{
+    eventId: ids.eventId, currency: 'USD', count: 1, paidCents: 125000,
+    title: `Zelle Gala ${stamp}`, commissionPct: 0, commissionFixedCents: 0,
+  }]);
+  assert.equal(list.body.meta.totals.byCurrency.USD.commissionCents, 1875, 'the 1.5% sale still counts');
+});
+
 test('only admins can read it', async () => {
   const r = await ids.org('GET', '/admin/offline-payments');
   assert.equal(r.status, 403);

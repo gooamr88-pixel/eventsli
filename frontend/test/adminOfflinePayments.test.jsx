@@ -54,17 +54,35 @@ describe('Offline payments (admin)', () => {
     expect(screen.getByText('Commission owed').closest('.es-kpi').textContent).toContain('$18.75');
   });
 
-  it('flags a paid sale that earned no commission', () => {
+  it('names the events whose paid sales earned no commission, and drops empty currencies from the tiles', () => {
     answers = {
       '/admin/offline-payments': {
-        data: [row({ commissionCents: 0 })],
+        data: [row({ commissionCents: 0, event: { id: 'ev1', title: 'Houston Gala', commissionPct: 0, commissionFixedCents: 0 } })],
         pagination: { page: 1, totalPages: 1, total: 1 },
-        meta: { totals: { count: 1, byStatus: { paid: 1 }, byCurrency: { USD: { paidCents: 125000, commissionCents: 0, awaitingCents: 0 } } } },
+        meta: {
+          totals: {
+            count: 9,
+            byStatus: { paid: 3 },
+            byCurrency: {
+              USD: { paidCents: 245000, commissionCents: 0, awaitingCents: 0 },
+              CAD: { paidCents: 0, commissionCents: 0, awaitingCents: 0 },
+            },
+            noCommission: [{ eventId: 'ev1', title: 'Houston Gala', currency: 'USD', count: 3, paidCents: 245000, commissionPct: 0, commissionFixedCents: 0 }],
+          },
+        },
       },
       '/admin/organizers': { data: [] },
     };
     render(<OfflinePayments />);
-    expect(screen.getByText('0% on this event')).toBeInTheDocument();
+    expect(screen.getByText('Sold at 0%')).toBeInTheDocument();
+    const paidTile = screen.getByText('Paid', { selector: '.es-kpi__label' }).closest('.es-kpi');
+    expect(paidTile.textContent).toContain('$2,450.00');
+    expect(paidTile.textContent).not.toContain('CA$');
+    // Every currency zero: one figure, the busiest currency's.
+    expect(screen.getByText('Commission owed').closest('.es-kpi').querySelector('.es-kpi__value').textContent).toBe('$0.00');
+    const warning = screen.getByText('Paid sales that earned Eventsli no commission').closest('[role]');
+    expect(warning.textContent).toMatch(/Houston Gala — 3 paid sales, \$2,450\.00/);
+    expect(warning.textContent).toMatch(/future sales will not be charged either/);
   });
 });
 
