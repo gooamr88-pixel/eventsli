@@ -65,6 +65,8 @@ export default function Audit() {
             <button type="button" className="es-btn es-btn--secondary es-btn--sm" onClick={exportAll} disabled={exporting}>
               <NavIcon name="download" size={16} />{exporting ? 'Preparing…' : 'Download CSV'}
             </button>
+            {/* Every other log, and archives (2026-11-29). */}
+            <Link href="/admin/logs" className="es-btn es-btn--secondary es-btn--sm">All logs &amp; archives</Link>
             {user?.isSuperAdmin && (
               <button type="button" className="es-btn es-btn--danger es-btn--sm" onClick={() => setClearing(true)}>
                 <NavIcon name="trash" size={16} />Clear log…

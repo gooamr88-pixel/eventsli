@@ -99,6 +99,8 @@ const MIGRATIONS = [
   // seat_index and the numbering columns; without the new save_venue_map the
   // numbering would be ignored. Check the function, the last thing it writes.
   ['20261223090000_seat_numbering.sql', body('save_venue_map', 'seat numbers cannot change')],
+  // Admin › Logs (2026-11-29): the page and the daily job read these.
+  ['20261224090000_log_management.sql', fn('log_archive')],
 ];
 
 const EXTRA = [

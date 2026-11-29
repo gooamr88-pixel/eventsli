@@ -25,5 +25,7 @@ router.use(require('./templateRoutes'));
 router.use(require('./venueMapRoutes'));
 router.use(require('./demoRoutes'));
 router.use(require('./vipRoutes'));
+// Every platform log: download, archive, delete (2026-11-29).
+router.use(require('./logRoutes'));
 
 module.exports = router;

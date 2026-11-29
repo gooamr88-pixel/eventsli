@@ -28,6 +28,8 @@ next-env.d.ts
 
 # ── Logs ─────────────────────────────────────────────────────────────────
 logs/
+# …but not the Admin › Logs page, which is source code (2026-11-29).
+!/frontend/src/app/admin/logs/
 *.log
 npm-debug.log*
 yarn-error.log*

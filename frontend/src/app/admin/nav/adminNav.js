@@ -78,6 +78,8 @@ export function adminNavGroups() {
       items: [
         { key: 'settings', label: 'Settings', icon: 'settings', href: '/admin/settings' },
         { key: 'audit', label: 'Audit log', icon: 'list', href: '/admin/audit' },
+        // Every platform log: download, archive, delete (2026-11-29).
+        { key: 'logs', label: 'Logs & archives', icon: 'archive', href: '/admin/logs' },
       ],
     },
   ];

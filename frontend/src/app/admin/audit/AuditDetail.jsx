@@ -54,6 +54,15 @@ export const VERB_GROUPS = [
     // Never removed by a later clearing (settingsController.clearAudit).
     'audit.cleared': ['Cleared the audit log', 'es-pill--danger'],
   }],
+  // Admin › Logs (2026-11-29). Never removed by archiving or deleting.
+  ['Logs', {
+    'logs.downloaded': ['Downloaded a log', ''],
+    'logs.archived': ['Archived a log', 'es-pill--warning'],
+    'logs.deleted': ['Deleted log entries', 'es-pill--danger'],
+    'logs.rule_changed': ['Changed automatic archiving', ''],
+    'logs.archive_downloaded': ['Downloaded a log archive', ''],
+    'logs.archive_deleted': ['Deleted a log archive', 'es-pill--danger'],
+  }],
   ['Storefront', {
     'storefront.content_saved': ['Edited site content', ''],
     'storefront.sponsor_created': ['Added a sponsor', ''],
@@ -170,6 +179,23 @@ function detailLines(action, p) {
         `${Number(p.deleted || 0).toLocaleString('en')} ${p.deleted === 1 ? 'entry' : 'entries'} removed`,
         p.scope === 'older' && p.olderThanDays ? `Everything older than ${p.olderThanDays} days` : 'Everything before it',
       ];
+    case 'logs.downloaded':
+      return [
+        `${p.log === 'all' ? 'Every log' : words(String(p.log || ''))}, ${String(p.format || 'csv').toUpperCase()}`,
+        p.from || p.to ? `${p.from ? p.from.slice(0, 10) : 'start'} to ${p.to ? p.to.slice(0, 10) : 'now'}` : 'All dates',
+      ];
+    case 'logs.archived':
+    case 'logs.deleted': {
+      const n = Number(p.archived ?? p.deleted ?? 0);
+      return [
+        `${words(String(p.log || ''))}: ${n.toLocaleString('en')} ${n === 1 ? 'entry' : 'entries'} ${action === 'logs.archived' ? `archived in ${p.files || 0} ${p.files === 1 ? 'file' : 'files'}` : 'deleted'}`,
+        p.olderThanDays !== undefined ? `Older than ${p.olderThanDays} days${p.automatic ? ' (automatic)' : ''}` : null,
+      ].filter(Boolean);
+    }
+    case 'logs.rule_changed':
+      return [`${words(String(p.log || ''))}: ${p.autoArchiveDays ? `archive daily after ${p.autoArchiveDays} days` : 'automatic archiving off'}`];
+    case 'logs.archive_deleted':
+      return [`${words(String(p.log || ''))}: ${Number(p.entries || 0).toLocaleString('en')} entries`];
     case 'price.change': {
       // Amounts are minor units in the event's own currency. Entries since
       // 20261121090000 name it; older ones (all CAD or USD) do not, so they

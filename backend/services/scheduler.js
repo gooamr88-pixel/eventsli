@@ -197,6 +197,9 @@ const JOBS = [
   // ticket holder, keyed, so the ten-minute cadence never repeats one.
   { name: 'app-reminders', everyMs: 10 * 60_000, run: () => withLeaderLock('app-reminders', () => require('./attendeeNotifications').eventReminders(), 600), immediate: false },
   { name: 'scan-retention', everyMs: 24 * 3_600_000, run: () => require('./scanRetention').scheduled(withLeaderLock), immediate: false },
+  // Daily. Archives each log a super admin gave a rule to in Admin › Logs
+  // (services/logService.js, 2026-11-29). No rule, nothing happens.
+  { name: 'log-retention', everyMs: 24 * 3_600_000, run: () => withLeaderLock('log-retention', () => require('./logService').runRules(), 1800), immediate: false },
   // SMS: dispatch, campaigns, reminders, reconciliation — services/sms/jobs.js.
   ...require('./sms/jobs').jobs(withLeaderLock),
 ];
