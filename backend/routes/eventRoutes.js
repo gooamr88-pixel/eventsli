@@ -577,6 +577,16 @@ router.post('/:eventId/orders/:orderId/void', verifyEventOwner,
   body('reason').isString().trim().isLength({ min: 5, max: 300 }).withMessage('Say why, in a few words.'),
   validate, offlineCtrl.voidOrder);
 router.get('/:eventId/payment-audit', verifyEventOwner, offlineCtrl.audit);
+// Tidy the list (2026-11-29): archive closed ones, delete ones that never took money.
+const offlineIds = body('ids').isArray({ min: 1, max: 500 }).withMessage('Choose at least one reservation.');
+router.post('/:eventId/offline-payments/archive', verifyEventOwner,
+  offlineIds, body('ids.*').isUUID(), body('archived').optional().isBoolean(),
+  validate, offlineCtrl.archive);
+router.post('/:eventId/offline-payments/delete', verifyEventOwner,
+  offlineIds, body('ids.*').isUUID(),
+  body('reason').isString().trim().isLength({ min: 5, max: 300 }).withMessage('Say why, in a few words.'),
+  body('confirm').equals('DELETE').withMessage('Type DELETE to confirm.'),
+  validate, offlineCtrl.remove);
 
 router.post(
   '/:eventId/invoices/:invoiceId/proof',

@@ -21882,3 +21882,81 @@ button.es-vb-doc__tile:focus-visible { outline: 3px solid var(--es-accent); outl
     :root:not([data-theme="light"]) .es-opencall--vendor { border-color: rgb(255 107 115 / 0.45); background: rgb(255 65 75 / 0.12); color: #ffc2c6; }
   }
 }
+
+/* ─── Offline payments: reservations, selection bar, payment log (2026-11-29)
+   Owner: "very weak in design" and "I cannot download / archive / delete".
+   The reservations are a real table with a filter, a search and ticks; a bar
+   appears with what can be done to the ticked ones; the payment log is a
+   timeline grouped by day, each kind of event its own colour and glyph. ─── */
+@layer components {
+  .es-restools { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1rem; }
+  .es-restools__search { flex: 1 1 16rem; max-width: 24rem; }
+
+  .es-bulkbar {
+    position: sticky; top: 0.5rem; z-index: 5;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem;
+    padding: 0.6rem 0.75rem 0.6rem 1rem; border-radius: var(--es-radius-lg);
+    background: var(--es-text); color: var(--es-surface); box-shadow: var(--es-shadow-md, 0 8px 24px rgb(0 0 0 / 0.18));
+  }
+  .es-bulkbar__count { font-weight: 700; margin-inline-end: auto; }
+  .es-bulkbar .es-btn { color: inherit; border-color: color-mix(in srgb, currentColor 35%, transparent); background: transparent; }
+  .es-bulkbar .es-btn:hover:not(:disabled) { background: color-mix(in srgb, currentColor 12%, transparent); }
+  .es-bulkbar .es-btn--danger { background: var(--es-danger-fill, var(--es-danger)); border-color: transparent; color: var(--es-text-on-danger, #fff); }
+  .es-bulkbar .es-btn:disabled { opacity: 0.45; }
+
+  .es-selectall { display: inline-flex; align-items: center; gap: 0.5rem; font-size: var(--es-text-sm); color: var(--es-text-muted); }
+  .es-tick { width: 1.1rem; height: 1.1rem; accent-color: var(--es-accent); cursor: pointer; }
+
+  .es-resbuyer { display: flex; align-items: center; gap: 0.7rem; min-width: 0; }
+  .es-resbuyer__avatar {
+    display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: 50%;
+    background: var(--es-accent-wash); color: var(--es-accent); font-weight: 800; font-size: 0.8rem;
+  }
+  .es-resbuyer__name { display: block; font-weight: 600; color: var(--es-text); overflow-wrap: anywhere; }
+  .es-resbuyer__sub { display: block; font-size: var(--es-text-xs); color: var(--es-text-muted); overflow-wrap: anywhere; }
+  .es-resref {
+    display: inline-block; padding: 0.1rem 0.45rem; border-radius: var(--es-radius-sm);
+    background: color-mix(in srgb, var(--es-text) 6%, transparent); font-family: var(--es-font-mono, ui-monospace, monospace);
+    font-size: var(--es-text-xs); font-weight: 600; letter-spacing: 0.03em; color: var(--es-text);
+  }
+  .es-resamount { display: grid; justify-items: end; gap: 0.1rem; }
+  .es-resamount b { font-weight: 800; color: var(--es-text); }
+  .es-resamount span { font-size: var(--es-text-xs); color: var(--es-text-muted); }
+  .es-resstatus { display: grid; gap: 0.25rem; justify-items: start; }
+  .es-resstatus__line { font-size: var(--es-text-xs); color: var(--es-text-muted); overflow-wrap: anywhere; }
+  .es-table tr[data-selected] td { background: color-mix(in srgb, var(--es-accent) 6%, transparent); }
+  .es-table tr[data-archived] td { opacity: 0.7; }
+
+  .es-ledger { display: grid; gap: 1.25rem; margin: 0; padding: 0; list-style: none; }
+  .es-ledger__day { display: grid; gap: 0.25rem; }
+  .es-ledger__date {
+    margin: 0 0 0.25rem; font-size: var(--es-text-xs); font-weight: 700; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--es-text-subtle);
+  }
+  .es-ledger__items { position: relative; display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+  .es-ledger__items::before {
+    content: ''; position: absolute; inset-block: 0.75rem; inset-inline-start: 1.05rem; width: 2px;
+    background: var(--es-border);
+  }
+  .es-ledger__item {
+    position: relative; display: grid; grid-template-columns: 2.1rem minmax(0, 1fr) auto; gap: 0.75rem;
+    align-items: start; padding: 0.55rem 0;
+  }
+  .es-ledger__dot {
+    position: relative; z-index: 1; display: grid; place-items: center; width: 2.1rem; height: 2.1rem; border-radius: 50%;
+    background: var(--es-surface); border: 2px solid var(--es-border); color: var(--es-text-muted);
+  }
+  .es-ledger__dot[data-tone="success"] { border-color: color-mix(in srgb, var(--es-success) 55%, var(--es-border)); color: var(--es-success); background: color-mix(in srgb, var(--es-success) 8%, var(--es-surface)); }
+  .es-ledger__dot[data-tone="danger"] { border-color: color-mix(in srgb, var(--es-danger) 50%, var(--es-border)); color: var(--es-danger); background: color-mix(in srgb, var(--es-danger) 7%, var(--es-surface)); }
+  .es-ledger__dot[data-tone="warning"] { border-color: color-mix(in srgb, var(--es-warning) 55%, var(--es-border)); color: var(--es-warning); background: color-mix(in srgb, var(--es-warning) 8%, var(--es-surface)); }
+  .es-ledger__dot[data-tone="accent"] { border-color: var(--es-accent-edge, var(--es-accent)); color: var(--es-accent); background: var(--es-accent-wash); }
+  .es-ledger__what { margin: 0.15rem 0 0; font-weight: 600; color: var(--es-text); }
+  .es-ledger__who { margin: 0.1rem 0 0; font-size: var(--es-text-xs); color: var(--es-text-muted); overflow-wrap: anywhere; }
+  .es-ledger__side { display: grid; justify-items: end; gap: 0.1rem; padding-top: 0.15rem; text-align: end; }
+  .es-ledger__amount { font-weight: 700; color: var(--es-text); font-variant-numeric: tabular-nums; }
+  .es-ledger__time { font-size: var(--es-text-xs); color: var(--es-text-muted); white-space: nowrap; }
+  @media (width < theme(--breakpoint-sm)) {
+    .es-ledger__item { grid-template-columns: 2.1rem minmax(0, 1fr); }
+    .es-ledger__side { grid-column: 2; justify-items: start; text-align: start; padding-top: 0; }
+  }
+}

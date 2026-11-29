@@ -20,6 +20,8 @@ import { InvoiceArt } from '../../components/ui/Illustrations';
 import { Loading, ErrorNotice } from '../../components/Feedback';
 import NavIcon from '../../components/shell/NavIcon';
 import ReadyToInvoice from './ReadyToInvoice';
+import DownloadMenu from '../../components/ui/DownloadMenu';
+import { exportInvoices } from './invoicesExport';
 
 /** "Issued in the last N days". The cut-off is worked out in the change
  *  handler, not during render — `Date.now()` in render is refused here. */
@@ -33,8 +35,10 @@ const ISSUED = [
 /** One figure per currency, side by side — CAD and USD are never summed. */
 function perCurrency(byCurrency, key) {
   const entries = Object.entries(byCurrency || {});
-  if (!entries.length) return formatMoney(0, 'CAD');
-  return entries.map(([currency, t]) => formatMoney(t[key], currency)).join(' · ');
+  // None yet: a dash, not a CA$0.00 that reads like a figure (2026-11-29).
+  if (!entries.length) return '—';
+  // One per line: "$2,450.00 · CA$0.00" ran off the tile.
+  return entries.map(([currency, t]) => <span key={currency} className="block">{formatMoney(t[key], currency)}</span>);
 }
 
 /**
@@ -133,7 +137,8 @@ export default function Invoices({ initialStatus = '', eventId = '' }) {
         eyebrow="Money"
         icon="receipt"
         title="Commission invoices"
-        lede="Raised against door sales only. Card sales settle themselves — the money passed through us and the fee was already taken."
+        lede="Raised against door and offline (Zelle, transfer, cash) sales only. Card sales settle themselves — the money passed through us and the fee was already taken."
+        actions={<DownloadMenu label="Download" disabled={!rows.length} onDownload={(format) => exportInvoices(query, format)} />}
       />
 
       {/* Every invoice, whatever the filters below — see invoiceTotals() in

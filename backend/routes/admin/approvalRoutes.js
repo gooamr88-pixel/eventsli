@@ -307,4 +307,21 @@ router.post(
   settings.clearAudit,
 );
 
+// Offline reservations, platform-wide (2026-11-29): archive closed ones,
+// delete ones that never took money. services/offlineCheckoutService.js.
+const offlineAdmin = require('../../controllers/admin/offlineAdminController');
+const offlineIds = [
+  body('ids').isArray({ min: 1, max: 500 }).withMessage('Choose at least one reservation.'),
+  body('ids.*').isUUID(),
+];
+router.post('/offline-payments/archive', ...offlineIds, body('archived').optional().isBoolean(), validate, offlineAdmin.archive);
+router.post(
+  '/offline-payments/delete',
+  ...offlineIds,
+  body('reason').isString().trim().isLength({ min: 5, max: 300 }).withMessage('Say why, in a few words.'),
+  body('confirm').equals('DELETE').withMessage('Type DELETE to confirm.'),
+  validate,
+  offlineAdmin.remove,
+);
+
 module.exports = router;

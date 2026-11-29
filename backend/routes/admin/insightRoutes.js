@@ -50,8 +50,20 @@ router.get(
   query('eventId').optional().isUUID(),
   query('since').optional().isISO8601(),
   query('q').optional().isString().isLength({ max: 200 }),
+  query('archived').optional().isIn(['exclude', 'only', 'include']),
   validate,
   insight.offlinePayments,
+);
+router.get(
+  '/offline-payments/export',
+  query('status').optional().isIn(['awaiting', 'paid', 'expired', 'cancelled', 'voided', 'refunded']),
+  query('organizerId').optional().isUUID(),
+  query('eventId').optional().isUUID(),
+  query('since').optional().isISO8601(),
+  query('q').optional().isString().isLength({ max: 200 }),
+  query('archived').optional().isIn(['exclude', 'only', 'include']),
+  validate,
+  insight.offlinePaymentsExport,
 );
 router.get('/offline-payments/:offlineId', param('offlineId').isUUID(), validate, insight.offlinePayment);
 

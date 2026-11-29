@@ -105,6 +105,7 @@ async function offlinePayments(req, res, next) {
       eventId: req.query.eventId || null,
       since: req.query.since || null,
       q: req.query.q,
+      archived: req.query.archived || 'exclude',
     });
     return sendOk(res, rows, { pagination: buildMeta(p, count), meta: { totals } });
   } catch (err) { return next(err); }
@@ -122,4 +123,24 @@ async function offlinePayment(req, res, next) {
   }
 }
 
-module.exports = { overview, organizers, offlinePayments, offlinePayment };
+// ─── GET /admin/offline-payments/export ─────────────────────────────────────
+/** The filtered list in full (up to 5,000), for the Excel / CSV download. */
+async function offlinePaymentsExport(req, res, next) {
+  try {
+    const rows = await require('../../services/adminOfflinePayments').exportRows({
+      status: req.query.status || null,
+      organizerId: req.query.organizerId || null,
+      eventId: req.query.eventId || null,
+      since: req.query.since || null,
+      q: req.query.q,
+      archived: req.query.archived || 'exclude',
+    });
+    await require('../../services/auditService').writeAudit(req, {
+      action: 'logs.downloaded', targetType: 'log', targetId: null,
+      payload: { log: 'offline_payments', format: 'export', rows: rows.length },
+    });
+    return sendOk(res, rows);
+  } catch (err) { return next(err); }
+}
+
+module.exports = { overview, organizers, offlinePayments, offlinePayment, offlinePaymentsExport };

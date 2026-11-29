@@ -10,10 +10,14 @@ import { useApi } from '../../../../hooks/useApi';
 import { useToast } from '../../../../components/ui/Toast';
 import { useConfirm } from '../../../../components/ui/Confirm';
 import { SectionHeader, Panel } from '../../../../components/ui/Page';
+import { Kpi, KpiRow } from '../../../../components/ui/Kpi';
 import NavIcon from '../../../../components/shell/NavIcon';
 import { Loading, ErrorNotice, Notice } from '../../../../components/Feedback';
 import { useEventContext } from '../EventContext';
-import OrderUndo from './OrderUndo';
+import Reservations from './Reservations';
+import PaymentLog from './PaymentLog';
+import DownloadMenu from '../../../../components/ui/DownloadMenu';
+import { exportReservations } from './offlineExport';
 import { useOrganizerEvents } from '../../../nav/OrganizerEvents';
 import { useNowMinute } from '../../../../hooks/useNowMinute';
 
@@ -29,29 +33,13 @@ import { useNowMinute } from '../../../../hooks/useNowMinute';
  * are the tickets issued and emailed.
  *
  * Everything that happens here is in the payment log at the bottom.
+ *
+ * REDONE 2026-11-29 (owner: "very weak in design", "I cannot download /
+ * archive / delete"): totals at the top, the history as a filterable table
+ * with ticks, archive and delete (Reservations.jsx), the log as a timeline
+ * (PaymentLog.jsx), and Excel / CSV downloads of either.
  * ─────────────────────────────────────────────────────────────────────────────
  */
-const STATUS = {
-  awaiting: ['Awaiting payment', 'es-pill--warning'],
-  paid: ['Paid', 'es-pill--accent'],
-  expired: ['Expired', ''],
-  cancelled: ['Cancelled', ''],
-  voided: ['Voided', 'es-pill--danger'],
-  refunded: ['Refunded', 'es-pill--danger'],
-};
-
-const ACTIONS = {
-  'offline.reserved': 'Reserved by the buyer',
-  'offline.confirmed': 'Marked as paid',
-  'offline.proof_uploaded': 'Receipt uploaded by the buyer',
-  'offline.buyer_sent': 'Buyer says the payment was sent',
-  'offline.cancelled': 'Reservation cancelled',
-  'offline.expired': 'Expired unpaid',
-  'order.voided': 'Order voided',
-  'order.refunded': 'Order refunded',
-  'door_sale.recorded': 'Door sale recorded',
-};
-
 export default function OfflinePayments({ eventId }) {
   const event = useEventContext()?.event;
   const list = useApi(`/events/${eventId}/offline-payments`);
@@ -61,18 +49,29 @@ export default function OfflinePayments({ eventId }) {
   const reload = () => { list.reload(); audit.reload(); sidebar.reload?.(); };
 
   if (list.error) return <ErrorNotice error={list.error} onRetry={list.reload} />;
-  if (!list.data) return <Loading variant="list" rows={4} label="Loading offline payments" />;
+  if (!list.data) return <Loading variant="stats" rows={4} label="Loading offline payments" />;
 
   const payments = list.data.payments || [];
   const awaiting = payments.filter((p) => p.status === 'awaiting');
-  const rest = payments.filter((p) => p.status !== 'awaiting');
   const tz = event?.timezone;
+  const currency = payments[0]?.currency || event?.currency || 'USD';
+  const sum = (rows) => rows.reduce((n, p) => n + (Number(p.amountCents) || 0), 0);
+  const paid = payments.filter((p) => p.status === 'paid');
+  const undone = payments.filter((p) => p.status === 'refunded' || p.status === 'voided');
+  const lapsed = payments.filter((p) => p.status === 'cancelled' || p.status === 'expired');
 
   return (
     <div className="fx-stack">
       <SectionHeader
         title="Offline payments"
-        lede="Buyers who reserved online and pay you directly. Mark each one paid when the money arrives — their tickets are issued then."
+        lede="Buyers who reserved online and pay you directly — Zelle, bank transfer, cash. Mark each one paid when the money arrives; their tickets are issued then."
+        actions={(
+          <DownloadMenu
+            label="Download all"
+            disabled={!payments.length}
+            onDownload={(format) => exportReservations({ event, rows: payments, format, label: 'all' })}
+          />
+        )}
       />
 
       {!list.data.enabled && (
@@ -81,7 +80,20 @@ export default function OfflinePayments({ eventId }) {
         </Notice>
       )}
 
-      <Panel icon="clock" title={`Awaiting payment (${awaiting.length})`} description="Unpaid reservations end automatically at their deadline.">
+      {/* At a glance (2026-11-29): what came in, what is still owed to you. */}
+      <KpiRow label="Offline payments at a glance" tiles>
+        <Kpi icon="check" iconTone="success" label="Collected" value={formatMoney(sum(paid), currency)} note={`${paid.length} paid ${paid.length === 1 ? 'reservation' : 'reservations'}`} />
+        <Kpi
+          icon="clock"
+          label="Waiting for payment"
+          value={formatMoney(sum(awaiting), currency)}
+          note={awaiting.length ? `${awaiting.length} holding seats now` : 'Nothing waiting'}
+        />
+        <Kpi icon="undo" label="Refunded & voided" value={formatMoney(sum(undone), currency)} note={`${undone.length} ${undone.length === 1 ? 'sale' : 'sales'} undone`} />
+        <Kpi icon="ban" label="Cancelled & expired" value={lapsed.length} note="Never paid — seats went back on sale" />
+      </KpiRow>
+
+      <Panel icon="clock" title={`Waiting for payment (${awaiting.length})`} description="Check the money has arrived, then mark it paid. Unpaid reservations end by themselves at their deadline.">
         {awaiting.length === 0 ? (
           <p className="text-sm text-muted">Nothing is waiting for payment.</p>
         ) : (
@@ -91,77 +103,11 @@ export default function OfflinePayments({ eventId }) {
         )}
       </Panel>
 
-      {rest.length > 0 && (
-        <Panel icon="receipt" title="Earlier reservations">
-          <ul className="fx-stack fx-stack--sm">
-            {rest.map((p) => (
-              <li key={p.id} className="fx-row fx-row--between gap-2 border-t border-border-base pt-2 text-sm first:border-0 first:pt-0">
-                <span className="fx-min0">
-                  <span className="text-ink">{p.buyer.name || p.buyer.email || 'Buyer'}</span>
-                  <span className="block text-xs text-subtle">
-                    {p.reference} · {formatMoney(p.amountCents, p.currency)} · {p.method}
-                    {p.closeReason ? ` · ${p.closeReason}` : ''}
-                  </span>
-                  {/* Who marked it paid, and when (2026-11-24). */}
-                  {p.status === 'paid' && p.confirmedAt && (
-                    <span className="block text-xs text-muted">
-                      Confirmed by {personName(p.confirmedBy)} on {formatEventTime(p.confirmedAt, tz)}
-                    </span>
-                  )}
-                  {p.proof?.url && (
-                    <a href={p.proof.url} target="_blank" rel="noreferrer" className="text-xs text-accent">View the buyer’s receipt<span className="sr-only"> (opens in a new tab)</span></a>
-                  )}
-                </span>
-                <span className="fx-row items-center gap-2">
-                  <StatusPill status={p.status} />
-                  {p.status === 'paid' && p.orderId && (
-                    <OrderUndo eventId={eventId} order={{ orderId: p.orderId, amountCents: p.amountCents, currency: p.currency }} onDone={reload} />
-                  )}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Panel>
-      )}
+      <Reservations eventId={eventId} event={event} payments={payments} onChanged={reload} />
 
-      <Panel icon="shield" title="Payment log" description="Every reservation, confirmation, cancellation, void and refund on this event — who did it and when. It cannot be edited.">
-        {!audit.data ? <Loading variant="list" rows={3} label="Loading the log" /> : (audit.data.length === 0 ? (
-          <p className="text-sm text-muted">Nothing yet.</p>
-        ) : (
-          <ul className="fx-stack fx-stack--sm text-sm">
-            {audit.data.slice(0, 100).map((a) => (
-              <li key={a.id} className="fx-row fx-row--between gap-2 border-t border-border-base pt-2 first:border-0 first:pt-0">
-                <span className="fx-min0">
-                  <span className="text-ink">{ACTIONS[a.action] || a.action}</span>
-                  <span className="block text-xs text-subtle">
-                    {/* The person, not only the role (2026-11-24): who confirmed it. */}
-                    {a.actor ? `${personName(a.actor)} (${a.actorRole})` : a.actorRole}
-                    {a.reason ? ` · ${a.reason}` : ''}{a.details?.reference_code ? ` · ${a.details.reference_code}` : ''}
-                  </span>
-                </span>
-                <span className="text-right text-xs text-muted">
-                  {a.amountCents !== null && <span className="es-nums block text-ink">{formatMoney(a.amountCents, a.currency)}</span>}
-                  {formatEventTime(a.at, tz)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        ))}
-      </Panel>
+      <PaymentLog audit={audit} event={event} />
     </div>
   );
-}
-
-/** "Sara Ali (sara@…)", or whatever part is known. */
-function personName(p) {
-  if (!p) return 'someone';
-  if (p.name && p.email) return `${p.name} (${p.email})`;
-  return p.name || p.email || 'someone';
-}
-
-function StatusPill({ status }) {
-  const [label, tone] = STATUS[status] || [status, ''];
-  return <span className={`es-pill ${tone}`}>{label}</span>;
 }
 
 /** One unpaid reservation, with Mark as paid and Cancel. */

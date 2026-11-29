@@ -23,7 +23,7 @@ const STATUSES = ['awaiting', 'paid', 'expired', 'cancelled', 'voided', 'refunde
 
 const LIST_COLUMNS = 'id, status, reference_code, amount_cents, currency, breakdown, buyer, method, due_at, created_at, '
   + 'confirmed_at, confirmed_by, payment_reference, order_id, closed_at, close_reason, buyer_sent_at, '
-  + 'proof_path, proof_uploaded_at, event_id, organizer_id';
+  + 'proof_path, proof_uploaded_at, event_id, organizer_id, archived_at';
 
 const cents = (v) => Math.max(0, Math.round(Number(v) || 0));
 
@@ -52,8 +52,11 @@ function searchFilter(q, eventIds) {
   return parts.join(',');
 }
 
-function applyFilters(query, { organizerId, eventId, since, search }) {
+function applyFilters(query, { organizerId, eventId, since, search, archived = 'exclude' }) {
   let out = query;
+  // Archived reservations (2026-11-29) are left out unless asked for.
+  if (archived === 'only') out = out.not('archived_at', 'is', null);
+  else if (archived !== 'include') out = out.is('archived_at', null);
   if (organizerId) out = out.eq('organizer_id', organizerId);
   if (eventId) out = out.eq('event_id', eventId);
   if (since) out = out.gte('created_at', since);
@@ -127,10 +130,10 @@ async function namesFor(table, column, ids) {
  * @param {object} o
  * @param {{from:number,to:number,page:number,limit:number}} o.p  from parsePagination
  */
-async function list({ p, status, organizerId, eventId, since, q }) {
+async function list({ p, status, organizerId, eventId, since, q, archived = 'exclude' }) {
   const text = safeSearch(q);
   const filters = {
-    organizerId, eventId, since,
+    organizerId, eventId, since, archived,
     search: text ? searchFilter(text, await eventIdsMatching(text)) : null,
   };
 
@@ -179,6 +182,7 @@ async function list({ p, status, organizerId, eventId, since, q }) {
         orderId: r.order_id,
         closedAt: r.closed_at,
         closeReason: r.close_reason,
+        archivedAt: r.archived_at || null,
         event: ev ? {
           id: ev.id, title: ev.title, slug: ev.slug, timezone: ev.timezone,
           commissionPct: Number(ev.commission_pct) || 0,
@@ -240,4 +244,19 @@ async function detail(offlineId) {
   };
 }
 
-module.exports = { STATUSES, list, detail, commissionOf };
+/**
+ * Everything the filters match, for a download (2026-11-29): the list's own
+ * rows, up to 5,000, so the file says exactly what the screen does.
+ */
+async function exportRows(filters) {
+  const all = [];
+  for (let page = 0; page < 25; page += 1) {
+    // eslint-disable-next-line no-await-in-loop
+    const { rows, count } = await list({ ...filters, p: { from: page * 200, to: page * 200 + 199 } });
+    all.push(...rows);
+    if (all.length >= (count || 0) || rows.length < 200) break;
+  }
+  return all;
+}
+
+module.exports = { STATUSES, list, detail, commissionOf, exportRows };

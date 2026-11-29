@@ -139,6 +139,7 @@ after(async () => {
     await supabase.from('organizer_payment_methods').delete().eq('organizer_id', id);
     await supabase.from('organizers').delete().eq('id', id);
   }
+  await supabase.from('admin_audit').delete().in('actor_id', cleanup.profiles);
   for (const id of cleanup.profiles) {
     await supabase.from('terms_acceptances').delete().eq('user_id', id);
     await supabase.from('sessions').delete().eq('user_id', id);
@@ -238,6 +239,95 @@ test('a paid sale at 0% is named, with the event and its rate now', async () => 
     title: `Zelle Gala ${stamp}`, commissionPct: 0, commissionFixedCents: 0,
   }]);
   assert.equal(list.body.meta.totals.byCurrency.USD.commissionCents, 1875, 'the 1.5% sale still counts');
+});
+
+/** A buyer reserves one ticket to pay offline; returns the reservation id. */
+async function reserveOne(name) {
+  const buyer = client();
+  const hold = await buyer('POST', `/public/events/${ids.slug}/hold`, { lines: [{ tierId: ids.tierId, quantity: 1 }] });
+  assert.equal(hold.status, 201, JSON.stringify(hold.body));
+  const res = await buyer('POST', `/public/reservations/${hold.body.data.reservationId}/offline`, {
+    methodId: ids.methodId, name, email: `buyer-${randomUUID().slice(0, 8)}@eventsli-test.invalid`,
+    acceptTerms: true, signature: { method: 'typed', name },
+  }, { 'x-access-token': hold.body.data.reservationToken });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  return res.body.data.id;
+}
+
+test('organizer: archive a closed reservation, never an awaiting one; delete only what never took money', async () => {
+  const waiting = await reserveOne('Fadi Waiting');
+  const cancelled = await reserveOne('Fadi Cancelled');
+  const c = await ids.org('POST', `/events/${ids.eventId}/offline-payments/${cancelled}/cancel`, { reason: 'hold released' });
+  assert.equal(c.status, 200, JSON.stringify(c.body));
+
+  // Archive: the paid one goes, the awaiting one is refused.
+  const a = await ids.org('POST', `/events/${ids.eventId}/offline-payments/archive`, { ids: [ids.offlineId, waiting] });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(a.body.data.changed, 1);
+  assert.deepEqual(a.body.data.refused, [waiting]);
+  const list = await ids.org('GET', `/events/${ids.eventId}/offline-payments`);
+  assert.ok(list.body.data.payments.find((p) => p.id === ids.offlineId).archivedAt, 'archived, still listed');
+  assert.equal(list.body.data.payments.find((p) => p.id === ids.offlineId).status, 'paid', 'nothing else changed');
+
+  // Restore.
+  const back = await ids.org('POST', `/events/${ids.eventId}/offline-payments/archive`, { ids: [ids.offlineId], archived: false });
+  assert.equal(back.body.data.changed, 1);
+
+  // Delete: a typed word and a reason; the paid one is refused, the cancelled one goes.
+  const noWord = await ids.org('POST', `/events/${ids.eventId}/offline-payments/delete`, { ids: [cancelled], reason: 'test reservation' });
+  assert.equal(noWord.status, 400);
+  const d = await ids.org('POST', `/events/${ids.eventId}/offline-payments/delete`, {
+    ids: [cancelled, ids.offlineId], reason: 'test reservation', confirm: 'DELETE',
+  });
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal(d.body.data.deleted, 1);
+  assert.deepEqual(d.body.data.refused, [ids.offlineId]);
+  const { count } = await supabase.from('offline_payments').select('id', { count: 'exact', head: true }).eq('id', cancelled);
+  assert.equal(count, 0);
+  const { count: paidStill } = await supabase.from('offline_payments').select('id', { count: 'exact', head: true }).eq('id', ids.offlineId);
+  assert.equal(paidStill, 1, 'a sale record is never deleted');
+
+  // The payment log keeps who, what and why.
+  const log = await ids.org('GET', `/events/${ids.eventId}/payment-audit`);
+  const gone = log.body.data.find((x) => x.action === 'offline.deleted' && x.offlinePaymentId === cancelled);
+  assert.ok(gone, 'deletion logged');
+  assert.equal(gone.reason, 'test reservation');
+  assert.equal(gone.details.buyer.name, 'Fadi Cancelled');
+  assert.equal(gone.actor.email, ids.orgUser.email);
+  assert.ok(log.body.data.some((x) => x.action === 'offline.archived'), 'archiving logged');
+
+  ids.waiting = waiting;
+});
+
+test('admin: archived ones are left out unless asked for; export; archive and delete across organizers', async () => {
+  const a = await ids.admin('POST', '/admin/offline-payments/archive', { ids: [ids.offlineId] });
+  assert.equal(a.status, 200, JSON.stringify(a.body));
+  assert.equal(a.body.data.changed, 1);
+
+  const active = await ids.admin('GET', `/admin/offline-payments?organizerId=${ids.organizerId}`);
+  assert.ok(!active.body.data.some((r) => r.id === ids.offlineId), 'hidden by default');
+  const only = await ids.admin('GET', `/admin/offline-payments?organizerId=${ids.organizerId}&archived=only`);
+  assert.deepEqual(only.body.data.map((r) => r.id), [ids.offlineId]);
+  assert.ok(only.body.data[0].archivedAt);
+
+  const exp = await ids.admin('GET', `/admin/offline-payments/export?organizerId=${ids.organizerId}&archived=include`);
+  assert.equal(exp.status, 200, JSON.stringify(exp.body));
+  assert.ok(exp.body.data.length >= 3);
+  assert.ok(exp.body.data.every((r) => r.organizer.id === ids.organizerId));
+
+  // Expire the waiting one, then an admin deletes it.
+  const c = await ids.org('POST', `/events/${ids.eventId}/offline-payments/${ids.waiting}/cancel`, {});
+  assert.equal(c.status, 200);
+  const d = await ids.admin('POST', '/admin/offline-payments/delete', { ids: [ids.waiting, ids.offlineId], reason: 'clearing test data', confirm: 'DELETE' });
+  assert.equal(d.status, 200, JSON.stringify(d.body));
+  assert.equal(d.body.data.deleted, 1);
+  assert.deepEqual(d.body.data.refused, [ids.offlineId]);
+  const { count } = await supabase.from('admin_audit').select('id', { count: 'exact', head: true })
+    .eq('actor_id', ids.adminUser.id).eq('action', 'offline.deleted');
+  assert.equal(count, 1, 'in the audit log too');
+
+  const orgTry = await ids.org('POST', '/admin/offline-payments/archive', { ids: [ids.offlineId] });
+  assert.equal(orgTry.status, 403);
 });
 
 test('only admins can read it', async () => {

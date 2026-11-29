@@ -15,13 +15,16 @@ import { useConfirm } from '../../../../components/ui/Confirm';
  *
  *   Void    recorded in error — no money changed hands
  *   Refund  the buyer was paid back, by the organizer, outside Eventsli
+ *
+ * `useOrderUndo` is the action on its own (2026-11-29), for a row's menu;
+ * `OrderUndo` is the pair of buttons it always was.
  */
-export default function OrderUndo({ eventId, order, onDone }) {
+export function useOrderUndo(eventId, onDone) {
   const toast = useToast();
   const confirm = useConfirm();
   const [busy, setBusy] = useState(false);
 
-  async function run(kind) {
+  async function run(kind, order) {
     const answer = await confirm({
       title: kind === 'refund' ? 'Record a refund?' : 'Void this sale?',
       tone: 'danger',
@@ -50,10 +53,15 @@ export default function OrderUndo({ eventId, order, onDone }) {
     }
   }
 
+  return { run, busy };
+}
+
+export default function OrderUndo({ eventId, order, onDone }) {
+  const { run, busy } = useOrderUndo(eventId, onDone);
   return (
     <span className="fx-row gap-1">
-      <button type="button" className="es-btn es-btn--ghost es-btn--sm" disabled={busy} onClick={() => run('refund')}>Refund</button>
-      <button type="button" className="es-btn es-btn--ghost es-btn--sm" disabled={busy} onClick={() => run('void')}>Void</button>
+      <button type="button" className="es-btn es-btn--ghost es-btn--sm" disabled={busy} onClick={() => run('refund', order)}>Refund</button>
+      <button type="button" className="es-btn es-btn--ghost es-btn--sm" disabled={busy} onClick={() => run('void', order)}>Void</button>
     </span>
   );
 }

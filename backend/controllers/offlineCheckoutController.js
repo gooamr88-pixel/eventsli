@@ -117,6 +117,34 @@ const voidOrder = handle(async (req, res) => {
 // GET /events/:eventId/payment-audit
 const audit = handle(async (req, res) => sendOk(res, await offline.auditForEvent(req.params.eventId)));
 
+// POST /events/:eventId/offline-payments/archive   { ids, archived }
+/** Hide closed reservations from the working list, or bring them back (2026-11-29). */
+const archive = handle(async (req, res) => {
+  const { organizerId, role } = await actingFor(req);
+  const ids = await onEvent(req.body.ids, req.params.eventId);
+  return sendOk(res, await offline.setArchived({ ids, archived: req.body.archived !== false, organizerId, actorId: req.user.id, role }));
+});
+
+// POST /events/:eventId/offline-payments/delete   { ids, reason, confirm: 'DELETE' }
+/** Delete reservations that never took money (cancelled / expired). */
+const remove = handle(async (req, res) => {
+  const { organizerId, role } = await actingFor(req);
+  const ids = await onEvent(req.body.ids, req.params.eventId);
+  const result = await offline.deleteMany({ ids, organizerId, actorId: req.user.id, role, reason: req.body.reason });
+  logger.info({ eventId: req.params.eventId, deleted: result.deleted, by: req.user.id }, 'offline reservations deleted');
+  return sendOk(res, result);
+});
+
+/** Only this event's reservations, whatever ids were sent. */
+async function onEvent(ids, eventId) {
+  const { data, error } = await supabase.from('offline_payments').select('id').eq('event_id', eventId).in('id', ids);
+  if (error) throw new Error(error.message);
+  const mine = (data || []).map((r) => r.id);
+  if (!mine.length) throw Object.assign(new Error('None of those are part of this event.'), { code: 'NOT_FOUND' });
+  return mine;
+}
+
 module.exports = {
   options, view, cancelByBuyer, list, confirm, cancelByOrganizer, voidOrder, audit, signProof, attachProof, markSent,
+  archive, remove,
 };

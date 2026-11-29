@@ -318,10 +318,11 @@ async function rpc(fn, args) {
 async function listForEvent(eventId, { status } = {}) {
   let query = supabase
     .from('offline_payments')
-    .select('id, status, reference_code, amount_cents, currency, due_at, created_at, buyer, method, confirmed_at, confirmed_by, payment_reference, order_id, closed_at, close_reason, proof_path, proof_content_type, proof_uploaded_at, buyer_sent_at, proof_required')
+    .select('id, status, reference_code, amount_cents, currency, due_at, created_at, buyer, method, confirmed_at, confirmed_by, payment_reference, order_id, closed_at, close_reason, proof_path, proof_content_type, proof_uploaded_at, buyer_sent_at, proof_required, archived_at, breakdown')
     .eq('event_id', eventId)
     .order('created_at', { ascending: false })
-    .limit(200);
+    // 1,000, not 200 (2026-11-29): the list is also what the download writes.
+    .limit(1000);
   if (status) query = query.eq('status', status);
   const { data, error } = await query;
   if (error) throw new Error(error.message);
@@ -336,6 +337,7 @@ async function listForEvent(eventId, { status } = {}) {
     reference: r.reference_code,
     amountCents: Number(r.amount_cents),
     currency: r.currency,
+    tickets: Number(r.breakdown?.quantity) || null,
     dueAt: r.due_at,
     createdAt: r.created_at,
     buyer: { name: r.buyer?.name || null, email: r.buyer?.email || null, phone: r.buyer?.phone || null },
@@ -350,11 +352,41 @@ async function listForEvent(eventId, { status } = {}) {
     orderId: r.order_id,
     closedAt: r.closed_at,
     closeReason: r.close_reason,
+    // Hidden from the working list, not changed (2026-11-29).
+    archivedAt: r.archived_at || null,
     // The buyer's receipt: a link that expires in 15 minutes.
     proof: r.proof_uploaded_at ? {
       uploadedAt: r.proof_uploaded_at, contentType: r.proof_content_type, url: links.get(r.proof_path) || null,
     } : null,
   }));
+}
+
+/**
+ * Archive or bring back closed reservations (2026-11-29). `organizerId` null =
+ * an admin acting platform-wide. Awaiting ones are refused: they are live.
+ */
+async function setArchived({ ids, archived, organizerId = null, actorId, role }) {
+  const result = await rpc('offline_set_archived', {
+    p_ids: ids, p_archived: archived === true, p_organizer: organizerId, p_actor: actorId, p_role: role,
+  });
+  return { changed: Number(result.changed || 0), refused: result.refused || [] };
+}
+
+/**
+ * Delete reservations that never took money — cancelled or expired, no order
+ * (2026-11-29). Anything else is refused and reported. The payment log keeps
+ * a copy of each one; the buyer's receipt file goes with it.
+ */
+async function deleteMany({ ids, organizerId = null, actorId, role, reason }) {
+  const result = await rpc('offline_delete', {
+    p_ids: ids, p_organizer: organizerId, p_actor: actorId, p_role: role, p_reason: reason,
+  });
+  const proofs = (result.proofs || []).filter(Boolean);
+  if (proofs.length) {
+    const { error } = await supabase.storage.from(PROOF_BUCKET).remove(proofs);
+    if (error) logger.warn({ err: error.message, count: proofs.length }, 'deleted reservations: receipt files not removed');
+  }
+  return { deleted: Number(result.deleted || 0), refused: result.refused || [] };
 }
 
 /** Mark as paid. On a first confirmation the buyer gets their tickets by email. */
@@ -446,5 +478,5 @@ module.exports = {
   DEFAULTS, settings, dueAt, methodsFor, optionsForReservation, reserve, viewForBuyer, cancelByBuyer,
   listForEvent, confirm, cancelByOrganizer, voidOrder, auditForEvent, pendingFor, awaitingFor, signProofUpload, attachProof, markSent,
   // For the admin's offline-payments log (services/adminOfflinePayments.js).
-  peopleById, proofLinks,
+  peopleById, proofLinks, setArchived, deleteMany,
 };

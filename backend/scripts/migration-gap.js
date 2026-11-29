@@ -101,6 +101,8 @@ const MIGRATIONS = [
   ['20261223090000_seat_numbering.sql', body('save_venue_map', 'seat numbers cannot change')],
   // Admin › Logs (2026-11-29): the page and the daily job read these.
   ['20261224090000_log_management.sql', fn('log_archive')],
+  // Archive / delete offline reservations (2026-11-29): the lists select archived_at.
+  ['20261225090000_offline_archive_delete.sql', col('offline_payments', 'archived_at')],
 ];
 
 const EXTRA = [

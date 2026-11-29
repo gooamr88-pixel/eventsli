@@ -10,6 +10,13 @@ import { Segmented, SearchBox, Pagination } from '../../components/ui/Filters';
 import DataTable from '../../components/ui/DataTable';
 import { Kpi, KpiRow } from '../../components/ui/Kpi';
 import { Loading, ErrorNotice, Notice } from '../../components/Feedback';
+import { post } from '../../utils/apiClient';
+import { messageFor } from '../../utils/errors';
+import { useToast } from '../../components/ui/Toast';
+import { useConfirm } from '../../components/ui/Confirm';
+import MoreActions, { MoreItem, MoreDivider } from '../../components/ui/MoreActions';
+import DownloadMenu from '../../components/ui/DownloadMenu';
+import { exportFiltered, exportRows } from './paymentsExport';
 import NavIcon from '../../components/shell/NavIcon';
 
 /**
@@ -78,6 +85,15 @@ function rateText(pct, fixedCents, currency) {
   return fixedCents > 0 ? `${p} + ${formatMoney(fixedCents, currency)} a ticket` : p;
 }
 
+const ARCHIVE_VIEWS = [
+  { value: 'exclude', label: 'Active' },
+  { value: 'only', label: 'Archived' },
+  { value: 'include', label: 'Both' },
+];
+
+/** Deletable: never took money — cancelled or expired, no order. */
+const deletable = (r) => ['cancelled', 'expired'].includes(r.status) && !r.orderId;
+
 const who = (p) => (p ? [p.name, p.email && `(${p.email})`].filter(Boolean).join(' ') : null);
 
 export default function OfflinePayments({ initialOrganizerId = '', eventId = '' }) {
@@ -86,8 +102,15 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
   const [organizerId, setOrganizerId] = useState(initialOrganizerId);
   const [search, setSearch] = useState('');
   const [openId, setOpenId] = useState(null);
+  // Archive and delete (2026-11-29: "I cannot download / archive / delete").
+  const [archived, setArchived] = useState('exclude');
+  const [picked, setPicked] = useState(() => new Set());
+  const [busy, setBusy] = useState(false);
+  const toast = useToast();
+  const confirm = useConfirm();
 
   const query = new URLSearchParams({ limit: '25', page: String(page) });
+  if (archived !== 'exclude') query.set('archived', archived);
   if (status) query.set('status', status);
   if (organizerId) query.set('organizerId', organizerId);
   if (eventId) query.set('eventId', eventId);
@@ -97,6 +120,49 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
   const rows = data?.data || [];
   const totals = data?.meta?.totals;
   const open = rows.find((r) => r.id === openId) || null;
+  const ticked = rows.filter((r) => picked.has(r.id));
+  const allTicked = rows.length > 0 && rows.every((r) => picked.has(r.id));
+  const toggle = (id) => setPicked((x) => { const n = new Set(x); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAll = () => setPicked(allTicked ? new Set() : new Set(rows.map((r) => r.id)));
+  const reset = () => { setPicked(new Set()); setPage(1); };
+
+  async function archive(list, on) {
+    const ids = list.filter((r) => r.status !== 'awaiting').map((r) => r.id);
+    if (!ids.length) { toast.error('A reservation still waiting for payment cannot be archived.'); return; }
+    setBusy(true);
+    try {
+      const r = await post('/admin/offline-payments/archive', { ids, archived: on }, { noRedirect: true });
+      toast.success(`${r.changed} ${r.changed === 1 ? 'reservation' : 'reservations'} ${on ? 'archived' : 'restored'}.`);
+      setPicked(new Set());
+      reload();
+    } catch (err) { toast.error(messageFor(err)); } finally { setBusy(false); }
+  }
+
+  async function remove(list) {
+    const ok = list.filter(deletable);
+    if (!ok.length) { toast.error('Only cancelled or expired reservations can be deleted — they never took money. Archive the others.'); return; }
+    const answer = await confirm({
+      title: ok.length === 1 ? 'Delete this reservation?' : `Delete ${ok.length} reservations?`,
+      tone: 'danger',
+      body: (
+        <>
+          <p>{ok.length === 1 ? `${ok[0].buyer?.name || 'This buyer'}’s ${ok[0].status} reservation (${ok[0].reference})` : `${ok.length} cancelled or expired reservations`} will be removed for good. None of them took money.</p>
+          {list.length > ok.length && <p>{list.length - ok.length} ticked {list.length - ok.length === 1 ? 'one is a sale record and stays' : 'are sale records and stay'}.</p>}
+          <p>The organizer’s payment log and the audit log keep a line for each, with your name and reason.</p>
+        </>
+      ),
+      confirmLabel: ok.length === 1 ? 'Delete reservation' : `Delete ${ok.length}`,
+      reason: { label: 'Why?', minLength: 5, maxLength: 300 },
+    });
+    if (!answer) return;
+    setBusy(true);
+    try {
+      const r = await post('/admin/offline-payments/delete', { ids: ok.map((x) => x.id), reason: answer.reason, confirm: 'DELETE' }, { noRedirect: true });
+      toast.success(`${r.deleted} ${r.deleted === 1 ? 'reservation' : 'reservations'} deleted.`);
+      setPicked(new Set());
+      reload();
+    } catch (err) { toast.error(messageFor(err)); } finally { setBusy(false); }
+  }
 
   return (
     <div className="fx-stack">
@@ -105,7 +171,12 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
         icon="bank"
         title="Offline payments"
         lede="Every payment an organizer took outside the card checkout — Zelle, bank transfer, cash — with who confirmed it and the commission it owes Eventsli."
-        actions={<Link href="/admin/invoices" className="es-btn es-btn--secondary es-btn--sm">Commission invoices</Link>}
+        actions={(
+          <>
+            <Link href="/admin/invoices" className="es-btn es-btn--secondary es-btn--sm">Commission invoices</Link>
+            <DownloadMenu label="Download" onDownload={(format) => exportFiltered(query, format)} />
+          </>
+        )}
       />
 
       {totals && (
@@ -143,7 +214,10 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
         </Notice>
       )}
 
-      <Segmented label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={STATUSES} />
+      <div className="es-restools">
+        <Segmented label="Status" value={status} onChange={(v) => { setStatus(v); reset(); }} options={STATUSES} />
+        <Segmented label="Archive" value={archived} onChange={(v) => { setArchived(v); reset(); }} options={ARCHIVE_VIEWS} />
+      </div>
 
       <div className="es-invfilters">
         <label className="es-selectfield">
@@ -167,17 +241,52 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
       ) : loading && !data ? (
         <Loading variant="list" rows={4} label="Loading offline payments" />
       ) : rows.length === 0 ? (
-        <Panel icon="bank" title={status || organizerId || search ? 'Nothing matches these filters.' : 'No offline payments yet.'}>
+        <Panel icon="bank" title={status || organizerId || search || archived !== 'exclude' ? 'Nothing matches these filters.' : 'No offline payments yet.'}>
           <p className="text-sm text-muted">
             They appear here as soon as a buyer reserves to pay an organizer directly.
           </p>
         </Panel>
       ) : (
         <>
+          {ticked.length > 0 && (
+            <div className="es-bulkbar" role="region" aria-label="Ticked reservations">
+              <span className="es-bulkbar__count">{ticked.length} selected</span>
+              {ticked.some((r) => !r.archivedAt && r.status !== 'awaiting') && (
+                <button type="button" className="es-btn es-btn--sm" disabled={busy} onClick={() => archive(ticked.filter((r) => !r.archivedAt), true)}>
+                  <NavIcon name="archive" size={15} /> Archive
+                </button>
+              )}
+              {ticked.some((r) => r.archivedAt) && (
+                <button type="button" className="es-btn es-btn--sm" disabled={busy} onClick={() => archive(ticked.filter((r) => r.archivedAt), false)}>
+                  <NavIcon name="undo" size={15} /> Restore
+                </button>
+              )}
+              <button type="button" className="es-btn es-btn--sm" disabled={busy} onClick={() => exportRows(ticked)}>
+                <NavIcon name="download" size={15} /> Excel
+              </button>
+              <button type="button" className="es-btn es-btn--danger es-btn--sm" disabled={busy || !ticked.some(deletable)} onClick={() => remove(ticked)}>
+                <NavIcon name="trash" size={15} /> Delete
+              </button>
+              <button type="button" className="es-btn es-btn--sm" onClick={() => setPicked(new Set())}>Clear</button>
+            </div>
+          )}
+          <label className="es-selectall">
+            <input type="checkbox" className="es-tick" checked={allTicked} onChange={toggleAll} />
+            Select all {rows.length} on this page
+          </label>
           <DataTable
             caption="Offline payments"
             rows={rows}
             columns={[
+              {
+                key: 'pick',
+                label: 'Select',
+                hideLabel: true,
+                render: (r) => (
+                  <input type="checkbox" className="es-tick" checked={picked.has(r.id)} onChange={() => toggle(r.id)}
+                    aria-label={`Select ${r.buyer?.name || 'buyer'}, ${r.reference}`} />
+                ),
+              },
               {
                 key: 'buyer',
                 label: 'Buyer',
@@ -236,7 +345,10 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
                 wide: true,
                 render: (r) => (
                   <span className="fx-stack fx-stack--sm gap-0.5">
-                    <span><span className={PILL[r.status] || 'es-pill'}>{STATUS_LABEL[r.status] || r.status}</span></span>
+                    <span className="fx-row gap-1">
+                      <span className={PILL[r.status] || 'es-pill'}>{STATUS_LABEL[r.status] || r.status}</span>
+                      {r.archivedAt && <span className="es-pill">Archived</span>}
+                    </span>
                     <span className="text-xs text-muted">
                       {r.confirmedAt
                         ? `Confirmed by ${who(r.confirmedBy) || 'the organizer'} · ${formatEventTime(r.confirmedAt, r.event?.timezone)}`
@@ -254,14 +366,28 @@ export default function OfflinePayments({ initialOrganizerId = '', eventId = '' 
                 hideLabel: true,
                 align: 'end',
                 render: (r) => (
-                  <button
-                    type="button"
-                    className="es-btn es-btn--ghost es-btn--sm"
-                    aria-expanded={openId === r.id}
-                    onClick={() => setOpenId(openId === r.id ? null : r.id)}
-                  >
-                    {openId === r.id ? 'Hide history' : 'History'}
-                  </button>
+                  <span className="fx-row justify-end gap-1">
+                    <button
+                      type="button"
+                      className="es-btn es-btn--ghost es-btn--sm"
+                      aria-expanded={openId === r.id}
+                      onClick={() => setOpenId(openId === r.id ? null : r.id)}
+                    >
+                      {openId === r.id ? 'Hide history' : 'History'}
+                    </button>
+                    <MoreActions compact align="end" srLabel={`More for ${r.buyer?.name || 'this reservation'}, ${r.reference}`}>
+                      {r.status !== 'awaiting' && (r.archivedAt
+                        ? <MoreItem icon="undo" onClick={() => archive([r], false)}>Restore from archive</MoreItem>
+                        : <MoreItem icon="archive" onClick={() => archive([r], true)}>Archive</MoreItem>)}
+                      <MoreItem icon="download" onClick={() => exportRows([r])}>Download (Excel)</MoreItem>
+                      {deletable(r) && (
+                        <>
+                          <MoreDivider />
+                          <MoreItem icon="trash" tone="danger" onClick={() => remove([r])}>Delete…</MoreItem>
+                        </>
+                      )}
+                    </MoreActions>
+                  </span>
                 ),
               },
             ]}
