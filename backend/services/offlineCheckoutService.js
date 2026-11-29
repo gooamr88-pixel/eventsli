@@ -445,4 +445,6 @@ async function pendingFor(reservationId) {
 module.exports = {
   DEFAULTS, settings, dueAt, methodsFor, optionsForReservation, reserve, viewForBuyer, cancelByBuyer,
   listForEvent, confirm, cancelByOrganizer, voidOrder, auditForEvent, pendingFor, awaitingFor, signProofUpload, attachProof, markSent,
+  // For the admin's offline-payments log (services/adminOfflinePayments.js).
+  peopleById, proofLinks,
 };

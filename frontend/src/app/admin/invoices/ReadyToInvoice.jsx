@@ -11,6 +11,7 @@ import { useToast } from '../../components/ui/Toast';
 import { useConfirm } from '../../components/ui/Confirm';
 import { Panel } from '../../components/ui/Page';
 import DataTable from '../../components/ui/DataTable';
+import { ErrorNotice } from '../../components/Feedback';
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -75,9 +76,16 @@ export default function ReadyToInvoice({ onRaised }) {
     }
   }
 
-  // Quiet when there is nothing to do or it could not load: this panel sits
-  // above the invoice list, which has its own error state.
-  if (error || (loading && !data) || rows.length === 0) return null;
+  // Quiet when there is nothing to do. NOT when it could not load (2026-11-29):
+  // a failure here read as "no commission is owed" while organizers owed it.
+  if (error) {
+    return (
+      <Panel icon="coins" title="Ready to invoice">
+        <ErrorNotice error={error} onRetry={reload} />
+      </Panel>
+    );
+  }
+  if ((loading && !data) || rows.length === 0) return null;
 
   return (
     <Panel

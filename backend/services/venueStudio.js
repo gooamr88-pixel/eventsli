@@ -40,6 +40,10 @@ const VENUE_TYPES = Object.freeze(['arena', 'theatre', 'ballroom', 'club', 'outd
  */
 const DEFAULT_WORLD = Object.freeze({ width: 1000, height: 700 });
 const MAX_WORLD = Object.freeze({ width: 10000, height: 10000 });
+// The smallest venue (2026-11-29, the owner: "resize this white box, minimize
+// or maximize"): about 9 m × 6.4 m — a small function room. Mirrors
+// seatingGeometry.MIN_WORLD (a frontend test holds the two equal).
+const MIN_WORLD = Object.freeze({ width: 400, height: 280 });
 
 class StudioError extends Error {
   constructor(message) {
@@ -246,7 +250,7 @@ function cleanScreen(eventId, raw) {
 }
 
 /**
- * Whole units between the default world and the maximum, or undefined (the key
+ * Whole units between the smallest world and the largest, or undefined (the key
  * is dropped, and the map draws in the default world) when it is unreadable.
  * Positions are percentages, so this never moves a seat: it only says how big
  * the floor they are percentages of is, and the editor sends tables moved to
@@ -258,8 +262,8 @@ function cleanWorld(raw) {
   const h = Number(raw.height);
   if (!Number.isFinite(w) || !Number.isFinite(h)) return undefined;
   return {
-    width: Math.round(Math.min(MAX_WORLD.width, Math.max(DEFAULT_WORLD.width, w))),
-    height: Math.round(Math.min(MAX_WORLD.height, Math.max(DEFAULT_WORLD.height, h))),
+    width: Math.round(Math.min(MAX_WORLD.width, Math.max(MIN_WORLD.width, w))),
+    height: Math.round(Math.min(MAX_WORLD.height, Math.max(MIN_WORLD.height, h))),
   };
 }
 

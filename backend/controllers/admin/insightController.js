@@ -1,6 +1,6 @@
 const { supabase } = require('../../config/supabase');
 const { parsePagination, applyPagination, buildMeta } = require('../../middleware/pagination');
-const { sendOk } = require('../../utils/responseEnvelope');
+const { sendOk, sendFail } = require('../../utils/responseEnvelope');
 const { safeSearch } = require('../../utils/search');
 const { one } = require('../../utils/embed');
 const { canReceivePayouts } = require('../../utils/payouts');
@@ -89,4 +89,37 @@ async function organizers(req, res, next) {
   } catch (err) { return next(err); }
 }
 
-module.exports = { overview, organizers };
+// ─── GET /admin/offline-payments ────────────────────────────────────────────
+/**
+ * Every payment an organizer took outside Stripe (Zelle, bank transfer, cash),
+ * across the platform, with the commission each one owes Eventsli and who
+ * confirmed it (2026-11-29: "no logs in admin dashboard").
+ */
+async function offlinePayments(req, res, next) {
+  try {
+    const p = parsePagination(req, { sortable: ['created_at'], defaultSort: 'created_at' });
+    const { rows, count, totals } = await require('../../services/adminOfflinePayments').list({
+      p,
+      status: req.query.status || null,
+      organizerId: req.query.organizerId || null,
+      eventId: req.query.eventId || null,
+      since: req.query.since || null,
+      q: req.query.q,
+    });
+    return sendOk(res, rows, { pagination: buildMeta(p, count), meta: { totals } });
+  } catch (err) { return next(err); }
+}
+
+// ─── GET /admin/offline-payments/:offlineId ─────────────────────────────────
+async function offlinePayment(req, res, next) {
+  try {
+    return sendOk(res, await require('../../services/adminOfflinePayments').detail(req.params.offlineId));
+  } catch (err) {
+    if (err.code === 'NOT_FOUND') {
+      return sendFail(res, { status: 404, error: 'NOT_FOUND', message: err.message });
+    }
+    return next(err);
+  }
+}
+
+module.exports = { overview, organizers, offlinePayments, offlinePayment };

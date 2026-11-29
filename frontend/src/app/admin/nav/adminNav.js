@@ -45,6 +45,9 @@ export function adminNavGroups() {
       label: 'Money',
       items: [
         { key: 'invoices', label: 'Commission invoices', icon: 'receipt', href: '/admin/invoices' },
+        // Zelle, bank transfer, cash (2026-11-29): every payment taken outside
+        // Stripe, who confirmed it and the commission it owes.
+        { key: 'offline-payments', label: 'Offline payments', icon: 'bank', href: '/admin/payments' },
       ],
     },
     {

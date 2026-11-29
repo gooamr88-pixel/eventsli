@@ -41,4 +41,18 @@ router.get(
   insight.organizers,
 );
 
+// Payments taken outside Stripe, platform-wide, with the commission owed on
+// each (2026-11-29). Read-only, like the rest of this router.
+router.get(
+  '/offline-payments',
+  query('status').optional().isIn(['awaiting', 'paid', 'expired', 'cancelled', 'voided', 'refunded']),
+  query('organizerId').optional().isUUID(),
+  query('eventId').optional().isUUID(),
+  query('since').optional().isISO8601(),
+  query('q').optional().isString().isLength({ max: 200 }),
+  validate,
+  insight.offlinePayments,
+);
+router.get('/offline-payments/:offlineId', param('offlineId').isUUID(), validate, insight.offlinePayment);
+
 module.exports = router;

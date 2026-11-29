@@ -36,7 +36,20 @@ export default function Overview() {
   const currencies = [...new Set([
     ...Object.keys(data.sales || {}), ...Object.keys(data.salesInWindow || {}), ...Object.keys(data.receivables || {}),
   ])];
-  const currency = picked && currencies.includes(picked) ? picked : (currencies[0] || 'CAD');
+  // The busiest currency first, not the alphabetically first (2026-11-29): a
+  // Houston organizer's USD Zelle sales sat behind CAD's empty cards, and
+  // "nothing here" was the reading. Sales in the period, then all time, then
+  // what is owed decide it.
+  const weight = (c) => [
+    Number(data.salesInWindow?.[c]?.grossCents || 0),
+    Number(data.sales?.[c]?.grossCents || 0),
+    Number(data.receivables?.[c]?.openCents || 0) + Number(data.receivables?.[c]?.uninvoicedCents || 0),
+  ];
+  const busiest = [...currencies].sort((a, b) => {
+    const wa = weight(a); const wb = weight(b);
+    return (wb[0] - wa[0]) || (wb[1] - wa[1]) || (wb[2] - wa[2]);
+  })[0];
+  const currency = picked && currencies.includes(picked) ? picked : (busiest || 'CAD');
   const none = { orders: 0, tickets: 0, grossCents: 0, commissionCents: 0, platformNetCents: 0 };
   const sales = data.sales?.[currency] || none;
   const recent = data.salesInWindow?.[currency] || none;

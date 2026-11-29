@@ -37,7 +37,9 @@ const { Client } = require('pg');
 const argv = process.argv.slice(2);
 const emailAt = argv.indexOf('--email');
 const email = emailAt >= 0 ? String(argv[emailAt + 1] || '').trim().toLowerCase() : '';
-const term = argv.filter((a, i) => !a.startsWith('--') && i !== emailAt + 1).join(' ').trim();
+// `emailAt < 0` guard: without --email, `emailAt + 1` is 0 and the search
+// word itself was dropped, so `inspect-event.js adel` only printed the usage.
+const term = argv.filter((a, i) => !a.startsWith('--') && (emailAt < 0 || i !== emailAt + 1)).join(' ').trim();
 if (!term && !email) {
   console.error('Usage: node scripts/inspect-event.js <title or slug>   |   --email <organizer email>');
   process.exit(1);
@@ -286,6 +288,31 @@ async function main() {
       'SELECT status, count(*)::int AS n FROM offline_payments WHERE event_id = $1 GROUP BY 1 ORDER BY 1', [e.id],
     );
     for (const o of offline) console.log(`    offline reservations ${o.status}: ${o.n}`);
+
+    // ── Eventsli's commission on sales taken outside Stripe (2026-11-29) ──
+    // "Organizer sold by Zelle and we have no commission on him": what the
+    // paid manual orders carry, what the ledger says is owed, what is invoiced.
+    const { rows: [manualMoney] } = await db.query(
+      `SELECT count(*)::int AS n, COALESCE(sum(buyer_total_cents), 0)::bigint AS gross,
+              COALESCE(sum(commission_cents + commission_tax_cents), 0)::bigint AS commission,
+              count(*) FILTER (WHERE commission_cents + commission_tax_cents = 0 AND buyer_total_cents > 0)::int AS zero
+         FROM orders WHERE event_id = $1 AND channel = 'manual' AND status = 'paid'`, [e.id],
+    );
+    const { rows: [ledger] } = await db.query(
+      `SELECT COALESCE(sum(CASE WHEN direction = 'credit' THEN amount_cents ELSE -amount_cents END), 0)::bigint AS owed
+         FROM ledger_entries WHERE event_id = $1 AND channel = 'manual'`, [e.id],
+    );
+    const { rows: invoiceRows } = await db.query(
+      'SELECT number, status, amount_cents FROM invoices WHERE event_id = $1 ORDER BY issued_at', [e.id],
+    );
+    const money = (c) => `${(Number(c || 0) / 100).toFixed(2)} ${e.currency}`;
+    if (manualMoney.n) {
+      console.log(`    offline/door sales paid: ${manualMoney.n} · ${money(manualMoney.gross)} · commission on them ${money(manualMoney.commission)}`);
+      console.log(`    commission owed by the organizer (ledger): ${money(ledger.owed)}`);
+      console.log(`    invoices: ${invoiceRows.length ? invoiceRows.map((i) => `${i.number} ${i.status} ${money(i.amount_cents)}`).join(' · ') : 'none raised yet'}`);
+      if (manualMoney.zero) say(BAD, `${manualMoney.zero} paid offline/door order(s) carry NO commission — the event's commission was 0% when they sold.`);
+      if (Number(ledger.owed) > 0 && !invoiceRows.length) say(WARN, 'Commission is owed but no invoice is raised — Admin › Commission invoices › Ready to invoice.');
+    }
     const { rows: [holds] } = await db.query(
       "SELECT count(*)::int AS n FROM reservations WHERE event_id = $1 AND state = 'active' AND expires_at > now()", [e.id],
     );

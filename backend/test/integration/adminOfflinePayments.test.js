@@ -1,0 +1,220 @@
+const { test, before, after } = require('node:test');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const { randomUUID } = require('node:crypto');
+
+require('../helpers/testEnv');
+const { supabase } = require('../../config/supabase');
+const app = require('../../app');
+
+/**
+ * ─────────────────────────────────────────────────────────────────────────────
+ * THE ADMIN SEES EVERY PAYMENT TAKEN OUTSIDE STRIPE (2026-11-29).
+ *
+ * Owner: an organizer sold tables by Zelle and "we do not have any commission
+ * on him or any logs in admin dashboard". A Houston organizer (USD) takes a
+ * Zelle payment and marks it paid; the admin must then see, without asking
+ * the organizer: the payment, who confirmed it, the commission it owes, its
+ * history — and the commission must be on the overview and ready to invoice.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+let server; let baseUrl;
+const stamp = Date.now();
+const PASSWORD = 'a-perfectly-long-passphrase';
+const cleanup = { profiles: [], organizers: [], events: [] };
+const ids = {};
+let settingBefore;
+
+function client() {
+  let cookie = null;
+  return async function call(method, path, body, headers = {}) {
+    const res = await fetch(`${baseUrl}${path}`, {
+      method,
+      headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}), ...headers },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const sc = res.headers.get('set-cookie');
+    if (sc) cookie = sc.split(';')[0];
+    return { status: res.status, body: await res.json().catch(() => null) };
+  };
+}
+
+async function signUp(call, label, role) {
+  const email = `admin-offline-${label}-${stamp}@eventsli-test.invalid`;
+  const reg = await call('POST', '/auth/register', { email, password: PASSWORD, fullName: `Offline ${label}` });
+  assert.equal(reg.status, 201, JSON.stringify(reg.body));
+  cleanup.profiles.push(reg.body.data.id);
+  await supabase.from('profiles')
+    .update({ email_verified_at: new Date().toISOString(), ...(role ? { role } : {}) })
+    .eq('id', reg.body.data.id);
+  await call('POST', '/auth/login', { email, password: PASSWORD });
+  return { id: reg.body.data.id, email };
+}
+
+before(async () => {
+  server = http.createServer(app);
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  baseUrl = `http://127.0.0.1:${server.address().port}/api/v1`;
+
+  const { data: s } = await supabase.from('platform_settings').select('value').eq('key', 'offline_checkout').maybeSingle();
+  settingBefore = s?.value || null;
+  await supabase.from('platform_settings').upsert({
+    key: 'offline_checkout', value: { enabled: true, payment_hours: 48, min_hours_before_event: 2 },
+  }, { onConflict: 'key' });
+
+  ids.org = client();
+  ids.orgUser = await signUp(ids.org, 'org');
+  const org = await ids.org('POST', '/organizer', {
+    displayName: `Houston Nights ${stamp}`, legalName: 'Houston Nights LLC', acceptPolicies: true, country: 'US',
+    description: 'Runs the events the admin offline payments integration suite creates and deletes.',
+  });
+  assert.equal(org.status, 201, JSON.stringify(org.body));
+  ids.organizerId = org.body.data.id;
+  cleanup.organizers.push(ids.organizerId);
+
+  const method = await ids.org('POST', '/organizer/payment-methods', {
+    kind: 'bank_transfer', label: 'ZELLE', instructions: 'Zelle to pay@houston-nights.test with the reference in the memo.',
+  });
+  assert.equal(method.status, 201, JSON.stringify(method.body));
+  ids.methodId = method.body.data.id;
+
+  const ev = await ids.org('POST', '/events', {
+    title: `Zelle Gala ${stamp}`, country: 'US', timezone: 'America/Chicago', admissionType: 'general',
+    startsAt: new Date(Date.now() + 20 * 86400e3).toISOString(),
+    endsAt: new Date(Date.now() + 20 * 86400e3 + 3 * 3600e3).toISOString(),
+  });
+  assert.equal(ev.status, 201, JSON.stringify(ev.body));
+  ids.eventId = ev.body.data.id;
+  ids.slug = ev.body.data.slug;
+  cleanup.events.push(ids.eventId);
+  const tier = await ids.org('POST', `/events/${ids.eventId}/tiers`, { name: 'Table', priceCents: 125000, quantity: 10 });
+  assert.equal(tier.status, 201, JSON.stringify(tier.body));
+  ids.tierId = tier.body.data.id;
+  const { data: terms } = await supabase.from('terms_versions').select('id').eq('audience', 'organizer').eq('is_current', true).single();
+  const { error } = await supabase.from('events').update({
+    status: 'published', accepts_stripe: false, accepts_manual: true, terms_accepted_id: terms.id,
+    commission_pct: 1.5, currency: 'USD', holder_details: 'off',
+  }).eq('id', ids.eventId);
+  assert.ifError(error);
+
+  ids.admin = client();
+  ids.adminUser = await signUp(ids.admin, 'admin', 'admin');
+
+  // A buyer reserves one table and pays by Zelle; the organizer marks it paid.
+  const buyer = client();
+  const hold = await buyer('POST', `/public/events/${ids.slug}/hold`, { lines: [{ tierId: ids.tierId, quantity: 1 }] });
+  assert.equal(hold.status, 201, JSON.stringify(hold.body));
+  const res = await buyer('POST', `/public/reservations/${hold.body.data.reservationId}/offline`, {
+    methodId: ids.methodId, name: 'Azeez Buyer', email: `buyer-${randomUUID().slice(0, 8)}@eventsli-test.invalid`,
+    acceptTerms: true, signature: { method: 'typed', name: 'Azeez Buyer' },
+  }, { 'x-access-token': hold.body.data.reservationToken });
+  assert.equal(res.status, 201, JSON.stringify(res.body));
+  ids.offlineId = res.body.data.id;
+
+  const paid = await ids.org('POST', `/events/${ids.eventId}/offline-payments/${ids.offlineId}/confirm`, {
+    amountCents: 125000, reference: 'ZELLE-1CB6',
+  });
+  assert.equal(paid.status, 200, JSON.stringify(paid.body));
+  ids.orderId = paid.body.data.order_id;
+});
+
+after(async () => {
+  if (settingBefore) {
+    await supabase.from('platform_settings').upsert({ key: 'offline_checkout', value: settingBefore }, { onConflict: 'key' });
+  }
+  for (const id of cleanup.events) {
+    const { data: orders } = await supabase.from('orders').select('id').eq('event_id', id);
+    const orderIds = (orders || []).map((o) => o.id);
+    await supabase.from('offline_payments').delete().eq('event_id', id);
+    if (orderIds.length) {
+      await supabase.from('tickets').delete().in('order_id', orderIds);
+      await supabase.from('ledger_entries').delete().in('order_id', orderIds);
+      await supabase.from('order_items').delete().in('order_id', orderIds);
+      await supabase.from('orders').delete().in('id', orderIds);
+    }
+    await supabase.from('reservations').delete().eq('event_id', id);
+    await supabase.from('events').delete().eq('id', id);
+  }
+  for (const id of cleanup.organizers) {
+    await supabase.from('organizer_payment_methods').delete().eq('organizer_id', id);
+    await supabase.from('organizers').delete().eq('id', id);
+  }
+  for (const id of cleanup.profiles) {
+    await supabase.from('terms_acceptances').delete().eq('user_id', id);
+    await supabase.from('sessions').delete().eq('user_id', id);
+    await supabase.from('profiles').delete().eq('id', id);
+  }
+  await new Promise((r) => server.close(r));
+});
+
+test('the admin log lists the Zelle payment, who confirmed it and the commission it owes', async () => {
+  const list = await ids.admin('GET', `/admin/offline-payments?organizerId=${ids.organizerId}`);
+  assert.equal(list.status, 200, JSON.stringify(list.body));
+  assert.equal(list.body.data.length, 1);
+  const row = list.body.data[0];
+  assert.equal(row.id, ids.offlineId);
+  assert.equal(row.status, 'paid');
+  assert.equal(row.amountCents, 125000);
+  assert.equal(row.currency, 'USD');
+  assert.equal(row.method, 'ZELLE');
+  assert.equal(row.commissionCents, 1875, '1.5% of $1,250');
+  assert.equal(row.commissionOwed, true);
+  assert.equal(row.confirmedBy.email, ids.orgUser.email);
+  assert.equal(row.paymentReference, 'ZELLE-1CB6');
+  assert.equal(row.orderId, ids.orderId);
+  assert.equal(row.event.id, ids.eventId);
+  assert.equal(row.event.commissionPct, 1.5);
+  assert.match(row.organizer.name, /Houston Nights/);
+
+  const usd = list.body.meta.totals.byCurrency.USD;
+  assert.deepEqual(
+    { paidCents: usd.paidCents, paidCount: usd.paidCount, commissionCents: usd.commissionCents },
+    { paidCents: 125000, paidCount: 1, commissionCents: 1875 },
+  );
+  assert.equal(list.body.meta.totals.byStatus.paid, 1);
+});
+
+test('search finds it by buyer, by reference and by event title; a status filter narrows', async () => {
+  for (const q of ['Azeez', 'ZELLE-1CB6', `Zelle Gala ${stamp}`]) {
+    const r = await ids.admin('GET', `/admin/offline-payments?q=${encodeURIComponent(q)}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.data.some((x) => x.id === ids.offlineId), `found by "${q}"`);
+  }
+  const none = await ids.admin('GET', `/admin/offline-payments?organizerId=${ids.organizerId}&status=awaiting`);
+  assert.equal(none.status, 200);
+  assert.equal(none.body.data.length, 0);
+  assert.equal(none.body.meta.totals.byStatus.paid, 1, 'totals ignore the status chip');
+});
+
+test('its history says who reserved, who confirmed, and the amount', async () => {
+  const r = await ids.admin('GET', `/admin/offline-payments/${ids.offlineId}`);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  const actions = r.body.data.history.map((h) => h.action);
+  assert.ok(actions.includes('offline.reserved'), actions.join(','));
+  const confirmed = r.body.data.history.find((h) => h.action === 'offline.confirmed');
+  assert.ok(confirmed, actions.join(','));
+  assert.equal(confirmed.actor.email, ids.orgUser.email);
+  assert.equal(confirmed.amountCents, 125000);
+
+  const missing = await ids.admin('GET', `/admin/offline-payments/${randomUUID()}`);
+  assert.equal(missing.status, 404);
+});
+
+test('the commission is owed on the overview and ready to invoice', async () => {
+  const ready = await ids.admin('GET', '/admin/invoices/ready');
+  assert.equal(ready.status, 200, JSON.stringify(ready.body));
+  const mine = ready.body.data.find((x) => x.event.id === ids.eventId);
+  assert.ok(mine, 'the event is in Ready to invoice');
+  assert.equal(mine.currency, 'USD');
+  assert.equal(mine.uninvoicedCents, 1875);
+
+  const overview = await ids.admin('GET', '/admin/overview?days=30');
+  assert.equal(overview.status, 200);
+  assert.ok(overview.body.data.sales.USD.grossCents >= 125000);
+  assert.ok(overview.body.data.receivables.USD.uninvoicedCents >= 1875);
+});
+
+test('only admins can read it', async () => {
+  const r = await ids.org('GET', '/admin/offline-payments');
+  assert.equal(r.status, 403);
+});
