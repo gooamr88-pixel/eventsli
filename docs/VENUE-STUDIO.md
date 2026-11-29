@@ -263,6 +263,55 @@ chose one map for every event.
 
 **One colour rule** (`mapStyle.js`, "THE MAP'S COLOUR RULES"). A table is painted its own colour, then its category's colour, then its ticket type's colour (only when the map has more than one type), then the look's colour (`venueModel.tableTint` + `tablePaint`). Every chair at a table is black (`CHAIR`). Selected chairs get a coral ring, unavailable or locked chairs are faded, and a light edge keeps chairs visible on dark floors. Seats in a row (no table body) carry the row's colour. The buyer map, the editor canvas, door sales, the 3D/360 views (`studioColours`, per-table cloth colours in `roomBuilder`) and the attendee app all read this one rule. The public map now sends `categories` (with colours) and each table's `tierId`.
 
+## Theatre seating, stage 1 (2026-11-28)
+
+The owner sent two professional theatre plans (balcony, loge, orchestra) and asked why the editor could not draw them. Stage 1 adds the drawing tools. No migration is needed: everything is in `layout_json`.
+
+- **Curved rows.** `style.curve` on a row (the per-table style in `layout.tableStyles`) is the angle the row's arc turns through, −120° to 120°. Positive brings the ends forward, toward the stage. `seatPositions('row', n, style)` lays the seats a pitch apart along the arc, turned to face its centre, so the buyer map, editor, print, 3D, vendor underlay and attendee app all bend the same way. A curved row's `tableBody` box is its chord and its bend. The 3D riser under a curved row is as deep as the bend. Controls: **Curve** in the row inspector, and **Row shape › Curve** for every selected row.
+- **Section builder.** `curve` (every row), `curveAround` (fanned sections: each row on a circle about the stage, so the rows are concentric), `slant` (each row stepped sideways, ±45°), and `align` (widened rows lined up left, centre or right). A bent row's middle seat lands where a straight row's would (`rowMiddleOffset`), so curving never changes the spacing between rows. With all four off, the builder makes exactly what it did before (tested).
+- **Seats & labels** (Map inspector, nothing selected). Saved in the look as `seatShape: 'square'`, `seatNumbers: true` and `rowLabels: true`. Choosing another look or Plain keeps them (`withSeatDisplay`). `components/seating/SeatGlyph.jsx` draws them for the buyer map and the editor. Numbers appear only once a seat is at least 13 px on screen (`showsNumbers`), so a fitted stadium is not a thousand smudges. Row letters come from the row's section row, or else the last word of its name. Text leans with its row but never reads upside down (`uprightTurn`). New CSS tokens `--es-seat-ink*` give the number's colour on each seat state, in both themes. The attendee app draws square seats and row letters too. It already wrote numbers on seats when zoomed in.
+- **Curved line** (`curve` zone kind, Add › Room). A circular arc as wide as its box and bowed as deep as it is tall. Turn it 180° to bow the other way. It has a colour, solid/dashed/dotted, and a thickness. It is drawn on the buyer map, the editor, print and the app, and left out of the 3D room. The backend AI kinds mirror includes it; the picture importer does not place it yet.
+
+Stage 3: teach the picture import these rows, numbers and colours.
+
+## Theatre seating, stage 2: numbering and a ticket type per seat (2026-11-28)
+
+**Migration `20261223090000_seat_numbering.sql` must run before this backend** (the editor and both seat maps select the new columns). `migration-gap.js` and `verify-schema.js` know it.
+
+- **Index and number are now different things.** `seats.seat_index` (1..n, left to right in the row's own frame) is where a seat is drawn. `seat_number` is only the printed label. Before, every map drew seat "1" first, so number and position were the same thing. It is backfilled from today's numbers, and the trigger `trg_seats_default_index` fills it for anything that inserts seats without one (scripts, tests). Both seat maps send `index`. Every view orders a table's seats with `seatNumbering.seatOrder`, which falls back to number order for a payload without indexes. The attendee app does the same.
+- **Numbering** lives on `tables.seat_start` (0–9999), `seat_step` (1, or 2 for odd/even) and `seat_reverse`. The seat at index i is numbered `start + (i−1)·step`, or `start + (n−i)·step` when reversed. In SQL that is `seat_label()`; in the website it is `seatNumbering.seatLabel`, and a test checks the two formulas match. `save_venue_map` renumbers available and blocked seats in two steps (to a `~index` placeholder, then the final number), so seats swapping numbers never collide. **A save that would change a held or sold seat's number is refused by name** ("…has booked seats, so its seat numbers cannot change"), and nothing in that save lands. Growing a reversed row renumbers every seat, so it is refused once any seat is booked. The editor says this before saving (`draftRules.renumbersBooked`, using `bookedSeats` from `fromApi`).
+- **A ticket type per seat:** `tables.seat_tiers` = `{ "<index>": tierId }`. Those seats carry that type with no table seat-price override, so the type's own price applies. Other seats carry the table's type, as before. A seat type from another event is refused. The buyer map, the 3D view, the editor and the app show a seat's own type in its colour before the row's.
+- **Editor:**
+  - Table inspector › **Seat numbers** (first number, Every number / Odd or even, Left to right / Right to left, with a preview).
+  - Tickets & price › **Different types for some seats**: `SeatTierPainter`, which shows chips with the seat numbers. Pick a type, tap seats; booked seats cannot be painted.
+  - Multi-select › **Seat numbers** for a whole block.
+  - The section dialog › **Seat numbers** for every new row.
+
+Recipes for the owner's plans: right block = first 1, odd/even, left to right; left block = first 2, odd/even, right to left; middle block = first 101, every number.
+
+## Theatre seating, stage 3: reading a theatre plan from a picture (2026-11-28)
+
+No migration (stage 2's must already be in place).
+
+- **The AI is asked for theatre rows** (`seatingFromImage.js`, the `rows` schema and instructions). Each row has:
+  - its section and block (left, centre or right);
+  - its row letter and seat count;
+  - its numbering (consecutive, odd or even) and the numbers printed in the leftmost and rightmost seats;
+  - three points: the leftmost, rightmost and middle seat centres, as [y, x] on the 0–1000 scale;
+  - runs of seat colours, by printed number.
+
+  It also reports `squareSeats`, `numbersOnSeats`, `rowLettersAtEnds` and `curves` (balcony fronts, the stage apron). `cleanRow` trusts the printed end numbers for the seat count (28 … 2 in even numbers is 14 seats) and derives start, step and reverse from them. Rows share the 400-table ceiling. `maxTokens` is now 32k.
+- **The converter** is `components/seating/imageImportRows.js`, used by `planToMap`:
+  - The rotation comes from the line through the end seats. The curve is the arc angle given by how far the middle seat sits off that line (`curveFromSag`). The row's centre is halfway between the middle seat and the middle of that line.
+  - Rows count toward the picture's scale: our chord against the picture's.
+  - Section names are "Orchestra Left". Rows with no block that share a letter are named by position. A repeated address gets a numbered row, so `save_venue_map` never sees two rows on one seat address.
+  - `sections` comes back for the Studio.
+  - Curved lines become `curve` zones, turned 180° when they bow the other way.
+  - The look turns on square seats, numbers and row letters to match the picture.
+- **Review dialog:** the colours the rows are drawn in are listed with seat counts. Each can be matched to one of the event's ticket types (`colourTiers`). A row takes its commonest matched type; seats of other matched colours get their own type (`seatTiers`). The preview shows the picture's colours and the real seat numbers. Applying also sets the Studio's sections.
+- **Library templates** keep a row's numbering (`templateNumbering`) and the picture's sections (`fromImportedMap`, `toEditorSpec`).
+- **Not verified:** how accurately the real vision model reads a theatre plan. It has not been run live (no AI keys locally, and the picture would go to an external provider). Next time, ask the owner for a side-by-side screenshot and the Reason line, as for [map-from-image].
+
 ## The stage screen and Showtime (2026-11-25)
 
 The screen over the stage in 3D and 360° is a show, not a still picture. The code is in `components/venue/stage/`.

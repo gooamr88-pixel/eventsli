@@ -17,7 +17,7 @@ import { keyOf } from './useMapDraft';
  */
 export default function EditorSidePanel({
   sole, selection, draft, tables, tiers, world, categories, purchaseMode, onTierCreated,
-  onAssignTier, onAssignCategory, onResizeSelected, onRotate, onDuplicate, onRemoveSelected, wallTool = null, onApplyLook,
+  onAssignTier, onAssignCategory, onResizeSelected, onCurveSelected = null, onRotate, onDuplicate, onRemoveSelected, wallTool = null, onApplyLook,
   onSelectUnpriced, onAssignTablePrice = null, layers = null, onToggleLayer = null,
   dirty = false, saving = false, canSave = false, onSave = null, onAdd = null,
   // Vendor booths on this map (boothZones.js): their states and booth types.
@@ -45,6 +45,12 @@ export default function EditorSidePanel({
         purchaseMode={purchaseMode}
         onAssignCategory={onAssignCategory}
         onResize={onResizeSelected}
+        onCurve={onCurveSelected}
+        onNumbering={(patch) => draft.updateTables([...selection.selection.tables], () => {
+          const next = {};
+          for (const [k, v] of Object.entries(patch)) next[k] = v === null ? undefined : v;
+          return next;
+        }, { mergeKey: `numbering:${Object.keys(patch).join(',')}:${[...selection.selection.tables].sort().join(',')}` })}
         onAssign={library ? null : onAssignTier}
         onAssignTablePrice={library ? null : onAssignTablePrice}
         onTierCreated={onTierCreated}
@@ -108,6 +114,7 @@ export default function EditorSidePanel({
         onRemove={(key) => { draft.removeTable(key); selection.clear(); }}
         stock={stockOf(sole.table)}
         library={library}
+        look={draft.look}
         onSetUnavailable={onSetUnavailable && sole.table.id ? (on) => onSetUnavailable([sole.table.id], on) : null}
       />
     );

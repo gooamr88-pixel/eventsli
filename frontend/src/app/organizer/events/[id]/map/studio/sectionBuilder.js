@@ -1,4 +1,6 @@
-import { SEAT_PITCH, toPercent, toWorld, worldOf } from '../../../../../components/seating/seatingGeometry';
+import {
+  ROW_CURVE, SEAT_PITCH, rowMiddleOffset, toPercent, toWorld, worldOf,
+} from '../../../../../components/seating/seatingGeometry';
 import { studioId } from '../../../../../components/venue/venueModel';
 
 /**
@@ -17,10 +19,24 @@ import { studioId } from '../../../../../components/venue/venueModel';
  * from straight-on, and turned to face it — the stadium bowl, built one
  * section at a time. With a few seats added per row it becomes the classic
  * trapezoid that widens toward the back.
+ *
+ * THE THEATRE BLOCKS (2026-11-28, the owner's plans). Three more choices make
+ * the sections a real theatre is drawn with:
+ *   `curve`        every row bent by this many degrees (seatingGeometry.rowCurve);
+ *   `curveAround`  in a fanned section, each row bent on a circle about the
+ *                  stage instead — concentric arcs, the classic auditorium;
+ *   `slant`        each row shifted sideways by this angle — the side blocks,
+ *                  whose rows step along as they go back;
+ *   `align`        when rows widen, line their left ends up, their right
+ *                  ends, or keep them centred.
+ * A bent row's MIDDLE seat sits where a straight row's would, so curving a
+ * section never moves its rows closer together or further apart.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 export const MAX_SECTION_ROWS = 30;
 export const ROW_GAP = Math.round(SEAT_PITCH * 1.75);
+export const MAX_SLANT = 45;
+export const ALIGNS = Object.freeze(['centre', 'left', 'right']);
 
 /** A, B … Z, AA, AB … — or 1, 2, 3 when the first row is a number. */
 export function rowLabel(start, i) {
@@ -42,6 +58,10 @@ const round3 = (n) => Math.round(n * 1000) / 1000;
 export function buildSection({
   name, rows, seatsPerRow, addPerRow = 0, rowStart = 'A', layout = 'straight', angle = 0,
   gap = ROW_GAP, origin, focus = null, existing = new Set(), tierId = null, world = worldOf(null),
+  curve = 0, curveAround = false, slant = 0, align = 'centre',
+  // Theatre numbering for every row (seatNumbering.js): first number, 1 or 2
+  // (odd/even), and right to left. Absent: 1, 2, 3 … as always.
+  numbering = null,
 }) {
   const count = clamp(Math.round(Number(rows) || 1), 1, MAX_SECTION_ROWS);
   const base = String(name || 'Section').trim().slice(0, 24) || 'Section';
@@ -49,22 +69,58 @@ export function buildSection({
   // its units, so a section is the same size in a ballroom and in a stadium.
   const { x: ox, y: oy } = toWorld(origin, world);
   const taken = new Set([...existing].map((l) => String(l).toLowerCase()));
+  const seatsOf = (i) => clamp(Math.round(Number(seatsPerRow) || 1) + i * Math.round(Number(addPerRow) || 0), 1, 60);
 
-  let centre;
-  let rotation;
+  // The row's own axes in the world: along it (x) and back from the front (y).
+  const rotation = Number(angle || 0);
+  const r = (rotation * Math.PI) / 180;
+  const along = { x: Math.cos(r), y: Math.sin(r) };
+  const back = { x: -Math.sin(r), y: Math.cos(r) };
+
+  // Where row i's middle seat goes, before any bend, slant or alignment.
+  let middle;
+  let distanceOf = null;
   if (layout === 'wedge' && focus) {
     const { x: fx, y: fy } = toWorld(focus, world);
     const d0 = Math.max(SEAT_PITCH * 2, Math.hypot(ox - fx, oy - fy));
     // 90° is straight "below" the focus in a y-down world: the seats face up
     // at the stage. `angle` swings the section around the stage from there.
-    const bearing = ((90 + Number(angle || 0)) * Math.PI) / 180;
-    centre = (i) => ({ x: fx + Math.cos(bearing) * (d0 + i * gap), y: fy + Math.sin(bearing) * (d0 + i * gap) });
-    rotation = Number(angle || 0);
+    const bearing = ((90 + rotation) * Math.PI) / 180;
+    distanceOf = (i) => d0 + i * gap;
+    middle = (i) => ({ x: fx + Math.cos(bearing) * distanceOf(i), y: fy + Math.sin(bearing) * distanceOf(i) });
   } else {
-    const r = (Number(angle || 0) * Math.PI) / 180;
-    centre = (i) => ({ x: ox - Math.sin(r) * i * gap, y: oy + Math.cos(r) * i * gap });
-    rotation = Number(angle || 0);
+    middle = (i) => ({ x: ox + back.x * i * gap, y: oy + back.y * i * gap });
   }
+
+  // Each row's bend: the section's, or — bent around the stage — the angle
+  // its seats span on a circle through its middle seat about the stage.
+  const fixedCurve = clamp(Math.round(Number(curve) || 0), ROW_CURVE.min, ROW_CURVE.max);
+  const bendOf = (i) => {
+    if (!(curveAround && distanceOf)) return fixedCurve;
+    const length = (seatsOf(i) - 1) * SEAT_PITCH;
+    const deg = Math.round(((length / distanceOf(i)) * 180) / Math.PI);
+    return clamp(deg, ROW_CURVE.min, ROW_CURVE.max);
+  };
+  const tanSlant = Math.tan((clamp(Number(slant) || 0, -MAX_SLANT, MAX_SLANT) * Math.PI) / 180);
+  const how = ALIGNS.includes(align) ? align : 'centre';
+
+  /** Row i's stored centre, and its style. */
+  const placeRow = (i) => {
+    const seatCount = seatsOf(i);
+    const bend = bendOf(i);
+    const style = bend ? { curve: bend } : null;
+    const m = middle(i);
+    // A bent row's centre sits forward of its middle seat (rowMiddleOffset).
+    const forward = rowMiddleOffset(seatCount, style);
+    // Sideways: the slant, then lining the widened rows up on one side.
+    const widen = ((seatCount - seatsOf(0)) * SEAT_PITCH) / 2;
+    const side = i * gap * tanSlant + (how === 'left' ? widen : how === 'right' ? -widen : 0);
+    return {
+      seatCount,
+      style,
+      c: { x: m.x - back.x * forward + along.x * side, y: m.y - back.y * forward + along.y * side },
+    };
+  };
 
   const tables = [];
   const sectionRows = [];
@@ -81,14 +137,17 @@ export function buildSection({
       label = `${label} (${n})`;
     }
     taken.add(label.toLowerCase());
-    const c = centre(i);
-    const seatCount = clamp(Math.round(Number(seatsPerRow) || 1) + i * Math.round(Number(addPerRow) || 0), 1, 60);
+    const { c, seatCount, style } = placeRow(i);
     if (c.x < 0 || c.x > world.width || c.y < 0 || c.y > world.height) outside += 1;
     tables.push({
       label,
       shape: 'row',
       seatCount,
       tierId: tierId || null,
+      ...(style ? { style } : {}),
+      ...(numbering?.start != null && numbering.start !== 1 ? { seatStart: numbering.start } : {}),
+      ...(numbering?.step === 2 ? { seatStep: 2 } : {}),
+      ...(numbering?.reverse ? { seatReverse: true } : {}),
       position: {
         ...toPercent(c.x, c.y, world),
         rotation: round3(rotation),

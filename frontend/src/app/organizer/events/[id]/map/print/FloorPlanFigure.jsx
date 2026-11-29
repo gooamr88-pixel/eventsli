@@ -5,7 +5,7 @@ import {
 } from '../../../../../components/seating/seatingGeometry';
 import TableBodyShape from '../../../../../components/seating/TableBodyShape';
 import { paintOrder, zoneBox, zoneLabel } from '../../../../../components/seating/venueZones';
-import { Outline } from '../../../../../components/seating/StyledZoneShape';
+import { Outline, curvePath } from '../../../../../components/seating/StyledZoneShape';
 import { keyOf } from '../useMapDraft';
 
 /**
@@ -86,6 +86,16 @@ function PlanZone({ zone, world }) {
   // its name beside it, words on the floor as words.
   if (zone.kind === 'wall') {
     return <g transform={at}><rect x={-box.w / 2} y={-box.h / 2} width={box.w} height={box.h} fill={INK} /></g>;
+  }
+  // A curved line (2026-11-28): the arc itself, dashed if it was dashed.
+  if (zone.kind === 'curve') {
+    const sw = zone.strokeWidth ?? 4;
+    const dash = zone.strokeStyle === 'dashed' ? `${sw * 4} ${sw * 3}` : zone.strokeStyle === 'dotted' ? `0 ${sw * 2.2}` : undefined;
+    return (
+      <g transform={at}>
+        <path d={curvePath(box.w, box.h)} fill="none" stroke={INK} strokeWidth={sw} strokeDasharray={dash} strokeLinecap={zone.strokeStyle === 'dotted' ? 'round' : 'butt'} />
+      </g>
+    );
   }
   if (zone.kind === 'door_gap') {
     return (

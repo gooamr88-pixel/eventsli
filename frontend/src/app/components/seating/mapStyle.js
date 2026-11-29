@@ -6,8 +6,9 @@
  *
  *   layout.tableStyles = { "<table label, lower case>": { sides, fill,
  *                          labelColor, stroke, strokeWidth, radius, seatColor,
- *                          scale } }
- *   layout.look        = { preset, floor, wall, table, label, seat, font }
+ *                          scale, curve } }
+ *   layout.look        = { preset, floor, wall, table, label, seat, font,
+ *                          seatShape, seatNumbers, rowLabels }
  *   zone fields        = shape, fill, fillOpacity, strokeWidth, strokeStyle,
  *                        sublabel, textSize, showIcon, textColor (layoutZones.js)
  *
@@ -70,6 +71,9 @@ export function cleanTableStyle(raw) {
   // is left out, so resetting the size leaves no trace in the blob.
   const scale = num(raw.scale, 0.5, 1.5);
   if (scale !== null && Math.round(scale * 100) !== 100) out.scale = Math.round(scale * 100) / 100;
+  // A row's bend in degrees (seatingGeometry.rowCurve); straight is left out.
+  const curve = num(raw.curve, -120, 120);
+  if (curve !== null && Math.round(curve) !== 0) out.curve = Math.round(curve);
   return Object.keys(out).length ? out : null;
 }
 
@@ -131,6 +135,16 @@ export const LOOK_PRESETS = Object.freeze([
   { id: 'eventsli', name: 'Eventsli', floor: '#ffffff', wall: '#111018', table: '#eaeaea', label: '#111018', seat: '#ff414b', accent: '#ffcc00', font: 'sans' },
 ]);
 
+/**
+ * HOW SEATS ARE DRAWN (2026-11-28, the owner's theatre plans): square or
+ * round, each seat's number written on it, and each row's letter at both of
+ * its ends. Map-wide, so they ride in the look and reach every view that
+ * already draws with it. They are not colours: picking another look keeps
+ * them (`withSeatDisplay`), and "Plain" keeps them too.
+ */
+export const SEAT_SHAPES = Object.freeze(['round', 'square']);
+const DISPLAY_KEYS = ['seatShape', 'seatNumbers', 'rowLabels'];
+
 /** A look, cleaned; null when nothing in it is set (the map's plain default). */
 export function cleanLook(raw) {
   if (!raw || typeof raw !== 'object') return null;
@@ -141,7 +155,34 @@ export function cleanLook(raw) {
   }
   if (LOOK_FONTS.includes(raw.font)) out.font = raw.font;
   if (typeof raw.name === 'string' && raw.name.trim()) out.name = raw.name.trim().slice(0, 40);
+  // Round is the default and is left out; the two switches are stored on.
+  if (raw.seatShape === 'square') out.seatShape = 'square';
+  if (raw.seatNumbers === true) out.seatNumbers = true;
+  if (raw.rowLabels === true) out.rowLabels = true;
   return Object.keys(out).length ? out : null;
+}
+
+/** How this look draws seats: `{ square, numbers, rowLabels }`. */
+export function seatDisplay(look) {
+  return {
+    square: look?.seatShape === 'square',
+    numbers: look?.seatNumbers === true,
+    rowLabels: look?.rowLabels === true,
+  };
+}
+
+/** `next` (a preset, a saved look, or nothing) with `current`'s seat display kept. */
+export function withSeatDisplay(next, current) {
+  const keep = {};
+  for (const k of DISPLAY_KEYS) if (current?.[k] !== undefined) keep[k] = current[k];
+  const own = { ...(next || {}) };
+  for (const k of DISPLAY_KEYS) delete own[k];
+  return cleanLook({ ...own, ...keep });
+}
+
+/** True when the look sets any colour or font — i.e. it is not "Plain". */
+export function hasLookColours(look) {
+  return !!look && (LOOK_COLOURS.some((k) => look[k]) || !!look.font);
 }
 
 export function readLook(layout) {

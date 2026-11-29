@@ -38,7 +38,7 @@ const ZONE_KINDS = Object.freeze([
   'stage', 'dance_floor', 'bar', 'dj_booth', 'entrance', 'restroom', 'coat_check', 'gift_table',
   'cake_table', 'photo_booth', 'welcome_desk', 'buffet', 'lounge',
   'screen', 'standing', 'aisle', 'accessible', 'barrier', 'custom',
-  'wall', 'door_gap', 'text', 'decor',
+  'wall', 'door_gap', 'text', 'curve', 'decor',
   'podium', 'runway', 'backstage', 'green_room', 'sound_desk', 'speaker', 'camera_platform',
   'box_office', 'merch', 'vip_area', 'exhibit', 'food_truck', 'coffee', 'water', 'kitchen',
   'info_desk', 'first_aid', 'security', 'emergency_exit', 'lift', 'stairs', 'pillar', 'plants',

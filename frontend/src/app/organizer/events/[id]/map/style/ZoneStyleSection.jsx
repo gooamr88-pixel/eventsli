@@ -47,6 +47,29 @@ export default function ZoneStyleSection({ zone, colour, onChange }) {
 
   if (isWall) return outline;
 
+  // A curved line (2026-11-28): its colour, its line, and how thick it is.
+  // Its width and how far it bows are the size fields beside its name.
+  if (zone.kind === 'curve') {
+    return (
+      <>
+        <ColourField
+          label="Line colour" value={zone.color || null} fallback={colour}
+          emptyText="Map look" onChange={(v) => set({ color: v }, 'color')}
+        />
+        <Segmented
+          label="Line" value={zone.strokeStyle && zone.strokeStyle !== 'none' ? zone.strokeStyle : 'solid'}
+          options={[['solid', 'Solid'], ['dashed', 'Dashed'], ['dotted', 'Dotted']]}
+          onChange={(v) => set({ strokeStyle: v }, 'strokeStyle')}
+          stacked
+        />
+        <RangeField
+          label="Thickness" min={0.5} max={12} step={0.5} value={zone.strokeWidth ?? 4}
+          onChange={(v) => set({ strokeWidth: v }, 'strokeWidth')}
+        />
+      </>
+    );
+  }
+
   if (isDoor) {
     return (
       <ColourField label="Name colour" value={zone.textColor} fallback="#10303d" onChange={(v) => set({ textColor: v }, 'textColor')} emptyText="Map look" />

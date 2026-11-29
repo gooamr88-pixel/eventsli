@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react';
 import VenueExperience from '../../../../../components/venue/VenueExperience';
 import { writeStudio } from '../../../../../components/venue/venueModel';
+import { readNumbering, seatLabel, seatTierOf } from '../../../../../components/seating/seatNumbering';
 import { keyOf } from '../useMapDraft';
 import { Segmented } from '../../../../../components/inspector/fields';
 
@@ -60,14 +61,22 @@ export default function StudioPreview({
         id, label: t.label, seatCount: t.seatCount, shape: t.shape, position: t.position, style: t.style ?? null,
         priceCents: t.priceCents ?? null, status: 'available', canBookWhole: false,
       });
+      // Theatre numbering and seats with their own ticket type (2026-11-28):
+      // a saved seat is matched by its INDEX (where it is drawn), and every
+      // seat shows the number and type the draft gives it.
+      const numbering = readNumbering(t);
       for (let i = 0; i < t.seatCount; i += 1) {
-        const s = saved.find((x) => Number(x.number) === i + 1);
+        const s = saved.find((x) => (x.index ?? Number(x.number)) === i + 1);
+        const tierId = seatTierOf(t, i + 1);
+        const own = tierId && tierId !== t.tierId;
+        const seatPrice = own ? tierPrice.get(tierId) ?? null : price;
+        const number = seatLabel(numbering, t.seatCount, i + 1);
         outSeats.push(s ? {
-          id: s.id, tableId: id, tierId: t.tierId || s.tierId, number: s.number,
-          priceCents: s.priceOverrideCents ?? price, available: s.status === 'available', status: s.status,
+          id: s.id, tableId: id, tierId: tierId || s.tierId, number, index: i + 1,
+          priceCents: own ? seatPrice : s.priceOverrideCents ?? price, available: s.status === 'available', status: s.status,
         } : {
-          id: `${id}:${i}`, tableId: id, tierId: t.tierId, number: String(i + 1),
-          priceCents: price, available: true, status: 'unsaved',
+          id: `${id}:${i}`, tableId: id, tierId, number, index: i + 1,
+          priceCents: seatPrice, available: true, status: 'unsaved',
         });
       }
     }

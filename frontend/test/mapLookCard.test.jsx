@@ -24,11 +24,28 @@ describe('MapLookCard', () => {
     await waitFor(() => expect(screen.getByRole('button', { name: 'Our gala' })).toBeTruthy());
   });
 
+  // onChange is handed an updater (useMapDraft.setLook takes one), so the
+  // map's seat display can be carried across from the look being replaced.
+  const applied = (onChange, current) => {
+    const arg = onChange.mock.calls.at(-1)[0];
+    return typeof arg === 'function' ? arg(current) : arg;
+  };
+
   test('a preset is applied as the map’s look', async () => {
     const onChange = vi.fn();
     render(<MapLookCard look={null} onChange={onChange} onApplyToTables={() => {}} tableCount={3} />);
     await userEvent.click(screen.getByRole('button', { name: /Night gala/ }));
-    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ floor: '#16141d', name: 'Night gala' }));
+    expect(applied(onChange, null)).toMatchObject({ floor: '#16141d', name: 'Night gala' });
+  });
+
+  test('another look keeps the map’s seat shape, numbers and row letters (2026-11-28)', async () => {
+    const onChange = vi.fn();
+    const current = { floor: '#fffcf2', name: 'Cream classic', seatShape: 'square', seatNumbers: true, rowLabels: true };
+    render(<MapLookCard look={current} onChange={onChange} onApplyToTables={() => {}} tableCount={3} />);
+    await userEvent.click(screen.getByRole('button', { name: /Night gala/ }));
+    expect(applied(onChange, current)).toMatchObject({ name: 'Night gala', seatShape: 'square', seatNumbers: true, rowLabels: true });
+    await userEvent.click(screen.getByRole('button', { name: /Plain/ }));
+    expect(applied(onChange, current)).toEqual({ seatShape: 'square', seatNumbers: true, rowLabels: true });
   });
 
   test('saving a look asks for a name, then keeps it on the account', async () => {

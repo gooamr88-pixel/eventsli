@@ -44,7 +44,7 @@ async function getMapForOrganizer(eventId) {
 
   const tables = await fetchAll(({ from, to }, first) => supabase
     .from('tables')
-    .select('id, label, seat_count, price_cents, is_private, password_hash, status, position_x, position_y, rotation, shape, category_id, tier_id, seat_price_cents, section_name, row_name',
+    .select('id, label, seat_count, price_cents, is_private, password_hash, status, position_x, position_y, rotation, shape, category_id, tier_id, seat_price_cents, section_name, row_name, seat_start, seat_step, seat_reverse, seat_tiers',
       first ? { count: 'exact' } : undefined)
     .eq('venue_map_id', map.id)
     .order('label')
@@ -54,7 +54,7 @@ async function getMapForOrganizer(eventId) {
   // Every seat, in pages — one request stopped at 1,000 (utils/fetchAll.js).
   const seats = await fetchAll(({ from, to }, first) => supabase
     .from('seats')
-    .select('id, table_id, tier_id, section_key, row_label, seat_number, price_override_cents, status',
+    .select('id, table_id, tier_id, section_key, row_label, seat_number, seat_index, price_override_cents, status',
       first ? { count: 'exact' } : undefined)
     .eq('venue_map_id', map.id)
     .order('id')
@@ -97,6 +97,11 @@ async function getMapForOrganizer(eventId) {
       // S-19: the section and row this table's seats are addressed by, if any.
       section: t.section_name,
       row: t.row_name,
+      // Theatre numbering and seats with their own ticket type (2026-11-28).
+      seatStart: t.seat_start ?? 1,
+      seatStep: t.seat_step ?? 1,
+      seatReverse: t.seat_reverse === true,
+      seatTiers: t.seat_tiers || null,
       seats: (seatsByTable.get(t.id) || []).map(shapeSeat),
     })),
     // Seats not attached to a table — general rows.
@@ -111,9 +116,46 @@ function shapeSeat(s) {
     section: s.section_key,
     row: s.row_label,
     number: s.seat_number,
+    // Which seat of its table this is, 1..n: where the map draws it. The
+    // number is only its label (theatre numbering, 2026-11-28).
+    index: s.seat_index ?? null,
     priceOverrideCents: s.price_override_cents,
     status: s.status,
   };
+}
+
+/**
+ * THEATRE NUMBERING (2026-11-28): the first seat's number, counting by 1 or 2,
+ * and which way. Absent means 1, 1, left to right — every map saved before.
+ */
+const MAX_SEAT_START = 9999;
+function cleanNumbering(t, label) {
+  const start = t.seatStart === undefined || t.seatStart === null || t.seatStart === '' ? 1 : Number(t.seatStart);
+  const step = t.seatStep === undefined || t.seatStep === null || t.seatStep === '' ? 1 : Number(t.seatStep);
+  if (!Number.isInteger(start) || start < 0 || start > MAX_SEAT_START) {
+    throw fail('VALIDATION_ERROR', `"${label}": seat numbers must start at a whole number from 0 to ${MAX_SEAT_START}.`);
+  }
+  if (step !== 1 && step !== 2) {
+    throw fail('VALIDATION_ERROR', `"${label}": seat numbers count by 1, or by 2 for odd or even seats.`);
+  }
+  return { seatStart: start, seatStep: step, seatReverse: t.seatReverse === true };
+}
+
+/**
+ * Seats with a ticket type of their own: { "<seat index>": tierId }, kept
+ * only for seats the table has and ids that are ids. Whether each type is
+ * this event's is the database's call, in the save's transaction.
+ */
+function cleanSeatTiers(raw, seatCount) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const out = {};
+  for (const [key, tierId] of Object.entries(raw)) {
+    const index = Number(key);
+    if (!Number.isInteger(index) || index < 1 || index > seatCount) continue;
+    if (typeof tierId !== 'string' || !UUID.test(tierId)) continue;
+    out[String(index)] = tierId;
+  }
+  return Object.keys(out).length ? out : null;
 }
 
 /**
@@ -186,6 +228,9 @@ async function saveMap(eventId, payload, { actorId = null } = {}) {
         throw fail('VALIDATION_ERROR', `"${label}" has a price that is not a whole number of cents.`);
       }
     }
+    // Theatre numbering (2026-11-28): said by name here, before the database
+    // would refuse it as a cast error.
+    cleanNumbering(t, label);
   }
 
   /**
@@ -263,6 +308,10 @@ async function saveMap(eventId, payload, { actorId = null } = {}) {
       // (label, 'A'). Both come from the Studio's sections in the same save.
       section: cleanName(t.section, MAX_SECTION_NAME),
       row: t.section ? cleanName(t.row, MAX_ROW_NAME) : null,
+      // How the seats are numbered, and the seats with a ticket type of their
+      // own (migration 20261223090000).
+      ...cleanNumbering(t, String(t.label).trim()),
+      seatTiers: cleanSeatTiers(t.seatTiers, Number(t.seatCount)),
     });
   }
 

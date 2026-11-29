@@ -191,7 +191,7 @@ async function publicMap(req, res, next) {
       // different 1,000 as holds and sales moved rows — see utils/fetchAll.js.
       fetchAll(({ from, to }, first) => supabase
         .from('seats')
-        .select('id, table_id, tier_id, section_key, row_label, seat_number, price_override_cents, status',
+        .select('id, table_id, tier_id, section_key, row_label, seat_number, seat_index, price_override_cents, status',
           first ? { count: 'exact' } : undefined)
         .eq('venue_map_id', map.id)
         .order('id')
@@ -308,6 +308,9 @@ async function publicMap(req, res, next) {
           section: s.section_key,
           row: s.row_label,
           number: s.seat_number,
+          // Where the map draws it among its table's seats, 1..n. The number
+          // is only its label: 28, 26 … 2, or 101 (theatre numbering, 2026-11-28).
+          index: s.seat_index ?? null,
           priceCents: locked ? null : sellability.priceOf(s),
           // `available` means "can be chosen now" (S-07). It used to mean only
           // "nobody holds it", so seats with no price, or of a type off sale or

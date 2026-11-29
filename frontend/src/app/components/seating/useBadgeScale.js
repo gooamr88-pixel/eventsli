@@ -16,8 +16,12 @@ const BADGE_MAX_PX = 26;
  * size in screen pixels, kept from a ResizeObserver, caps a badge at
  * BADGE_MAX_PX tall however far the map is zoomed. Zoomed out it is unchanged:
  * the world's own scale, as before.
+ *
+ * The same measurement says how many screen pixels one world unit is
+ * (`pxPerUnit`, 2026-11-28): what decides whether seat numbers are big enough
+ * to draw (SeatGlyph.showsNumbers). Null until the map has been measured.
  */
-export function useBadgeScale(svgRef, view, world) {
+export function useMapScales(svgRef, view, world) {
   const [boxPx, setBoxPx] = useState(null);
   useEffect(() => {
     const svg = svgRef.current;
@@ -31,7 +35,11 @@ export function useBadgeScale(svgRef, view, world) {
   }, [svgRef]);
 
   const base = worldScale(world);
-  if (!boxPx) return base;
+  if (!boxPx) return { badgeScale: base, pxPerUnit: null };
   const pxPerUnit = Math.min(boxPx.width / view.width, boxPx.height / view.height);
-  return Math.min(base, BADGE_MAX_PX / (BADGE_HEIGHT_UNITS * pxPerUnit));
+  return { badgeScale: Math.min(base, BADGE_MAX_PX / (BADGE_HEIGHT_UNITS * pxPerUnit)), pxPerUnit };
+}
+
+export function useBadgeScale(svgRef, view, world) {
+  return useMapScales(svgRef, view, world).badgeScale;
 }

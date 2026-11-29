@@ -95,6 +95,10 @@ const MIGRATIONS = [
   ['20261217090000_holder_full_names.sql', con('events_holder_details_check')],
   ['20261218090000_offline_buyer_sent.sql', fn('offline_mark_sent')],
   ['20261219090000_commission_fixed_and_required_receipts.sql', col('events', 'commission_fixed_cents')],
+  // Theatre numbering (2026-11-28): the editor and both seat maps select
+  // seat_index and the numbering columns; without the new save_venue_map the
+  // numbering would be ignored. Check the function, the last thing it writes.
+  ['20261223090000_seat_numbering.sql', body('save_venue_map', 'seat numbers cannot change')],
 ];
 
 const EXTRA = [

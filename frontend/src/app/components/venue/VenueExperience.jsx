@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import SeatMapCanvas from '../seating/SeatMapCanvas';
 import { worldOf } from '../seating/seatingGeometry';
+import { seatOrder } from '../seating/seatNumbering';
 import VenueScene3D from './VenueScene3D';
 import PanoramaViewer from './PanoramaViewer';
 import PhotoSeatPanel from './PhotoSeatPanel';
@@ -152,7 +153,9 @@ export default function VenueExperience({
       if (!map.has(s.tableId)) map.set(s.tableId, []);
       map.get(s.tableId).push(s);
     }
-    for (const list of map.values()) list.sort((a, b) => Number(a.number) - Number(b.number));
+    // By index, where each seat is drawn (seatNumbering.seatOrder): the number
+    // is only its label since theatre numbering.
+    for (const list of map.values()) list.sort(seatOrder);
     return map;
   }, [seats]);
 
@@ -203,6 +206,7 @@ export default function VenueExperience({
   }, world), [sections, tables, seatsByTable, usePalette, palette, world]);
 
   const dark = studio.scene.mood !== 'daylight';
+  const tableTier = useMemo(() => new Map(tables.map((t) => [t.id, t.tierId || null])), [tables]);
   /**
    * A chair's colour in 3D and 360°, by THE MAP'S COLOUR RULES (mapStyle.js):
    * a chair at a table is black; a seat in a row takes its row's colour. The
@@ -217,9 +221,15 @@ export default function VenueExperience({
     if (!s.available) return hideTaken ? (dark ? '#1f1e28' : '#dcdce1') : (dark ? '#3d3c48' : '#bdbdc5');
     if (focusTiers && !focusTiers.has(s.tierId)) return dark ? '#34333f' : '#d4d4da';
     if (entry.atTable) return CHAIR;
+    // A seat with a ticket type of its own takes that type's colour first,
+    // as on the 2D map (2026-11-28).
+    if (usePalette && s.tierId && s.tierId !== (tableTier.get(entry.tableId) || null)) {
+      const own = palette.get(s.tierId);
+      if (own) return own;
+    }
     const p = tablePaints.get(entry.tableId);
     return p?.seat || p?.tint || (usePalette && palette.get(s.tierId)) || look?.seat || '#17a2a6';
-  }, [selectedSeatIds, paint, focusTiers, hideTaken, usePalette, palette, dark, tablePaints, look]);
+  }, [selectedSeatIds, paint, focusTiers, hideTaken, usePalette, palette, dark, tablePaints, look, tableTier]);
   const colorKey = useMemo(() => ({}), [colorFor, seats]); // eslint-disable-line react-hooks/exhaustive-deps
   const buildKey = useMemo(() => ({}), [model, labels3d, eventTitle]); // eslint-disable-line react-hooks/exhaustive-deps
 

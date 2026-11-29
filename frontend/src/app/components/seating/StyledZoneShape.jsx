@@ -30,7 +30,18 @@ export default function StyledZoneShape({
   const isWall = zone.kind === 'wall';
   const isDoor = zone.kind === 'door_gap';
   const isText = zone.kind === 'text';
-  const color = zone.color ? zoneColor(zone) : (isWall || isDoor) && look?.wall ? look.wall : zoneColor(zone);
+  const isCurve = zone.kind === 'curve';
+  const color = zone.color ? zoneColor(zone) : (isWall || isDoor || isCurve) && look?.wall ? look.wall : zoneColor(zone);
+  if (isCurve) {
+    return (
+      <CurveLine
+        zone={zone} box={box} color={color} selected={selected} interactive={interactive} scale={scale}
+        onPointerDown={onPointerDown} onKeyDown={onKeyDown} label={zoneLabel(zone)}
+      >
+        {children}
+      </CurveLine>
+    );
+  }
   const shape = zone.shape || DEFAULT_SHAPE[zone.kind] || 'rounded';
   const inv = (n) => n / Math.max(scale, 0.0001);
   const label = zoneLabel(zone);
@@ -156,6 +167,56 @@ export function Outline({ shape, w, h, ...paint }) {
   }
   const rx = shape === 'pill' ? Math.min(w, h) / 2 : shape === 'rounded' ? Math.min(10, Math.min(w, h) / 5) : 0;
   return <rect x={-w / 2} y={-h / 2} width={w} height={h} rx={rx} {...props} />;
+}
+
+/**
+ * The circular arc of a curved line, centred on its box: from the box's
+ * bottom-left corner to its bottom-right, its middle touching the top edge —
+ * as wide as the box and bowed as deep as it is tall. Turn the zone 180° for
+ * a curve that bows the other way. Shared with the printed plan.
+ */
+export function curvePath(w, h) {
+  const half = w / 2;
+  if (!(h >= 0.5)) return `M${-half} 0H${half}`;
+  const radius = (half * half + h * h) / (2 * h);
+  return `M${-half} ${h / 2}A${radius} ${radius} 0 ${h > half ? 1 : 0} 1 ${half} ${h / 2}`;
+}
+
+/** A curved line: a balcony rail, a stage's edge (2026-11-28). */
+function CurveLine({
+  zone, box, color, selected, interactive, scale, onPointerDown, onKeyDown, label, children,
+}) {
+  const inv = (n) => n / Math.max(scale, 0.0001);
+  const strokeStyle = zone.strokeStyle && zone.strokeStyle !== 'none' ? zone.strokeStyle : 'solid';
+  const strokeWidth = zone.strokeWidth ?? 4;
+  const dash = strokeStyle === 'dashed' ? `${strokeWidth * 4} ${strokeWidth * 3}`
+    : strokeStyle === 'dotted' ? `0 ${strokeWidth * 2.2}` : undefined;
+  const d = curvePath(box.w, box.h);
+  return (
+    <g
+      transform={`translate(${box.cx} ${box.cy}) rotate(${box.rotation})`}
+      data-zone-id={zone.id}
+      onPointerDown={interactive ? onPointerDown : undefined}
+      onKeyDown={interactive ? onKeyDown : undefined}
+      {...(interactive
+        ? { role: 'button', tabIndex: 0, style: { cursor: 'move' }, 'aria-label': `${label}${selected ? ', selected' : ''}` }
+        : { 'aria-hidden': true, style: { pointerEvents: 'none' } })}
+    >
+      {/* A thin line is hard to grab: a wide invisible stroke along it is not. */}
+      {interactive && <path d={d} fill="none" stroke="transparent" strokeWidth={Math.max(strokeWidth, inv(14))} />}
+      <path
+        d={d} fill="none" stroke={color} strokeWidth={strokeWidth} strokeDasharray={dash}
+        strokeLinecap={strokeStyle === 'dotted' ? 'round' : 'butt'}
+      />
+      {selected && (
+        <rect
+          x={-box.w / 2 - inv(4)} y={-box.h / 2 - inv(4)} width={box.w + inv(8)} height={box.h + inv(8)} rx={inv(4)}
+          fill="none" stroke="var(--es-accent)" strokeWidth={inv(1.5)} strokeDasharray={`${inv(4)} ${inv(3)}`}
+        />
+      )}
+      {children}
+    </g>
+  );
 }
 
 /** The decorative centrepiece: three rings and a dot, like a fountain on a plan. */

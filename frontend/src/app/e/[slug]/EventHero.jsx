@@ -1,5 +1,6 @@
 import { VENUE_TBA, addressLine, hasVenue } from '../../lib/venueAddress';
 import Image from 'next/image';
+import Link from 'next/link';
 import NavIcon from '../../components/shell/NavIcon';
 import { Zoomable } from '../../components/Lightbox';
 import EventShare from './EventShare';
@@ -91,7 +92,12 @@ export default function EventHero({ event, tagline, about, when }) {
           {addressLine(event) && hasVenue(event) && <Fact icon="building">{addressLine(event)}</Fact>}
           {event.organizer?.name && (
             <Fact icon="tag">
-              Presented by <a href="#event-organizer" className="es-evx-facts__link">{event.organizer.name}</a>
+              {/* The organizer's profile page when they have one (2026-11-28,
+                  owner: "link them"); otherwise the contact card further down. */}
+              Presented by{' '}
+              {event.organizerProfile?.slug
+                ? <Link href={`/o/${event.organizerProfile.slug}`} className="es-evx-facts__link">{event.organizer.name}</Link>
+                : <a href="#event-organizer" className="es-evx-facts__link">{event.organizer.name}</a>}
             </Fact>
           )}
           <Fact icon="info">

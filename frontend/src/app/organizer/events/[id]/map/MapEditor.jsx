@@ -255,6 +255,17 @@ export default function MapEditor({ eventId = null, templateId = null }) {
     }, { mergeKey: `resize:${[...selection.selection.tables].sort().join(',')}` });
   };
 
+  /** One bend for every selected ROW (2026-11-28); tables are left alone. A
+   *  slider drag is one undo step. */
+  const curveSelected = (curve) => {
+    const rows = tables.filter((t) => t.shape === 'row' && selection.selection.tables.has(keyOf(t))).map(keyOf);
+    draft.updateTables(rows, (t) => {
+      const { curve: _old, ...rest } = t.style || {};
+      const style = curve === 0 ? rest : { ...rest, curve };
+      return { style: Object.keys(style).length ? style : null };
+    }, { mergeKey: `curve:${rows.sort().join(',')}` });
+  };
+
   const rotateSelected = (degrees) => {
     draft.rotateSelection(selection.selection, degrees);
   };
@@ -576,6 +587,7 @@ export default function MapEditor({ eventId = null, templateId = null }) {
           sole={sole} selection={selection} draft={draft} tables={tables} tiers={tiers} world={world}
           categories={categories} purchaseMode={purchaseMode} onTierCreated={io.addTier}
           onAssignTier={assignTier} onAssignCategory={assignCategory} onResizeSelected={resizeSelected}
+          onCurveSelected={curveSelected}
           onRotate={rotateSelected} onDuplicate={duplicateSelected}
           onRemoveSelected={removeSelected}
           onSelectUnpriced={selectUnpriced}
@@ -637,9 +649,11 @@ export default function MapEditor({ eventId = null, templateId = null }) {
           replacing={tables.length > 0 || zones.length > 0}
           blocked={replaceBlocked}
           onClose={() => setShowImport(false)}
+          tiers={library ? [] : tiers}
           onApply={(map) => {
             selection.replace(draft.loadMap(map), []);
-            studioDraft.edit('sections', []);
+            // A theatre's rows come with their sections (imageImportRows.js).
+            studioDraft.edit('sections', map.sections || []);
             setShowImport(false);
           }}
         />

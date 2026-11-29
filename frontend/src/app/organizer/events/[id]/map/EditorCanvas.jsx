@@ -10,7 +10,7 @@ import BoothShape, { BoothDefs } from '../../../../components/seating/BoothShape
 import { boothColor } from '../../../../components/seating/boothZones';
 import EditableTable from './EditableTable';
 import MapGestureHint from '../../../../components/seating/MapGestureHint';
-import { tableTint } from '../../../../components/venue/venueModel';
+import { tableTint, tierPalette } from '../../../../components/venue/venueModel';
 import SelectionHandles from './SelectionHandles';
 import { SNAP_WORLD } from './useCanvasInteraction';
 import { keyOf } from './useMapDraft';
@@ -88,6 +88,8 @@ export default function EditorCanvas({
     () => tableTint({ tiers: tiers || [], tables, categories: categories || [], look }),
     [tiers, tables, categories, look],
   );
+  // Each ticket type's colour, for seats with a type of their own (2026-11-28).
+  const palette = useMemo(() => tierPalette(tiers || [], [], look), [tiers, look]);
 
   /**
    * Only what is on screen, plus a margin.
@@ -282,6 +284,7 @@ export default function EditorCanvas({
             key={keyOf(table)}
             table={table}
             colour={tintOf(table)}
+            palette={palette}
             unavailable={!!unavailableByTable?.get(keyOf(table))}
             selected={selection.has('table', keyOf(table))}
             // Handles only when ONE thing is selected. A "select all" that

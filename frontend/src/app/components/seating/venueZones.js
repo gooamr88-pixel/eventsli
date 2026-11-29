@@ -81,6 +81,10 @@ export const ZONES = Object.freeze({
   wall:         { label: 'Wall',         w: 200, h: 6,   icon: 'wall',       color: '#0e3a4a', min: { w: 8, h: 2 } },
   door_gap:     { label: 'Door',         w: 60,  h: 10,  icon: 'door',       color: '#0e3a4a', min: { w: 12, h: 2 } },
   text:         { label: 'Text label',   w: 150, h: 26,  icon: 'text',       color: '#10303d', min: { w: 20, h: 10 } },
+  // A curved line (2026-11-28, the owner's theatre plans): a balcony's rail,
+  // a stage's front edge, the lip of a tier. Drawn as a circular arc through
+  // its box: as wide as the box, bowed as deep as it is tall (StyledZoneShape).
+  curve:        { label: 'Curved line',  w: 260, h: 50,  icon: 'curve',      color: '#0e3a4a', min: { w: 20, h: 1 } },
   decor:        { label: 'Decorative feature', w: 96, h: 96, icon: 'decor',  color: '#946e58' },
   // The professional set (2026-11-21, the owner: "add more amazing
   // professional elements"): what conference, concert, festival, fashion and
@@ -127,12 +131,12 @@ export const ZONE_GROUPS = Object.freeze([
   { key: 'food', label: 'Food & drink', kinds: ['bar', 'buffet', 'food_truck', 'coffee', 'water', 'cake_table', 'kitchen'] },
   { key: 'guests', label: 'Guests & services', kinds: ['entrance', 'box_office', 'welcome_desk', 'info_desk', 'coat_check', 'restroom', 'merch', 'photo_booth', 'gift_table', 'lounge', 'vip_area', 'exhibit', 'kids_area', 'charging'] },
   { key: 'safety', label: 'Safety & access', kinds: ['first_aid', 'security', 'emergency_exit', 'accessible', 'lift', 'stairs', 'smoking'] },
-  { key: 'space', label: 'Spaces & structure', kinds: ['standing', 'aisle', 'custom', 'pillar', 'plants', 'decor', 'wall', 'door_gap', 'text'] },
+  { key: 'space', label: 'Spaces & structure', kinds: ['standing', 'aisle', 'custom', 'pillar', 'plants', 'decor', 'wall', 'curve', 'door_gap', 'text'] },
 ]);
 
 /** The kinds that are the room itself rather than furniture in it: drawn
  *  without the furniture's wash, icon or capitals (ZoneShape). */
-export const ROOM_KINDS = Object.freeze(new Set(['wall', 'door_gap', 'text']));
+export const ROOM_KINDS = Object.freeze(new Set(['wall', 'curve', 'door_gap', 'text']));
 
 /**
  * Zones in the order they are painted: walls first, so a door gap laid over a

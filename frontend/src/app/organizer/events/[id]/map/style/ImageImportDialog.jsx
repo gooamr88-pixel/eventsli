@@ -9,6 +9,7 @@ import NavIcon from '../../../../../components/shell/NavIcon';
 import SeatMapCanvas from '../../../../../components/seating/SeatMapCanvas';
 import { planToMap } from '../../../../../components/seating/imageImport';
 import { tierPalette } from '../../../../../components/venue/venueModel';
+import { seatLabels } from '../../../../../components/seating/seatNumbering';
 import { keepKey, keptWhen, readKept, writeKept } from '../../../../../utils/localKeep';
 import { QuotaDots } from '../../../new/ai/AiParts';
 import { POSTER_ACCEPT, preparePoster } from '../../../new/ai/posterImage';
@@ -33,7 +34,12 @@ import ReadingProgress from './ReadingProgress';
  * is not shown or checked.
  * ─────────────────────────────────────────────────────────────────────────────
  */
-export default function ImageImportDialog({ eventId, replacing, blocked = null, onApply, onClose, library = null }) {
+export default function ImageImportDialog({
+  eventId, replacing, blocked = null, onApply, onClose, library = null,
+  // The event's ticket types: the picture's seat colours are matched to them
+  // before applying (theatre plans, 2026-11-28). None in the map library.
+  tiers = [],
+}) {
   const ref = useRef(null);
   const input = useRef(null);
   const { quota: organizerQuota, setQuota } = useAiQuota();
@@ -52,16 +58,24 @@ export default function ImageImportDialog({ eventId, replacing, blocked = null, 
   useEffect(() => { ref.current?.focus(); }, []);
   useModal(ref, () => { if (!busy) onClose(); }, { stopEscape: true });
 
-  const map = useMemo(() => (plan ? planToMap(plan) : null), [plan]);
+  // The picture's seat colours → the event's ticket types: { "#rrggbb": tierId }.
+  const [colourTiers, setColourTiers] = useState({});
+  const map = useMemo(() => (plan ? planToMap(plan, { colourTiers }) : null), [plan, colourTiers]);
   const preview = useMemo(() => {
     if (!map) return null;
     const tables = map.tables.map((t, i) => ({ ...t, id: `img-${i}`, canBookWhole: false }));
-    // Two colours alternate, as the seat dots usually do in a printed plan.
+    // Two colours alternate, as the seat dots usually do in a printed plan;
+    // a theatre row shows the picture's own colours and seat numbers.
     const palette = tierPalette([{ id: 'a', priceCents: 2 }, { id: 'b', priceCents: 1 }], [], map.look);
-    const seats = tables.flatMap((t) => Array.from({ length: t.seatCount }, (_, n) => ({
-      id: `${t.id}-${n}`, tableId: t.id, number: String(n + 1), available: true, tierId: n % 2 ? 'b' : 'a',
-    })));
-    return { tables, seats, seatFill: (s) => palette.get(s.tierId) || null };
+    const seats = tables.flatMap((t) => {
+      const labels = seatLabels(t);
+      return Array.from({ length: t.seatCount }, (_, n) => ({
+        id: `${t.id}-${n}`, tableId: t.id, number: labels[n], index: n + 1, available: true,
+        tierId: t.pictureColours ? null : n % 2 ? 'b' : 'a',
+        colour: t.pictureColours?.[n] || null,
+      }));
+    });
+    return { tables, seats, seatFill: (s) => s.colour || palette.get(s.tierId) || null };
   }, [map]);
 
   const exhausted = quota && quota.remaining < 1;
@@ -205,12 +219,40 @@ export default function ImageImportDialog({ eventId, replacing, blocked = null, 
             {r && !busy && (
               <div className="fx-stack gap-2" role="status">
                 <ul className="es-imgimport__stats" aria-label="What was read">
-                  <li><b className="es-nums">{r.tables}</b> table{r.tables === 1 ? '' : 's'}</li>
+                  {(r.tables > 0 || !r.rows) && <li><b className="es-nums">{r.tables}</b> table{r.tables === 1 ? '' : 's'}</li>}
+                  {r.rows > 0 && <li><b className="es-nums">{r.rows}</b> row{r.rows === 1 ? '' : 's'}</li>}
+                  {map.sections?.length > 0 && <li><b className="es-nums">{map.sections.length}</b> section{map.sections.length === 1 ? '' : 's'}</li>}
                   <li><b className="es-nums">{r.seats.toLocaleString('en')}</b> seats</li>
                   <li><b className="es-nums">{r.areas}</b> area{r.areas === 1 ? '' : 's'}</li>
                   <li><b className="es-nums">{r.walls}</b> wall{r.walls === 1 ? '' : 's'}</li>
                   {r.doors > 0 && <li><b className="es-nums">{r.doors}</b> door{r.doors === 1 ? '' : 's'}</li>}
                 </ul>
+                {/* THE PICTURE'S SEAT COLOURS → TICKET TYPES (2026-11-28): each
+                    colour the rows are drawn in, matched to one of this
+                    event's types. A row takes its commonest; seats of another
+                    colour get their own type. */}
+                {r.colours?.length > 0 && tiers.length > 0 && (
+                  <div className="es-imgimport__colours">
+                    <span className="text-sm font-medium text-ink">Seat colours in the picture</span>
+                    <ul aria-label="Match each colour to a ticket type">
+                      {r.colours.slice(0, 8).map(({ color, seats }) => (
+                        <li key={color}>
+                          <span className="es-imgimport__swatch" style={{ background: color }} aria-hidden="true" />
+                          <span className="es-nums text-sm text-muted">{seats.toLocaleString('en')} seats</span>
+                          <label className="sr-only" htmlFor={`colour-${color}`}>Ticket type for the {color} seats</label>
+                          <select
+                            id={`colour-${color}`} className="es-input es-input--dense"
+                            value={colourTiers[color] || ''}
+                            onChange={(e) => setColourTiers((m) => ({ ...m, [color]: e.target.value || undefined }))}
+                          >
+                            <option value="">Choose later</option>
+                            {tiers.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
+                          </select>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 {(r.cut > 0 || r.guessed?.length > 0) && (
                   <p className="es-ai-later">
                     <NavIcon name="info" size={15} />

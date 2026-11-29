@@ -157,6 +157,8 @@ export type SeatMap = {
   seats: {
     id: string; tableId: string | null; tierId: string | null; section: string | null;
     row: string | null; number: string | number | null; priceCents: number | null;
+    /** Where the seat is drawn among its table's seats, 1..n (theatre numbering, 2026-11-28). */
+    index?: number | null;
     available: boolean; reason?: string;
   }[];
   hiddenTableCount: number;

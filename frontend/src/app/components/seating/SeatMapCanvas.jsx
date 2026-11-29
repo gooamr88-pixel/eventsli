@@ -5,7 +5,11 @@ import {
   worldOf, SEAT_RADIUS, tableBody, seatPositions, toWorld, contentBounds, normaliseShape, tableScale, tableLabelSize,
 } from './seatingGeometry';
 import { usePanZoom } from './usePanZoom';
-import { useBadgeScale } from './useBadgeScale';
+import { useMapScales } from './useBadgeScale';
+import { seatOrder } from './seatNumbering';
+import {
+  SeatShape, SeatNumber, RowLetters, rowLetterOf, seatInk, showsNumbers,
+} from './SeatGlyph';
 import ZoneShape from './ZoneShape';
 import { BoothDefs } from './BoothShape';
 import MapGestureHint from './MapGestureHint';
@@ -15,7 +19,7 @@ import { formatMoney } from '../../utils/money';
 import TableBodyShape from './TableBodyShape';
 import { isTablePlaces, pricesSeats, sellsWholeTables } from '../../lib/purchaseModes';
 import {
-  inkOn, lookFont, tablePaint, CHAIR, CHAIR_EDGE, CHAIR_FADED_OPACITY,
+  inkOn, lookFont, tablePaint, seatDisplay, CHAIR, CHAIR_EDGE, CHAIR_FADED_OPACITY,
 } from './mapStyle';
 
 /**
@@ -155,8 +159,11 @@ export default function SeatMapCanvas({
     // Only a new request moves the map — not every re-render of the seats.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [frameRequest?.key]);
-  // Section names capped at a readable size on screen (useBadgeScale.js).
-  const badgeScale = useBadgeScale(svgRef, view, world);
+  // Section names capped at a readable size on screen (useBadgeScale.js), and
+  // how big a world unit is on screen — what decides whether seat numbers show.
+  const { badgeScale, pxPerUnit } = useMapScales(svgRef, view, world);
+  // Square seats, numbers on them, row letters (the map look, 2026-11-28).
+  const display = useMemo(() => seatDisplay(look), [look]);
 
   /**
    * The zones, as a sentence.
@@ -171,7 +178,7 @@ export default function SeatMapCanvas({
     if (zones.length === 0) return null;
     // Walls are the room's outline, not something to find; a hidden name is hidden.
     // Vendor booths are counted, not read out one code at a time.
-    const named = zones.filter((z) => z.kind !== 'wall' && z.kind !== 'booth' && z.showLabel !== false);
+    const named = zones.filter((z) => z.kind !== 'wall' && z.kind !== 'curve' && z.kind !== 'booth' && z.showLabel !== false);
     const booths = zones.filter((z) => z.kind === 'booth').length;
     const parts = [
       ...named.map(zoneLabel),
@@ -194,11 +201,10 @@ export default function SeatMapCanvas({
       const list = map.get(seat.tableId);
       if (list) list.push(seat); else map.set(seat.tableId, [seat]);
     }
-    // Seat 1 must be the geometry's index 0, or the numbers on screen do not
-    // match the numbers on the ticket. `seat_number` is TEXT in the database.
-    for (const list of map.values()) {
-      list.sort((a, b) => Number(a.number) - Number(b.number) || String(a.number).localeCompare(String(b.number)));
-    }
+    // A seat's INDEX is the geometry's position (seatNumbering.seatOrder): the
+    // number is only its label since theatre numbering (28, 26 … 2), and seats
+    // from a server without indexes fall back to number order, as before.
+    for (const list of map.values()) list.sort(seatOrder);
     return map;
   }, [seats]);
 
@@ -276,6 +282,8 @@ export default function SeatMapCanvas({
             look={look}
             tint={tableTint ? tableTint(table) : null}
             onLockedTable={onLockedTable}
+            display={display}
+            pxPerUnit={pxPerUnit}
           />
         ))}
       </svg>
@@ -345,13 +353,15 @@ function MapButton({ onClick, label, boxed = false, children }) {
 function Table({
   table, seats, selectedSeatIds, isTableSelected, focusTiers, hideTaken,
   canPickSeats, canPickTables, onSelectSeat, onSelectTable, wasDragged, currency, seatFill, pickAny, world, look,
-  tint = null, onLockedTable = null, placesMode = false,
+  tint = null, onLockedTable = null, placesMode = false, display = null, pxPerUnit = null,
 }) {
   const pos = toWorld(table.position, world);
   const shape = normaliseShape(table.shape);
   const body = tableBody(shape, table.seatCount, table.style);
   const layout = seatPositions(shape, table.seatCount, table.style);
   const hasBody = body.kind !== 'none';
+  // Numbers only once a seat is big enough on screen to hold one (SeatGlyph).
+  const numbers = !!display?.numbers && showsNumbers((pxPerUnit || 0) * SEAT_RADIUS * 2 * tableScale(table.style));
   // The table's colour (mapStyle.js, THE MAP'S COLOUR RULES): its own, then
   // its category's or ticket type's (`tint`), then the look's.
   const paint = tablePaint(table, look, { fill: tint });
@@ -444,12 +454,15 @@ function Table({
          * category's or ticket type's, then the look's.
          */
         const chair = hasBody && !pickAny;
+        // A seat with a ticket type of its own (2026-11-28: row O's 108–110)
+        // shows that type's colour before its row's.
+        const ownType = seat && seatFill && seat.tierId && seat.tierId !== (table.tierId || null) ? seatFill(seat) : null;
         const fill = pickAny
           ? (seat && seatFill ? seatFill(seat) : null)
           : chair
             ? null
             : available
-              ? paint.seat || paint.tint || (seat && seatFill ? seatFill(seat) : null) || look?.seat || null
+              ? ownType || paint.seat || paint.tint || (seat && seatFill ? seatFill(seat) : null) || look?.seat || null
               : null;
 
         return (
@@ -470,6 +483,9 @@ function Table({
             faint={hideTaken && !available && !locked}
             clickable={Boolean((canPickSeats && pressable) || opensLock || placesOpen)}
             tableTap={placesMode ? (placesName || `Table ${table.label}`) : null}
+            square={!!display?.square}
+            showNumber={numbers}
+            turn={pos.rotation}
             onClick={(e) => {
               e.stopPropagation();
               if (wasDragged()) return;
@@ -491,6 +507,15 @@ function Table({
           />
         );
       })}
+
+      {/* THE ROW'S LETTER AT BOTH ENDS (map look › Row letters, 2026-11-28),
+          as a printed theatre plan marks every row. */}
+      {!hasBody && display?.rowLabels && (
+        <RowLetters
+          letter={rowLetterOf(table)} seatCount={table.seatCount} style={table.style}
+          turn={pos.rotation} fill={look?.label || null} font={font}
+        />
+      )}
 
       {/* Drawn last so it sits above the seats, and non-interactive so it never
           swallows a tap meant for the seat underneath it. */}
@@ -600,6 +625,9 @@ function Seat({
   // Places at a table: the chair is pressed to choose its TABLE. It is not a
   // control of its own (the table is, for a keyboard), and it names no seat.
   tableTap = null,
+  // The map look's seat display (mapStyle.seatDisplay): a square seat, its
+  // number written on it, and the table's rotation the number leans with.
+  square = false, showNumber = false, turn = 0,
 }) {
   // A chair at a table is always black (mapStyle.CHAIR); its state is the
   // ring and the fade. A seat in a row takes `paint` (its own, category,
@@ -675,9 +703,10 @@ function Seat({
           style={{ pointerEvents: 'none' }}
         />
       )}
-      <circle
+      <SeatShape
         className="es-seat-dot"
-        r={SEAT_RADIUS}
+        square={square}
+        angle={point.angle}
         fill={fill}
         // A ring as well as the dimming of everything else, so the picked-out
         // tier does not rely on a difference in brightness alone. A chair
@@ -690,6 +719,14 @@ function Seat({
         opacity={opacity}
         style={{ pointerEvents: 'none', transition: 'fill 150ms var(--es-ease-default)' }}
       />
+      {/* The seat's number on it (map look › Numbers on seats), in the ink
+          that reads on this seat's fill, faded with it. */}
+      {showNumber && (
+        <SeatNumber
+          text={number} angle={point.angle} turn={turn} opacity={opacity}
+          fill={chair ? '#ffffff' : seatInk(fill, selected ? 'selected' : available ? 'available' : 'sold')}
+        />
+      )}
     </g>
   );
 }

@@ -108,6 +108,16 @@ function roomLayout(layout) {
 }
 
 const SHAPE = /^[a-z][a-z0-9_]{0,23}$/;
+
+/** A template table's numbering, cleaned; defaults (1, 1, left to right) left out. */
+function templateNumbering(t) {
+  const start = Math.round(Number(t?.seatStart));
+  const out = {};
+  if (Number.isFinite(start) && start >= 0 && start <= 9999 && start !== 1) out.seatStart = start;
+  if (Number(t?.seatStep) === 2) out.seatStep = 2;
+  if (t?.seatReverse === true) out.seatReverse = true;
+  return out;
+}
 const num = (v, lo, hi) => {
   const n = Number(v);
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : null;
@@ -151,6 +161,9 @@ function cleanData(input) {
       position: { x, y, rotation: num(t.position.rotation, -360, 360) || 0 },
       ...(section ? { section, row: text(t.row, 8) || 'A' } : {}),
       ...(groupKey && groupKeys.has(groupKey) ? { groupKey } : {}),
+      // A real venue's seat numbers are part of its map (theatre numbering,
+      // 2026-11-28): 28, 26 … 2; 101 … 114. Defaults are left out.
+      ...templateNumbering(t),
     };
   });
 
@@ -250,6 +263,7 @@ async function snapshotEvent(eventId, { organizerId = null } = {}) {
       position: t.position,
       ...(t.section ? { section: t.section, row: t.row } : {}),
       ...(t.categoryId ? { groupKey: groupKey.get(t.categoryId) } : {}),
+      seatStart: t.seatStart, seatStep: t.seatStep, seatReverse: t.seatReverse,
     })),
   });
   return { event: e, data, summary: summarize(data) };

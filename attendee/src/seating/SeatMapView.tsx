@@ -10,7 +10,7 @@ import { Icon } from '@/ui/Icon';
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
 import { clampView, fitView, hitTest, keepView, OPEN_SEAT, SEAT_RADIUS, type Box, type MapModel, type MapSeat, type MapTable, type PlacedTable } from './model';
-import { mapStyle } from './shared';
+import { geometry, mapStyle } from './shared';
 import { ZoneShape } from './ZoneShape';
 
 /**
@@ -234,26 +234,31 @@ export function SeatMapView({
   // A row's seats take the row's colour; every chair at a table is black, and
   // a taken one faded rather than recoloured (THE MAP'S COLOUR RULES).
   const seatPaint = useMemo(() => new Map(model.tables.map((t) => [t.table.id, t.paint.seat || t.paint.tint || null])), [model]);
+  // A seat with a ticket type of its own (2026-11-28) shows that type's colour.
+  const tableTier = useMemo(() => new Map(model.tables.map((t) => [t.table.id, t.table.tierId ?? null])), [model]);
+  // Square seats (the organizer's map look, 2026-11-28).
+  const square = model.look?.seatShape === 'square';
   const seatLayer = useMemo(() => {
     const groups = new Map<string, string[]>();
     for (const p of model.seats) {
       const s = p.seat;
       const open = Boolean(s?.available);
+      const ownType = model.byTier && s?.tierId && s.tierId !== (tableTier.get(p.tableId) ?? null) ? model.palette.get(s.tierId) : null;
       const fill = p.atTable ? mapStyle.CHAIR
         : !open ? TAKEN
-          : seatPaint.get(p.tableId) || (model.byTier && s?.tierId ? model.palette.get(s.tierId) : null) || model.look?.seat || OPEN_SEAT;
+          : ownType || seatPaint.get(p.tableId) || (model.byTier && s?.tierId ? model.palette.get(s.tierId) : null) || model.look?.seat || OPEN_SEAT;
       const dim = focusTiers && s ? !focusTiers.has(s.tierId ?? '') : false;
       const opacity = !open ? (hideTaken ? 0.1 : p.atTable ? mapStyle.CHAIR_FADED_OPACITY : 0.55) : dim ? 0.22 : 1;
       const key = `${fill}|${opacity}`;
       const list = groups.get(key);
-      const d = circlePath(p.x, p.y, p.r);
+      const d = seatPath(p, square);
       if (list) list.push(d); else groups.set(key, [d]);
     }
     return [...groups.entries()].map(([key, parts]) => {
       const [fill, opacity] = key.split('|');
       return <Path key={key} d={parts.join('')} fill={fill} fillOpacity={Number(opacity)} />;
     });
-  }, [model, seatPaint, focusTiers, hideTaken]);
+  }, [model, seatPaint, tableTier, focusTiers, hideTaken, square]);
 
   const chosenLayer = useMemo(() => {
     const ring: string[] = [];
@@ -265,7 +270,7 @@ export function SeatMapView({
       const chosen = (selectedTableId !== null && p.tableId === selectedTableId) || Boolean(p.seat && selectedSeatIds?.has(p.seat.id));
       if (!chosen) continue;
       ring.push(circlePath(p.x, p.y, p.r * 1.6));
-      (p.atTable ? chair : dot).push(circlePath(p.x, p.y, p.r));
+      (p.atTable ? chair : dot).push(seatPath(p, square));
     }
     if (!dot.length && !chair.length) return null;
     return (
@@ -275,7 +280,7 @@ export function SeatMapView({
         {chair.length ? <Path d={chair.join('')} fill={mapStyle.CHAIR} stroke={colors.accent} strokeWidth={3} /> : null}
       </>
     );
-  }, [model, selectedSeatIds, selectedTableId]);
+  }, [model, selectedSeatIds, selectedTableId, square]);
 
   const pxPerUnit = view && size.w ? size.w / view.width : 0;
   const inView = (x: number, y: number, pad: number) => Boolean(view)
@@ -286,9 +291,17 @@ export function SeatMapView({
   // unreadable specks that cost more to lay out than everything else.
   const labels = useMemo(() => {
     if (!view) return null;
-    return model.tables
+    const names = model.tables
       .filter((t) => t.body.kind !== 'none' && t.labelSize * t.scale * pxPerUnit >= 8 && inView(t.x, t.y, 60))
       .map((t) => <TableLabel key={`${t.table.id}-l`} t={t} bookable={canPickTables && t.table.canBookWhole} currency={currency} />);
+    // Each row's letter at both ends (the map look's "Row letters",
+    // 2026-11-28), by the same rule: readable, and on screen.
+    const letters = model.look?.rowLabels
+      ? model.tables
+        .filter((t) => t.body.kind === 'none' && 11 * t.scale * pxPerUnit >= 8 && inView(t.x, t.y, t.body.width * t.scale))
+        .map((t) => <RowLetters key={`${t.table.id}-r`} t={t} ink={model.look?.label || '#111018'} />)
+      : [];
+    return [...names, ...letters];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model, view, pxPerUnit, canPickTables, currency]);
 
@@ -366,6 +379,34 @@ function circlePath(x: number, y: number, r: number): string {
   return `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
 }
 
+/**
+ * A square seat as path commands, turned with its row (the map look's
+ * "Square" seats, 2026-11-28, as the website's SeatGlyph draws them: a side
+ * a little under the dot's diameter).
+ */
+function squarePath(x: number, y: number, r: number, angle: number): string {
+  const f = (n: number) => Math.round(n * 10) / 10;
+  const half = r * 0.92;
+  const a = (angle * Math.PI) / 180;
+  const c = Math.cos(a);
+  const s = Math.sin(a);
+  const corner = (dx: number, dy: number) => `${f(x + dx * c - dy * s)} ${f(y + dx * s + dy * c)}`;
+  return `M${corner(-half, -half)}L${corner(half, -half)}L${corner(half, half)}L${corner(-half, half)}Z`;
+}
+
+/** A seat's shape as path commands: a dot, or a square when the look says so. */
+function seatPath(p: { x: number; y: number; r: number; angle: number }, square: boolean): string {
+  return square ? squarePath(p.x, p.y, p.r, p.angle) : circlePath(p.x, p.y, p.r);
+}
+
+/** A row's letter: its section row, else the last word of its name ("Orchestra H" → "H"). */
+function rowLetterOf(table: MapTable): string {
+  const own = String((table as { row?: string | null }).row ?? '').trim();
+  if (own) return own.slice(0, 4);
+  const words = String(table.label ?? '').trim().split(/\s+/);
+  return (words[words.length - 1] || '').slice(0, 4);
+}
+
 const TableBody = memo(function TableBody({ t, selected, bookable }: { t: PlacedTable; selected: boolean; bookable: boolean }) {
   const { body, paint } = t;
   if (body.kind === 'none') return null;
@@ -396,6 +437,28 @@ const TableLabel = memo(function TableLabel({ t, bookable, currency }: { t: Plac
         <SvgText y={price ? -1 : 4} textAnchor="middle" fontSize={t.labelSize} fontFamily={fonts.bold} fill={ink}>{t.table.label}</SvgText>
         {price ? <SvgText y={12} textAnchor="middle" fontSize={9} fontFamily={fonts.bold} fill={colors.accent}>{price}</SvgText> : null}
       </G>
+    </G>
+  );
+});
+
+/** A row's letter beyond its first and last seat, leaning with the row but never upside down. */
+const RowLetters = memo(function RowLetters({ t, ink }: { t: PlacedTable; ink: string }) {
+  const letter = rowLetterOf(t.table);
+  if (!letter) return null;
+  return (
+    <G transform={`translate(${t.x} ${t.y}) rotate(${t.rotation}) scale(${t.scale})`}>
+      {geometry.rowEnds(t.table.seatCount, t.table.style).map((p, i) => {
+        const turn = geometry.uprightTurn(t.rotation + p.angle) - t.rotation;
+        return (
+          <SvgText
+            key={i === 0 ? 'start' : 'end'}
+            transform={`translate(${p.x} ${p.y}) rotate(${turn})`}
+            y={4} textAnchor="middle" fontSize={letter.length > 2 ? 9 : 11} fontFamily={fonts.bold} fill={ink}
+          >
+            {letter}
+          </SvgText>
+        );
+      })}
     </G>
   );
 });

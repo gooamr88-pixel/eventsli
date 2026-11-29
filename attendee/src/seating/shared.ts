@@ -22,7 +22,11 @@ type Layout = Record<string, unknown> | null | undefined;
 type Style = Record<string, unknown> | null | undefined;
 type Positioned = { position: { x: number; y: number; rotation?: number }; shape: string; seatCount: number; style?: Style };
 type AnyZone = { kind: string } & Record<string, unknown>;
-export type Look = { floor?: string; wall?: string; table?: string; label?: string; seat?: string; accent?: string; font?: string } | null;
+export type Look = {
+  floor?: string; wall?: string; table?: string; label?: string; seat?: string; accent?: string; font?: string;
+  /** How seats are drawn (mapStyle.seatDisplay, 2026-11-28). */
+  seatShape?: 'square'; seatNumbers?: boolean; rowLabels?: boolean;
+} | null;
 export type Body = { kind: 'ellipse' | 'rect' | 'path' | 'none'; width: number; height: number; rx: number; d?: string; labelY?: number };
 export type Paint = { fill: string | null; stroke: string | null; strokeWidth: number | null; label: string | null; seat: string | null; tint?: string | null };
 type Section = { id: string; name: string; rows: { table: string; row: string }[] };
@@ -37,6 +41,10 @@ export const geometry = geometryJs as unknown as {
   tableLabelSize(shape: string, body: Body, style?: Style): number;
   seatPositions(shape: string, seatCount: number, style?: Style): { x: number; y: number; angle: number }[];
   toWorld(position: unknown, world: World): { x: number; y: number; rotation: number };
+  /** Where a row's two end labels go, in the row's own frame (2026-11-28). */
+  rowEnds(seatCount: number, style?: Style): { x: number; y: number; angle: number }[];
+  /** The turn that keeps text the right way up. */
+  uprightTurn(degrees: number): number;
 };
 
 export const layoutZones = layoutZonesJs as unknown as { readZones(layout: Layout): AnyZone[] };

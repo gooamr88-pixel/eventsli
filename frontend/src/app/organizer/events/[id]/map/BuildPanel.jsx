@@ -54,6 +54,8 @@ export const BUILD_GROUPS = [
     items: [
       { key: 'stage', icon: 'flag', title: 'Stage', text: 'Where everyone looks. Not for sale.', initial: { family: 'zone', key: 'stage' } },
       { key: 'wall', icon: 'pencil', title: 'Draw walls', text: 'Click the room’s corners. Leave gaps where the doors are.', initial: { family: 'tool', key: 'wall' } },
+      // 2026-11-28, the owner's theatre plans: balcony rails, a stage's edge.
+      { key: 'curve', icon: 'arc', title: 'Curved line', text: 'A balcony rail, a stage’s edge, the lip of a tier.', initial: { family: 'zone', key: 'curve' } },
       { key: 'door', icon: 'door', title: 'Door', text: 'A named gap in a wall — Entrance, Side door.', initial: { family: 'zone', key: 'door_gap' } },
       { key: 'text', icon: 'fileText', title: 'Text label', text: 'Words anywhere on the floor.', initial: { family: 'zone', key: 'text' } },
       { key: 'decor', icon: 'target', title: 'Decoration', text: 'A fountain, tree or centrepiece, drawn in rings.', initial: { family: 'zone', key: 'decor' } },

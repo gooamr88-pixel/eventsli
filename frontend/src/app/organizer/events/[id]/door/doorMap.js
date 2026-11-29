@@ -24,6 +24,8 @@ export function toSaleMap(map, tiers, purchaseMode) {
     section: seat.section,
     row: seat.row,
     number: seat.number,
+    // Where it is drawn among its table's seats (theatre numbering, 2026-11-28).
+    index: seat.index ?? null,
     priceCents: seat.priceOverrideCents ?? tierPrice.get(seat.tierId) ?? null,
     available: seat.status === 'available',
   });

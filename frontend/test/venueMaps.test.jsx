@@ -92,6 +92,23 @@ describe('the map data', () => {
     expect(JSON.stringify(out)).not.toMatch(/price|tier/i);
   });
 
+  test('a theatre read from a picture keeps its sections and seat numbers through a template (2026-11-28)', () => {
+    const out = fromImportedMap({
+      tables: [
+        { label: 'Orchestra Left K', seatCount: 14, shape: 'row', position: { x: 10, y: 10, rotation: 0 }, seatStart: 2, seatStep: 2, seatReverse: true, tierId: 'x', seatTiers: { 1: 'y' } },
+        { label: 'Orchestra Left K', seatCount: 14, shape: 'row', position: { x: 10, y: 20, rotation: 0 } },
+      ],
+      zones: [], world: { width: 1200, height: 800 }, look: null,
+      sections: [{ id: 's1', name: 'Orchestra Left', rows: [{ table: 'Orchestra Left K', row: 'K' }] }],
+    });
+    expect(out.tables[0]).toMatchObject({ section: 'Orchestra Left', row: 'K', seatStart: 2, seatStep: 2, seatReverse: true });
+    expect(out.layout.sections[0].rows[0].table).toBe('Orchestra Left K');
+    expect(JSON.stringify(out)).not.toMatch(/tier/i);
+    const spec = toEditorSpec(out, []);
+    expect(spec.tables[0]).toMatchObject({ seatStart: 2, seatStep: 2, seatReverse: true });
+    expect(spec.sections[0].name).toBe('Orchestra Left');
+  });
+
   test('cards say where and how big', () => {
     expect(placeLine({ city: 'Toronto', country: 'CA' })).toBe('Toronto, Canada');
     expect(mapFacts({ seats: 1240, sections: 3, tables: 0, areas: 2 })).toEqual(['1,240 seats', '3 sections', '2 areas']);

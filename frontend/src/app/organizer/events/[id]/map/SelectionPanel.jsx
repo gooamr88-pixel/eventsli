@@ -8,7 +8,16 @@ import { centsToInput } from '../../../../lib/moneyInput';
 import { useEventContext } from '../EventContext';
 import NavIcon from '../../../../components/shell/NavIcon';
 import NewTierInline, { NEW_TIER } from './NewTierInline';
-import { TABLE_SCALE, tableScale } from '../../../../components/seating/seatingGeometry';
+import { ROW_CURVE, TABLE_SCALE, rowCurve, tableScale } from '../../../../components/seating/seatingGeometry';
+import { curveText } from './style/TableStyleSection';
+import SeatNumberingFields from './style/SeatNumberingFields';
+import { readNumbering } from '../../../../components/seating/seatNumbering';
+
+/** "From 101", "From 2 · even · right to left". */
+function numberingWords(n) {
+  return [`From ${n.start}`, n.step === 2 ? (n.start % 2 === 0 ? 'even' : 'odd') : null, n.reverse ? 'right to left' : null]
+    .filter(Boolean).join(' · ');
+}
 import { Inspector, InspectorSection, InspectorAction, InspectorNote } from '../../../../components/inspector/Inspector';
 import { Field, RangeField, SelectField } from '../../../../components/inspector/fields';
 import { tableAvailability } from './TablePanel';
@@ -61,6 +70,11 @@ export default function SelectionPanel({
   // Bulk availability: each table's seats after pending blocks, and the
   // switch that blocks or releases every selected saved table's seats.
   stockOf = null, onSetUnavailable = null,
+  // One bend for every selected ROW (2026-11-28): `(degrees) => void`.
+  onCurve = null,
+  // One numbering for every selected table (2026-11-28): `(patch) => void`,
+  // the patch SeatNumberingFields gives.
+  onNumbering = null,
 }) {
   const tableCount = tables.length;
   const total = tableCount + zoneCount;
@@ -72,6 +86,12 @@ export default function SelectionPanel({
   const categoryValue = shared(tables, (t) => t.categoryId);
   const seats = tables.reduce((n, t) => n + (Number(t.seatCount) || 0), 0);
   const unpriced = countUnpriced(tables, purchaseMode);
+  const rows = tables.filter((t) => t.shape === 'row');
+  const curves = rows.map((t) => rowCurve(t.style));
+  const sharedCurve = curves.length && curves.every((c) => c === curves[0]) ? curves[0] : 0;
+  const numberings = tables.map(readNumbering);
+  const sharedNumbering = numberings.length && numberings.every((n) => n.start === numberings[0].start
+    && n.step === numberings[0].step && n.reverse === numberings[0].reverse) ? numberings[0] : null;
 
   return (
     <Inspector
@@ -167,6 +187,31 @@ export default function SelectionPanel({
             hint="Resizes them together. Smaller tables fit more in the room."
             onChange={(v) => onResize(v / 100)}
           />
+        </InspectorSection>
+      )}
+
+      {/* THE SAME BEND FOR EVERY ROW (2026-11-28): a block of theatre rows
+          curved together, as the owner's plans draw them. */}
+      {rows.length > 0 && onCurve && (
+        <InspectorSection id="sel-curve" title="Row shape" summary={`${rows.length} row${rows.length === 1 ? '' : 's'}`}>
+          <RangeField
+            label="Curve" min={ROW_CURVE.min} max={ROW_CURVE.max} step={1}
+            value={sharedCurve} format={curveText}
+            hint={`Bends ${rows.length === 1 ? 'the selected row' : `all ${rows.length} selected rows`}. Right brings the ends toward the stage.`}
+            onChange={onCurve}
+          />
+        </InspectorSection>
+      )}
+
+      {/* ONE NUMBERING FOR THE BLOCK (2026-11-28): a theatre's side block
+          numbered 28, 26 … 2 in every row, in one go. */}
+      {tableCount > 0 && onNumbering && (
+        <InspectorSection id="sel-numbers" title="Seat numbers" summary={sharedNumbering ? numberingWords(sharedNumbering) : 'Mixed'} defaultOpen={false}>
+          <SeatNumberingFields
+            value={sharedNumbering || { start: 1, step: 1, reverse: false }}
+            onChange={onNumbering}
+          />
+          <p className="es-field__hint">Applies to all {tableCount} selected.</p>
         </InspectorSection>
       )}
 

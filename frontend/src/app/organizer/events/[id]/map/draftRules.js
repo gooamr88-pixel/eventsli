@@ -20,6 +20,7 @@
 import { SHAPES } from '../../../../components/seating/seatingGeometry';
 import { BOOTH_KIND, MAX_ZONES } from '../../../../components/seating/venueZones';
 import { MAX_BOOTHS } from '../../../../components/seating/boothZones';
+import { readNumbering, seatLabel } from '../../../../components/seating/seatNumbering';
 
 /** The API's own ceilings (`venueService.js`), mirrored. */
 export const MAX_TABLES = 400;
@@ -61,6 +62,12 @@ export function mapProblems(tables, zones) {
       ? `Private table ${noPassword[0].label || ''} needs a password before it can be saved.`.replace('  ', ' ')
       : `${noPassword.length} private tables need a password before they can be saved (${noPassword.slice(0, 5).map((t) => t.label).join(', ')}${noPassword.length > 5 ? '…' : ''}).`);
   }
+  // THEATRE NUMBERING (2026-11-28): a booked seat keeps the number on its
+  // ticket, so numbering that would change one is refused (save_venue_map).
+  const renumbered = tables.filter((t) => renumbersBooked(t));
+  if (renumbered.length) {
+    out.push(`${renumbered.slice(0, 5).map((t) => t.label).join(', ')}${renumbered.length > 5 ? '…' : ''} ${renumbered.length === 1 ? 'has' : 'have'} booked seats, so ${renumbered.length === 1 ? 'its' : 'their'} seat numbers can’t change. Put the numbering back, or add a new row.`);
+  }
   if (tables.length > MAX_TABLES) out.push(`A map holds at most ${MAX_TABLES} tables.`);
   // Vendor booths are counted apart: they are saved to the vendor floor plan,
   // whose own ceiling is far higher than the seat map blob's (boothZones.js).
@@ -72,6 +79,15 @@ export function mapProblems(tables, zones) {
   }
 
   return out;
+}
+
+/** True when this table's numbering, as drafted, would give a booked seat a
+ *  number other than the one on its ticket. */
+export function renumbersBooked(table) {
+  const booked = table?.bookedSeats || [];
+  if (booked.length === 0) return false;
+  const n = readNumbering(table);
+  return booked.some((s) => s.index <= table.seatCount && seatLabel(n, table.seatCount, s.index) !== s.number);
 }
 
 /** Duplicate labels are the one thing the API refuses that a person cannot see
@@ -142,6 +158,15 @@ export function buildTables(specs, taken) {
       categoryId: spec?.categoryId ?? null,
       tierId: spec?.tierId ?? null,
       seatPriceCents: null,
+      // A row built curved by the section builder (2026-11-28), or a table
+      // from a template, arrives with its style.
+      ...(spec?.style && typeof spec.style === 'object' ? { style: spec.style } : {}),
+      // Theatre numbering from the section builder (2026-11-28).
+      ...(spec?.seatStart != null && spec.seatStart !== 1 ? { seatStart: spec.seatStart } : {}),
+      ...(spec?.seatStep === 2 ? { seatStep: 2 } : {}),
+      ...(spec?.seatReverse ? { seatReverse: true } : {}),
+      // Seats with their own ticket type, from a picture's colours.
+      ...(spec?.seatTiers && typeof spec.seatTiers === 'object' && Object.keys(spec.seatTiers).length ? { seatTiers: spec.seatTiers } : {}),
       position: {
         x: clamp(Number(spec?.position?.x) || 0, 0, 100),
         y: clamp(Number(spec?.position?.y) || 0, 0, 100),

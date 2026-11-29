@@ -31,8 +31,10 @@ export default function ZonePanel({
   const min = minZoneSize(zone.kind);
   const set = (patch, options) => onChange(zone.id, patch, options);
   const isWall = zone.kind === 'wall';
+  // A curved line (2026-11-28): no words on it; its depth is how far it bows.
+  const isCurve = zone.kind === 'curve';
   // A text label draws a second line too (StyledZoneShape), so it gets the field.
-  const hasWords = !['wall', 'door_gap'].includes(zone.kind);
+  const hasWords = !['wall', 'door_gap', 'curve'].includes(zone.kind);
   const m = metres;
 
   return (
@@ -49,8 +51,8 @@ export default function ZonePanel({
         </>
       )}
     >
-      <InspectorSection id="zone-basics" title={isWall ? 'Wall' : 'Details'} summary={`${m(zone.w)} × ${m(zone.h)} m`}>
-        {!isWall && (
+      <InspectorSection id="zone-basics" title={isWall ? 'Wall' : isCurve ? 'Curved line' : 'Details'} summary={`${m(zone.w)} × ${m(zone.h)} m`}>
+        {!isWall && !isCurve && (
           <TextField
             label={zone.kind === 'text' ? 'Text' : 'Name'} value={zone.label || ''} maxLength={40} placeholder={meta.label}
             // One undo step for a typed name, not one per keystroke.
@@ -64,7 +66,7 @@ export default function ZonePanel({
             onChange={(w) => set({ w }, { mergeKey: `${zone.id}:w` })}
           />
           <MetreField
-            label={isWall ? 'Thickness' : 'Depth'} units={zone.h} min={min.h} max={world.height}
+            label={isWall ? 'Thickness' : isCurve ? 'Bow' : 'Depth'} units={zone.h} min={min.h} max={world.height}
             onChange={(h) => set({ h }, { mergeKey: `${zone.id}:h` })}
           />
         </Pair>

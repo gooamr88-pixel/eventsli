@@ -84,6 +84,21 @@ function ZoneShapeImpl({ zone, world, floor }: Props) {
     return <G transform={at}><Rect x={-w / 2} y={-h / 2} width={w} height={h} fill={color} /></G>;
   }
 
+  // A curved line (2026-11-28): a balcony rail, a stage's edge — the arc the
+  // website's StyledZoneShape draws, as wide as the box and bowed as deep.
+  if (zone.kind === 'curve') {
+    const sw = zone.strokeWidth ?? 4;
+    const dash = zone.strokeStyle === 'dashed' ? `${sw * 4} ${sw * 3}` : zone.strokeStyle === 'dotted' ? `0 ${sw * 2.2}` : undefined;
+    const half = w / 2;
+    const radiusOf = (half * half + h * h) / (2 * Math.max(h, 0.0001));
+    const d = h >= 0.5 ? `M${-half} ${h / 2}A${radiusOf} ${radiusOf} 0 ${h > half ? 1 : 0} 1 ${half} ${h / 2}` : `M${-half} 0H${half}`;
+    return (
+      <G transform={at}>
+        <Path d={d} fill="none" stroke={color} strokeWidth={sw} strokeDasharray={dash} strokeLinecap={zone.strokeStyle === 'dotted' ? 'round' : 'butt'} />
+      </G>
+    );
+  }
+
   if (zone.kind === 'door_gap') {
     return (
       <G transform={at}>

@@ -41,7 +41,7 @@ export function renderDemoSession(): DemoSession | null {
       user: { id: 'u1', email: 'yousef@email.com', fullName: 'Yousef Amr', role: 'attendee', accountTypes: ['attendee'] },
     },
     onboarded: true,
-    city: { city: 'Cairo', country: 'EG' },
+    city: null, // "Everywhere": the live events span many cities
   };
 }
 

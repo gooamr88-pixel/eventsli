@@ -2,6 +2,7 @@ import {
   contentBounds, worldOf, toWorld, toPercent, tableBody, tableScale, seatPositions, SEAT_RADIUS,
 } from '../../../../components/seating/seatingGeometry';
 import { zoneBox } from '../../../../components/seating/venueZones';
+import { readNumbering as numbering, readSeatTiers } from '../../../../components/seating/seatNumbering';
 
 /**
  * The editor's conversions to and from the map API, and the frame it opens on.
@@ -32,7 +33,18 @@ export function fromApi(t) {
     // The organizer's own blocks (S-08): not on sale, but not a buyer's either,
     // so they never stop a table being moved, shrunk or removed.
     blockedSeats: (t.seats || []).filter((s) => s.status === 'blocked').length,
+    // The seats a buyer has, by index, with the number on their ticket: those
+    // keep it, so the editor can say which numbering changes a save refuses.
+    bookedSeats: (t.seats || []).filter((s) => s.status === 'held' || s.status === 'sold')
+      .map((s) => ({ index: s.index ?? Number(s.number), number: String(s.number) }))
+      .filter((s) => Number.isInteger(s.index)),
     position: t.position,
+    // Theatre numbering and seats with their own ticket type (2026-11-28).
+    // Left off when they are the defaults, so an untouched table is unchanged.
+    ...(t.seatStart != null && t.seatStart !== 1 ? { seatStart: t.seatStart } : {}),
+    ...(t.seatStep === 2 ? { seatStep: 2 } : {}),
+    ...(t.seatReverse ? { seatReverse: true } : {}),
+    ...(t.seatTiers && Object.keys(t.seatTiers).length ? { seatTiers: t.seatTiers } : {}),
   };
 }
 
@@ -67,6 +79,12 @@ export function toApi(t, sections = null) {
       y: t.position?.y ?? 0,
       rotation: t.position?.rotation ?? 0,
     },
+    // How the seats are numbered, and seats with a ticket type of their own
+    // (migration 20261223090000). Defaults when unset: 1, 1, left to right.
+    seatStart: numbering(t).start,
+    seatStep: numbering(t).step,
+    seatReverse: numbering(t).reverse,
+    seatTiers: readSeatTiers(t),
   };
 }
 

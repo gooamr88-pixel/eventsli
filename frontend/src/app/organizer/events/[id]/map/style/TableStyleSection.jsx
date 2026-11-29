@@ -1,7 +1,9 @@
 'use client';
 
 import { useState } from 'react';
-import { SHAPES, TABLE_SCALE, sideCounts, tableScale } from '../../../../../components/seating/seatingGeometry';
+import {
+  SHAPES, TABLE_SCALE, ROW_CURVE, rowCurve, sideCounts, tableScale,
+} from '../../../../../components/seating/seatingGeometry';
 import { SHAPE_SIDES, sideLabel } from '../../../../../components/seating/tableSides';
 import { SHAPE_NAMES, SHAPE_HINTS } from '../shapeNames';
 import ShapeArt from './ShapeArt';
@@ -128,6 +130,32 @@ export function SeatsPerSide({ table, onChange, sold = 0 }) {
       </div>
     </div>
   );
+}
+
+/**
+ * HOW MUCH A ROW BENDS (2026-11-28, the owner's theatre plans): 0 is
+ * straight; to the right the ends come forward, toward the stage, as a
+ * theatre's rows wrap round it; to the left they go back. Rows only.
+ */
+export function RowCurveField({ table, onChange, label = 'Curve', hint = null }) {
+  if (shapeOf(table) !== 'row') return null;
+  const setStyle = styleSetter(table, onChange);
+  return (
+    <RangeField
+      label={label} min={ROW_CURVE.min} max={ROW_CURVE.max} step={1}
+      value={rowCurve(table.style)}
+      format={curveText}
+      hint={hint || (table.seatCount < 2 ? 'A row needs two seats to bend.' : 'Right brings the ends toward the stage.')}
+      onChange={(v) => setStyle({ curve: v === 0 ? null : v })}
+    />
+  );
+}
+
+/** "Straight", "30° in" (ends toward the stage), "20° out". */
+export function curveText(v) {
+  const n = Math.round(Number(v) || 0);
+  if (n === 0) return 'Straight';
+  return n > 0 ? `${n}° in` : `${-n}° out`;
 }
 
 export function TableAppearance({ table, onChange }) {

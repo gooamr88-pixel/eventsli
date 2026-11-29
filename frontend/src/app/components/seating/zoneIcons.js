@@ -126,6 +126,10 @@ export const ZONE_ICONS = Object.freeze({
   text: [
     'M5 6V4h14v2', 'M12 4v16', 'M9 20h6',
   ],
+  // A curved line: an arc with its two ends marked.
+  curve: [
+    'M3 18A12 12 0 0 1 21 18', 'M3 16v4', 'M21 16v4',
+  ],
   decor: [
     'M3 12a9 9 0 1 0 18 0a9 9 0 1 0-18 0',
     'M7 12a5 5 0 1 0 10 0a5 5 0 1 0-10 0',

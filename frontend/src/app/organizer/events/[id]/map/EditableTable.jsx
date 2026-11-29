@@ -6,8 +6,12 @@ import {
 } from '../../../../components/seating/seatingGeometry';
 import TableBodyShape from '../../../../components/seating/TableBodyShape';
 import {
-  inkOn, lookFont, tablePaint, CHAIR, CHAIR_EDGE, CHAIR_FADED_OPACITY,
+  inkOn, lookFont, tablePaint, seatDisplay, CHAIR, CHAIR_EDGE, CHAIR_FADED_OPACITY,
 } from '../../../../components/seating/mapStyle';
+import {
+  SeatShape, SeatNumber, RowLetters, rowLetterOf, seatInk, showsNumbers,
+} from '../../../../components/seating/SeatGlyph';
+import { readSeatTiers, seatLabels } from '../../../../components/seating/seatNumbering';
 import { LockBadge } from '../../../../components/seating/SeatMapCanvas';
 import SelectionHandles from './SelectionHandles';
 import { keyOf } from './useMapDraft';
@@ -32,6 +36,9 @@ import { keyOf } from './useMapDraft';
  */
 const EditableTable = React.memo(function EditableTable({
   table, colour, selected, showHandles, scale, sold, world, look = null, unavailable = false,
+  // Each ticket type's colour (venueModel.tierPalette): seats with a type of
+  // their own are drawn in it (2026-11-28).
+  palette = null,
   onPointerDown, onKeyDown, onRotateStart,
 }) {
   const pos = toWorld(table.position, world);
@@ -55,6 +62,14 @@ const EditableTable = React.memo(function EditableTable({
   const font = lookFont(look);
   const hasBody = body.kind !== 'none';
   const seatPaint = hasBody ? CHAIR : paint.seat || paint.tint || look?.seat || 'var(--es-seat-available)';
+  // The map look's seat display, exactly as the buyer's map draws it
+  // (SeatGlyph): square seats, numbers once a seat is big enough on screen,
+  // and each row's letter at its ends.
+  const display = seatDisplay(look);
+  const numbers = display.numbers && showsNumbers(drawn * SEAT_RADIUS * 2);
+  // Theatre numbering (seatNumbering.js): the number each seat will carry.
+  const labels = numbers ? seatLabels(table) : null;
+  const ownTiers = readSeatTiers(table);
 
   return (
     <g
@@ -85,23 +100,44 @@ const EditableTable = React.memo(function EditableTable({
 
       <TableBodyShape body={body} fill={fill} stroke={stroke} strokeWidth={strokeWidth} opacity={unavailable ? 0.45 : 1} />
 
-      {layout.map((point, index) => (
-        <circle
-          key={`${keyOf(table)}-s${index}`}
-          cx={point.x} cy={point.y} r={SEAT_RADIUS}
-          // Seats that have SOLD are drawn in the sold ink, and this is the
-          // one thing on the editor's canvas that is not about layout: it is
-          // why a table refuses to be deleted. Finding that out from a red
-          // save error, after rearranging the room around it, is the version
-          // of this that wastes an afternoon.
-          // A chair is always black: a sold one is faded rather than
-          // recoloured; a row's sold seat keeps the sold ink.
-          fill={index < sold && !hasBody ? 'var(--es-seat-sold)' : seatPaint}
-          stroke={hasBody ? CHAIR_EDGE : 'none'}
-          strokeWidth={hasBody ? inv(0.8) : 0}
-          opacity={unavailable || index < sold ? (hasBody ? CHAIR_FADED_OPACITY : 0.6) : 0.95}
+      {layout.map((point, index) => {
+        // Seats that have SOLD are drawn in the sold ink, and this is the
+        // one thing on the editor's canvas that is not about layout: it is
+        // why a table refuses to be deleted. Finding that out from a red
+        // save error, after rearranging the room around it, is the version
+        // of this that wastes an afternoon.
+        // A chair is always black: a sold one is faded rather than
+        // recoloured; a row's sold seat keeps the sold ink.
+        const soldSeat = index < sold && !hasBody;
+        const own = ownTiers[String(index + 1)];
+        const ownFill = !hasBody && own && own !== table.tierId ? palette?.get(own) || null : null;
+        const fillOf = soldSeat ? 'var(--es-seat-sold)' : ownFill || seatPaint;
+        const opacity = unavailable || index < sold ? (hasBody ? CHAIR_FADED_OPACITY : 0.6) : 0.95;
+        return (
+          <g key={`${keyOf(table)}-s${index}`} transform={`translate(${point.x} ${point.y})`}>
+            <SeatShape
+              square={display.square} angle={point.angle}
+              fill={fillOf}
+              stroke={hasBody ? CHAIR_EDGE : 'none'}
+              strokeWidth={hasBody ? inv(0.8) : 0}
+              opacity={opacity}
+            />
+            {numbers && (
+              <SeatNumber
+                text={labels?.[index] ?? String(index + 1)} angle={point.angle} turn={pos.rotation} opacity={opacity}
+                fill={hasBody ? '#ffffff' : seatInk(fillOf, soldSeat ? 'sold' : 'available')}
+              />
+            )}
+          </g>
+        );
+      })}
+
+      {!hasBody && display.rowLabels && (
+        <RowLetters
+          letter={rowLetterOf(table)} seatCount={table.seatCount} style={table.style}
+          turn={pos.rotation} fill={look?.label || null} font={font}
         />
-      ))}
+      )}
 
       {body.kind !== 'none' && (
         <text
@@ -148,7 +184,7 @@ const EditableTable = React.memo(function EditableTable({
   // wholesale on every edit and the rest are primitives — so this is the
   // shallow comparison, stated, minus the handler identities that change on
   // every parent render and would defeat the memo entirely.
-  a.table === b.table && a.colour === b.colour && a.unavailable === b.unavailable && a.look === b.look && a.selected === b.selected
+  a.table === b.table && a.colour === b.colour && a.palette === b.palette && a.unavailable === b.unavailable && a.look === b.look && a.selected === b.selected
   && a.showHandles === b.showHandles && a.scale === b.scale && a.sold === b.sold && a.world === b.world
 ));
 

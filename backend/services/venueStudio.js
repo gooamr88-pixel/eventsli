@@ -303,6 +303,9 @@ function cleanTableStyle(raw) {
   // The table's drawn size, 50%–150% (seatingGeometry.tableScale); 1 is left out.
   const scale = bounded(raw.scale, 0.5, 1.5);
   if (scale !== undefined && Math.round(scale * 100) !== 100) out.scale = Math.round(scale * 100) / 100;
+  // A row's bend in degrees (seatingGeometry.rowCurve, 2026-11-28); 0 is left out.
+  const curve = bounded(raw.curve, -120, 120);
+  if (curve !== undefined && Math.round(curve) !== 0) out.curve = Math.round(curve);
   return Object.keys(out).length ? out : undefined;
 }
 
@@ -327,6 +330,11 @@ function cleanLook(raw) {
   if (LOOK_FONTS.includes(raw.font)) out.font = raw.font;
   const name = text(raw.name, 40);
   if (name) out.name = name;
+  // How seats are drawn (mapStyle.seatDisplay, 2026-11-28): square seats,
+  // numbers on them, row letters at the ends. Round and off are left out.
+  if (raw.seatShape === 'square') out.seatShape = 'square';
+  if (raw.seatNumbers === true) out.seatNumbers = true;
+  if (raw.rowLabels === true) out.rowLabels = true;
   return Object.keys(out).length ? out : undefined;
 }
 

@@ -33,7 +33,9 @@ export default function PhotoSeatPanel({
       .filter((label) => byLabel.has(label))
       .map((label) => {
         const where = index.get(label);
-        const seats = byLabel.get(label).sort((a, b) => Number(a.number) - Number(b.number));
+        // Left to right, as the scene model lays them (seatPositions order):
+        // with theatre numbering (28, 26 … 2) number order is not the row's.
+        const seats = byLabel.get(label);
         return { label, name: where ? `${where.section} · Row ${where.row}` : `Table ${label}`, seats };
       });
   }, [model, view, index]);

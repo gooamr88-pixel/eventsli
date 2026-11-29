@@ -2,8 +2,10 @@
 
 import NavIcon from '../../../../components/shell/NavIcon';
 import MapLookCard from './style/MapLookCard';
+import SeatDisplayCard, { seatDisplaySummary } from './style/SeatDisplayCard';
 import { LayerToggles } from './LayersCard';
 import { Inspector, InspectorSection, Checklist, ChecklistStep } from '../../../../components/inspector/Inspector';
+import { hasLookColours } from '../../../../components/seating/mapStyle';
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -20,6 +22,8 @@ import { Inspector, InspectorSection, Checklist, ChecklistStep } from '../../../
  *               "link seats to ticket types" is two clicks (select them, pick
  *               the type) instead of a hunt across the canvas.
  *   MAP LOOK    the theme (MapLookCard).
+ *   SEATS & LABELS  square or round seats, numbers on them, row letters
+ *               (SeatDisplayCard, 2026-11-28).
  *   SHORTCUTS   folded; the keys that make the editor fast, which nothing on
  *               screen used to mention.
  * ─────────────────────────────────────────────────────────────────────────────
@@ -96,8 +100,13 @@ export default function MapPanel({
         </Checklist>
       </InspectorSection>
 
-      <InspectorSection id="map-look" title="Map look" summary={look?.name || (look ? 'Custom' : 'Plain')}>
+      <InspectorSection id="map-look" title="Map look" summary={look?.name || (hasLookColours(look) ? 'Custom' : 'Plain')}>
         <MapLookCard look={look} onChange={onLookChange} onApplyToTables={onApplyLook} tableCount={tableCount} />
+      </InspectorSection>
+
+      {/* Square seats, numbers on them, row letters (2026-11-28). */}
+      <InspectorSection id="map-seats" title="Seats & labels" summary={seatDisplaySummary(look)}>
+        <SeatDisplayCard look={look} onChange={onLookChange} />
       </InspectorSection>
 
       {/* The Layers card's switches, where the editor is too narrow for the

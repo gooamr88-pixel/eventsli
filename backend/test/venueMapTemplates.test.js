@@ -150,6 +150,22 @@ test('an organizer saves their own event’s map, with its venue, up to the cap'
   await assert.rejects(V.saveFromEvent({ organizerId: 'org-1', eventId: 'ev-1' }), (e) => e.code === 'VALIDATION_ERROR' && /50/.test(e.message));
 });
 
+test('a template keeps a row’s seat numbering, cleaned (2026-11-28)', () => {
+  const row = (label, o) => ({ label, seatCount: 14, shape: 'row', position: { x: 10, y: 10, rotation: 0 }, ...o });
+  const data = V.cleanData({
+    layout: {},
+    tables: [
+      row('L', { seatStart: 2, seatStep: 2, seatReverse: true }),
+      row('C', { seatStart: 101, seatStep: 3, seatReverse: 'yes' }),
+      row('P', { seatStart: 1 }),
+    ],
+  });
+  const by = Object.fromEntries(data.tables.map((t) => [t.label, t]));
+  assert.deepEqual([by.L.seatStart, by.L.seatStep, by.L.seatReverse], [2, 2, true]);
+  assert.deepEqual([by.C.seatStart, by.C.seatStep, by.C.seatReverse], [101, undefined, undefined]);
+  assert.ok(!('seatStart' in by.P), 'the default is left out');
+});
+
 test('map data from a picture is checked before it is kept', () => {
   const table = (label, extra = {}) => ({ label, seatCount: 6, shape: 'round', position: { x: 10, y: 10 }, ...extra });
   assert.throws(() => V.cleanData({ tables: [], layout: {} }), (e) => e.code === 'VALIDATION_ERROR' && /empty/.test(e.message));

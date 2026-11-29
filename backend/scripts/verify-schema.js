@@ -166,6 +166,12 @@ const COLUMNS = [
   // A theatre row's section and row (S-19), and the ticket's issued snapshot (S-16).
   ['tables', 'section_name'],
   ['tables', 'row_name'],
+  // Theatre seat numbering and a ticket type per seat (20261223090000).
+  ['seats', 'seat_index'],
+  ['tables', 'seat_start'],
+  ['tables', 'seat_step'],
+  ['tables', 'seat_reverse'],
+  ['tables', 'seat_tiers'],
   ['tickets', 'issued_table_label'],
   ['tickets', 'issued_section'],
   ['tickets', 'issued_row'],

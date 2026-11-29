@@ -219,3 +219,71 @@ test('the map request asks Gemini for its detection format and full picture deta
   assert.equal(t.x, undefined);
   assert.match(req.system, /box_2d/);
 });
+
+/* ── theatre rows (2026-11-28, the owner's theatre plans) ─────────────────── */
+
+const theatreRow = (o = {}) => ({
+  section: 'Orchestra', block: 'left', row: 'K', seats: 13, numbering: 'even',
+  leftNumber: 28, rightNumber: 2, start: [400, 100], end: [300, 400], middle: [330, 250],
+  runs: [{ from: 28, to: 18, color: '#FF6600' }, { from: 16, to: 2, color: '#888888' }],
+  ...o,
+});
+
+test('a theatre row: its printed end numbers decide the count and the direction', () => {
+  const plan = validateMap({ isSeatingMap: true, room: {}, tables: [], areas: [], rows: [theatreRow()] });
+  const r = plan.rows[0];
+  assert.equal(r.seats, 14, '28 … 2 in even numbers is 14 seats, whatever was counted');
+  assert.deepEqual([r.start, r.step, r.reverse], [2, 2, true]);
+  assert.deepEqual(r.a, { x: 10, y: 40 });
+  assert.deepEqual(r.b, { x: 40, y: 30 });
+  assert.equal(r.runs[0].color, '#ff6600');
+  assert.equal(r.section, 'Orchestra');
+  assert.equal(r.block, 'left');
+});
+
+test('a middle block numbered 101 … 114, and a row with no numbers printed', () => {
+  const plan = validateMap({
+    isSeatingMap: true, room: {}, tables: [], areas: [],
+    rows: [
+      theatreRow({ numbering: 'consecutive', leftNumber: 101, rightNumber: 114, block: 'centre' }),
+      theatreRow({ numbering: 'odd', leftNumber: 0, rightNumber: 0, seats: 12, block: 'nonsense' }),
+    ],
+  });
+  assert.deepEqual([plan.rows[0].seats, plan.rows[0].start, plan.rows[0].step, plan.rows[0].reverse], [14, 101, 1, false]);
+  assert.deepEqual([plan.rows[1].seats, plan.rows[1].start, plan.rows[1].step], [12, 1, 2]);
+  assert.equal(plan.rows[1].block, 'none');
+});
+
+test('rows without placeable ends are dropped; rows alone are a map; rows share the 400', () => {
+  const plan = validateMap({
+    isSeatingMap: true, room: {}, tables: [], areas: [],
+    rows: [theatreRow({ start: null }), theatreRow()],
+  });
+  assert.equal(plan.rows.length, 1);
+  const many = validateMap({
+    isSeatingMap: true, room: {},
+    tables: Array.from({ length: 390 }, (_, i) => table({ label: `T${i}` })),
+    areas: [], rows: Array.from({ length: 30 }, () => theatreRow()),
+  });
+  assert.equal(many.tables.length + many.rows.length, 400);
+});
+
+test('curved lines and how the seats are drawn come back', () => {
+  const plan = validateMap({
+    isSeatingMap: true, room: {}, tables: [], areas: [], rows: [theatreRow()],
+    squareSeats: true, numbersOnSeats: true, rowLettersAtEnds: false,
+    curves: [{ start: [500, 100], end: [500, 900], middle: [600, 500], dashed: true }, { start: [1, 1], end: [1, 1] }],
+  });
+  assert.deepEqual(plan.seatsDrawn, { square: true, numbers: true, rowLetters: false });
+  assert.equal(plan.curves.length, 1, 'a zero-length curve is dropped');
+  assert.deepEqual(plan.curves[0].middle, { x: 50, y: 60 });
+  assert.equal(plan.curves[0].dashed, true);
+});
+
+test('the request asks for rows, curves and how seats are drawn', () => {
+  const req = buildMapRequest({ notes: '' });
+  const props = req.jsonSchema.properties;
+  for (const key of ['rows', 'curves', 'squareSeats', 'numbersOnSeats', 'rowLettersAtEnds']) assert.ok(props[key], key);
+  assert.match(req.system, /ROWS are theatre/);
+  assert.ok(req.maxTokens >= 32000);
+});

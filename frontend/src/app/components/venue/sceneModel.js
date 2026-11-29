@@ -1,5 +1,5 @@
 import {
-  METRES_PER_UNIT, seatPositions, tableBody, tableScale, toWorld, normaliseShape, worldOf,
+  METRES_PER_UNIT, SEAT_RADIUS, seatPositions, tableBody, tableScale, toWorld, normaliseShape, worldOf,
 } from '../seating/seatingGeometry';
 import { zoneBox } from '../seating/venueZones';
 
@@ -61,7 +61,7 @@ export function buildSceneModel({
   let minX = Infinity; let minY = Infinity; let maxX = -Infinity; let maxY = -Infinity;
   const extend = (x, y) => { minX = Math.min(minX, x); minY = Math.min(minY, y); maxX = Math.max(maxX, x); maxY = Math.max(maxY, y); };
   for (const t of tables) { const p = toWorld(t.position, world); extend(p.x, p.y); }
-  for (const z of zones) { const b = zoneBox(z, world); extend(b.x, b.y); extend(b.right, b.bottom); }
+  for (const z of zones) { if (z.kind === 'curve') continue; const b = zoneBox(z, world); extend(b.x, b.y); extend(b.right, b.bottom); }
   if (!Number.isFinite(minX)) { minX = 0; minY = 0; maxX = world.width; maxY = world.height; }
   const cx = (minX + maxX) / 2;
   const cy = (minY + maxY) / 2;
@@ -127,7 +127,11 @@ export function buildSceneModel({
       if (elev > 0.02) {
         risers.push({
           x: centre.x, z: centre.z, h: elev,
-          w: body.width * size * k + 0.3, d: ROW_DEPTH * size, rot: -rad(pos.rotation),
+          // A curved row (seatingGeometry.rowCurve) stands on a riser as deep
+          // as its bend, so its end seats are not left in the air.
+          w: body.width * size * k + 0.3,
+          d: ROW_DEPTH * size + (body.height > SEAT_RADIUS * 2 ? (body.height - SEAT_RADIUS * 2) * size * k : 0),
+          rot: -rad(pos.rotation),
         });
       }
     } else {
@@ -139,7 +143,9 @@ export function buildSceneModel({
     }
   });
 
-  const zoneShapes = zones.map((z) => {
+  // A curved line (a balcony rail, a stage's edge) is a drawing on the plan,
+  // not a thing in the room: it has no box to stand up in 3D.
+  const zoneShapes = zones.filter((z) => z.kind !== 'curve').map((z) => {
     const b = zoneBox(z, world);
     const c = toScene(b.cx, b.cy);
     radius = Math.max(radius, Math.hypot(c.x, c.z) + Math.max(b.w, b.h) * k / 2);

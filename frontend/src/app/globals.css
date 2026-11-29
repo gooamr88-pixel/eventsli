@@ -286,6 +286,11 @@
   --es-seat-held:      #6d4fd8;
   --es-seat-sold:      var(--es-grey-400);
   --es-seat-blocked:   var(--es-grey-300);
+  /* The number written ON a seat (map look › Numbers on seats, 2026-11-28):
+     the ink that reads on each seat state's own fill. */
+  --es-seat-ink:          #ffffff;
+  --es-seat-ink-selected: #ffffff;
+  --es-seat-ink-sold:     #111018;
 
   /* ── Type ───────────────────────────────────────────────────────────
      CORRECTION 2 of 3: the old index.html still pulled Cormorant
@@ -588,6 +593,9 @@
   --es-seat-held:      #a993f0;
   --es-seat-sold:      var(--es-zinc-700);
   --es-seat-blocked:   var(--es-zinc-800);
+  --es-seat-ink:          #111018;
+  --es-seat-ink-selected: #111018;
+  --es-seat-ink-sold:     #ffffff;
 
   --es-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.5);
   --es-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.6), 0 1px 2px rgba(0, 0, 0, 0.4);
@@ -17959,6 +17967,18 @@ label.es-chip:has(:focus-visible) { outline: 2px solid var(--es-accent); outline
   .es-sides__art { display: grid; flex: none; place-items: center; width: 6.5rem; height: 6.5rem; border-radius: var(--es-radius-md); background: var(--es-bg-sunken); color: var(--es-text-muted); }
   .es-sides > .fx-stack { flex: 1; }
 
+  /* A ticket type per seat (SeatTierPainter, 2026-11-28): every seat of the
+     row as a chip with its number, in its type's colour, left to right. */
+  .es-seatpaint { display: flex; flex-wrap: wrap; gap: 0.25rem; margin-top: 0.375rem; }
+  .es-seatpaint__seat {
+    min-width: 1.875rem; height: 1.875rem; padding: 0 0.25rem; border: 1px solid var(--es-border-strong);
+    border-radius: 0.3rem; background: var(--es-surface); color: var(--es-text);
+    font: 700 0.6875rem/1 var(--es-font-sans); font-variant-numeric: tabular-nums; cursor: pointer;
+  }
+  .es-seatpaint__seat--own { box-shadow: 0 0 0 2px var(--es-surface), 0 0 0 3.5px var(--es-text); }
+  .es-seatpaint__seat:disabled { cursor: not-allowed; opacity: 0.45; }
+  .es-seatpaint__seat:focus-visible { outline: 2px solid var(--es-focus-ring-color); outline-offset: 2px; }
+
   .es-stepper { display: inline-flex; align-items: center; border: 1px solid var(--es-border-strong); border-radius: var(--es-radius-sm); overflow: hidden; }
   .es-stepper button { width: 1.9rem; height: 1.9rem; border: 0; background: var(--es-surface); color: var(--es-text); font: inherit; font-size: 1rem; cursor: pointer; }
   .es-stepper button:hover:not(:disabled) { background: var(--es-bg-sunken); }
@@ -18127,6 +18147,12 @@ label.es-chip:has(:focus-visible) { outline: 2px solid var(--es-accent); outline
     font-size: var(--es-text-sm); color: var(--es-text-muted);
   }
   .es-imgimport__stats b { font-family: var(--es-font-display); font-size: var(--es-text-md); font-weight: 800; color: var(--es-text); }
+  /* The picture's seat colours, each matched to a ticket type (2026-11-28). */
+  .es-imgimport__colours { display: flex; flex-direction: column; gap: 0.5rem; }
+  .es-imgimport__colours ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.5rem; margin: 0; padding: 0; list-style: none; }
+  .es-imgimport__colours li { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+  .es-imgimport__colours select { flex: 1; min-width: 0; }
+  .es-imgimport__swatch { flex: none; width: 1.25rem; height: 1.25rem; border: 1px solid var(--es-border-strong); border-radius: 0.3rem; }
 
   /* The beam over the picture while it is read. */
   .es-imgimport__frame { position: relative; overflow: hidden; border-radius: var(--es-radius-lg); }
@@ -19520,6 +19546,9 @@ textarea.es-input--dense { padding-block: 0.5rem; }
 /* The section dialog says when new seats would sit on old ones, with a way out. */
 .es-sectiondlg__warn { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem 1rem; padding: 0.625rem 0.875rem; border-radius: var(--es-radius-md); background: color-mix(in srgb, var(--es-amber-700) 9%, var(--es-surface)); }
 .es-sectiondlg__warn p { margin: 0; }
+/* Seat numbering in the section dialog (2026-11-28): folded until changed. */
+.es-sectiondlg__more { display: flex; flex-direction: column; gap: 0.625rem; }
+.es-sectiondlg__more > summary { cursor: pointer; font-variant-numeric: tabular-nums; }
 
 /* The Add dialog: a search, then the elements in their groups. */
 .es-addsearch { position: sticky; top: -1px; z-index: 1; padding-block: 0.25rem; background: var(--es-surface); }

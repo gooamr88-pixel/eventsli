@@ -1,8 +1,17 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
+import {
+  isPlainNumbering, numberingSummary, readNumbering, readSeatTiers, seatLabels,
+} from '../../../../components/seating/seatNumbering';
+import { tierPalette } from '../../../../components/venue/venueModel';
+import SeatNumberingFields, { applyNumbering } from './style/SeatNumberingFields';
+import SeatTierPainter from './style/SeatTierPainter';
+import { renumbersBooked } from './draftRules';
 import { pricesSeats, sellsWholeTables } from '../../../../lib/purchaseModes';
-import { ShapePicker, SeatsPerSide, TableAppearance, appearanceSummary } from './style/TableStyleSection';
+import {
+  ShapePicker, SeatsPerSide, TableAppearance, RowCurveField, appearanceSummary,
+} from './style/TableStyleSection';
 import ShapeArt from './style/ShapeArt';
 import NavIcon from '../../../../components/shell/NavIcon';
 import { SHAPE_NAMES } from './shapeNames';
@@ -57,6 +66,8 @@ export default function TablePanel({
   // An Eventsli library map (2026-11-24): the room only. No prices, privacy
   // or availability — a colour group instead of the pricing section.
   library = false,
+  // The map look, for the ticket types' colours on the seat chips.
+  look = null,
 }) {
   // "New ticket type…" open under the picker (NewTierInline).
   const [creatingTier, setCreatingTier] = useState(false);
@@ -72,6 +83,10 @@ export default function TablePanel({
     || (sellsSeats && sellsTables && table.priceCents != null)
     || !!table.categoryId;
   const [morePricing, setMorePricing] = useState(hasExtras);
+  // Seats with their own ticket type (SeatTierPainter), open when any are set.
+  const ownSeatCount = Object.keys(readSeatTiers(table)).length;
+  const [perSeat, setPerSeat] = useState(ownSeatCount > 0);
+  const palette = useMemo(() => tierPalette(tiers || [], [], look), [tiers, look]);
 
   const priceSummary = sellsSeats
     ? (tier ? `${tier.name}${table.seatPriceCents != null ? ' · own seat price' : ''}` : table.seatPriceCents != null ? 'Seat price set' : 'Not priced')
@@ -96,6 +111,25 @@ export default function TablePanel({
         />
       )}
     </>
+  );
+
+  // THEATRE NUMBERING (2026-11-28): 1, 3, 5…; 28, 26 … 2; 101 – 114. After
+  // the price — money comes first — and on library maps too (a venue's real
+  // seat numbers are part of the room).
+  const seatNumbers = (
+    <InspectorSection
+      id="table-numbers" title="Seat numbers" summary={numberingSummary(table)}
+      defaultOpen={false} forceOpen={!isPlainNumbering(table)}
+    >
+      {renumbersBooked(table) && (
+        <InspectorNote tone="warning">Some of these seats are booked and keep the numbers on their tickets, so this numbering can’t be saved.</InspectorNote>
+      )}
+      <SeatNumberingFields
+        value={readNumbering(table)}
+        onChange={(patch) => set(applyNumbering(table, patch))}
+        preview={`Left to right: ${seatLabels(table).slice(0, 8).join(', ')}${table.seatCount > 8 ? ' …' : ''}`}
+      />
+    </InspectorSection>
   );
 
   const wholeTable = (
@@ -137,9 +171,10 @@ export default function TablePanel({
         <SeatCountField table={table} onChange={set} sold={sold} />
         <ShapePicker table={table} onChange={set} />
         <SeatsPerSide table={table} onChange={set} sold={sold} />
+        <RowCurveField table={table} onChange={set} />
       </InspectorSection>
 
-      {library ? (
+      {library ? (<>
         <InspectorSection id="table-group" title="Colour group" summary={(categories || []).find((c) => c.id === table.categoryId)?.name || 'None'}>
           <SelectField
             label="Group" value={table.categoryId || ''}
@@ -148,7 +183,8 @@ export default function TablePanel({
             hint="Zones the room on a printed chart (VIP, Floor…). An event using this map matches it to its own table categories by name."
           />
         </InspectorSection>
-      ) : (<>
+        {seatNumbers}
+      </>) : (<>
       <InspectorSection id="table-price" title="Tickets & price" summary={priceSummary}>
         {unpriced && (
           <InspectorNote tone="warning">
@@ -169,6 +205,24 @@ export default function TablePanel({
           {hasExtras && <span className="es-insp__subtag">Set</span>}
           <NavIcon name="chevronDown" size={15} className="es-insp__subchev" />
         </button>
+        {/* A ticket type per seat (2026-11-28): row O's 108–110 in Gold. */}
+        {sellsSeats && (tiers || []).length > 0 && (
+          <>
+            <button
+              type="button" className="es-insp__sub" aria-expanded={perSeat}
+              onClick={() => setPerSeat((v) => !v)}
+            >
+              <span>Different types for some seats</span>
+              {ownSeatCount > 0 && <span className="es-insp__subtag">{ownSeatCount} set</span>}
+              <NavIcon name="chevronDown" size={15} className="es-insp__subchev" />
+            </button>
+            {perSeat && (
+              <div className="es-insp__subbody">
+                <SeatTierPainter table={table} tiers={tiers} palette={palette} onChange={set} />
+              </div>
+            )}
+          </>
+        )}
         {morePricing && (
           <div className="es-insp__subbody">
             {sellsSeats && (
@@ -192,6 +246,8 @@ export default function TablePanel({
           </div>
         )}
       </InspectorSection>
+
+      {seatNumbers}
 
       <AvailabilitySection table={table} stock={stock} onSetUnavailable={onSetUnavailable} />
 

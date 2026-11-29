@@ -67,3 +67,14 @@ test('a table size is kept in range and 100% is not stored (2026-11-19)', () => 
   });
   assert.deepEqual(out.tableStyles, { a: { scale: 0.6 }, b: { scale: 0.5 } });
 });
+
+test('a row’s curve and the seat display are kept, cleaned (2026-11-28)', () => {
+  const out = sanitizeLayout('e1', {
+    tableStyles: { 'Orch A': { curve: 32.6 }, 'Orch B': { curve: 400 }, 'Orch C': { curve: 0 }, 'Orch D': { curve: 'x' } },
+    look: { floor: '#ffffff', seatShape: 'square', seatNumbers: true, rowLabels: true },
+  });
+  assert.deepEqual(out.tableStyles, { 'orch a': { curve: 33 }, 'orch b': { curve: 120 } });
+  assert.deepEqual(out.look, { floor: '#ffffff', seatShape: 'square', seatNumbers: true, rowLabels: true });
+  const odd = sanitizeLayout('e1', { look: { seatShape: 'hexagon', seatNumbers: 'yes', rowLabels: 1 } });
+  assert.equal(odd.look, undefined);
+});

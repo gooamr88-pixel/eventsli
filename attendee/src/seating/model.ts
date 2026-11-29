@@ -25,6 +25,8 @@ export type MapTable = SeatMap['tables'][number] & { style?: Record<string, unkn
 export type Zone = {
   id: string; kind: string; label: string; x: number; y: number; w: number; h: number; rotation: number;
   color: string | null; shape?: string; fill?: string; fillOpacity?: number; showLabel?: boolean; code?: string;
+  /** A curved line's stroke (2026-11-28). */
+  strokeWidth?: number; strokeStyle?: string;
 };
 
 export type PlacedSeat = {
@@ -34,6 +36,9 @@ export type PlacedSeat = {
   x: number;
   y: number;
   r: number;
+  /** The seat's turn on the map, in degrees: its table's plus its own along a
+   *  curved row — what a square seat is turned by. */
+  angle: number;
   number: string;
   /** A chair round a table (always black), not a seat in a row. */
   atTable: boolean;
@@ -65,8 +70,15 @@ export type MapModel = {
   nameOf: (seat: MapSeat) => string;
 };
 
-const sortSeats = (a: MapSeat, b: MapSeat) =>
-  Number(a.number) - Number(b.number) || String(a.number).localeCompare(String(b.number));
+// By index — where the seat is drawn — when the server sends one; the number
+// is only its label since theatre numbering (28, 26 … 2). Older payloads fall
+// back to number order, which is what every seat's index was.
+const sortSeats = (a: MapSeat, b: MapSeat) => {
+  const ai = Number(a.index);
+  const bi = Number(b.index);
+  if (Number.isInteger(ai) && ai > 0 && Number.isInteger(bi) && bi > 0) return ai - bi;
+  return Number(a.number) - Number(b.number) || String(a.number).localeCompare(String(b.number));
+};
 
 /** The default colour of an open seat when every seat is the same type. */
 export const OPEN_SEAT = '#17a2a6';
@@ -124,6 +136,7 @@ export function buildModel(data: SeatMap): MapModel | null {
         x: pos.x + (p.x * cos - p.y * sin) * scale,
         y: pos.y + (p.x * sin + p.y * cos) * scale,
         r: SEAT_RADIUS * scale,
+        angle: pos.rotation + p.angle,
         number: String(seat?.number ?? i + 1),
         atTable: body.kind !== 'none',
       });

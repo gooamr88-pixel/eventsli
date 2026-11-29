@@ -3,11 +3,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useModal } from '../../../../../hooks/useModal';
 import {
-  METRES_PER_UNIT, SEAT_PITCH, seatPositions, toWorld, worldOf, worldScale,
+  METRES_PER_UNIT, ROW_CURVE, SEAT_PITCH, seatPositions, toWorld, worldOf, worldScale,
 } from '../../../../../components/seating/seatingGeometry';
 import { zoneBox } from '../../../../../components/seating/venueZones';
-import { buildRing, MAX_RING_SECTIONS, MAX_SECTION_ROWS } from './sectionBuilder';
-import { NumberField, Pair, TextField, SelectField, RangeField, Segmented } from '../../../../../components/inspector/fields';
+import { buildRing, MAX_RING_SECTIONS, MAX_SECTION_ROWS, MAX_SLANT } from './sectionBuilder';
+import { curveText } from '../style/TableStyleSection';
+import SeatNumberingFields from '../style/SeatNumberingFields';
+import { seatLabels } from '../../../../../components/seating/seatNumbering';
+import {
+  NumberField, Pair, TextField, SelectField, RangeField, Segmented, Toggle,
+} from '../../../../../components/inspector/fields';
 import NewTierInline, { NEW_TIER } from '../NewTierInline';
 
 /**
@@ -46,6 +51,15 @@ export default function SectionDialog({
   const [copies, setCopies] = useState(1);
   const [spread, setSpread] = useState(40);
   const [tierId, setTierId] = useState(tiers[0]?.id || '');
+  // The theatre blocks (sectionBuilder, 2026-11-28): every row bent by one
+  // angle, or — fanned — bent round the stage; rows stepped sideways; widened
+  // rows lined up on one side.
+  const [curve, setCurve] = useState(0);
+  const [curveAround, setCurveAround] = useState(true);
+  const [slant, setSlant] = useState(0);
+  const [align, setAlign] = useState('centre');
+  // Theatre numbering for every row (2026-11-28): { start, step, reverse }.
+  const [numbering, setNumbering] = useState({ start: 1, step: 1, reverse: false });
   const ref = useRef(null);
   const wedge = layout === 'wedge' && !!stage;
   // As far from the stage as half the venue's shorter side, and never less
@@ -71,7 +85,9 @@ export default function SectionDialog({
     focus: stage ? { x: stage.x, y: stage.y } : null,
     existing, tierId: tierId || null, world,
     copies: wedge ? copies : 1, spread,
-  }), [name, rows, seatsPerRow, addPerRow, rowStart, layout, angle, origin, wedgeOriginAt, stage, existing, tierId, world, wedge, copies, spread]);
+    curve: wedge && curveAround ? 0 : curve, curveAround: wedge && curveAround, slant, align, numbering,
+  }), [name, rows, seatsPerRow, addPerRow, rowStart, layout, angle, origin, wedgeOriginAt, stage, existing, tierId, world, wedge, copies, spread,
+    curve, curveAround, slant, align, numbering]);
 
   /**
    * THE NEAREST DISTANCE THAT SITS ON NOBODY (2026-11-21). It defaulted to a
@@ -203,6 +219,47 @@ export default function SectionDialog({
                 )}
               </div>
             )}
+
+            {/* THE ROWS' OWN SHAPE (2026-11-28): how a theatre's blocks are
+                drawn — bent round the stage, stepped sideways, lined up. */}
+            {wedge && (
+              <Toggle
+                label="Curve rows around the stage"
+                hint="Every row on a circle about the stage, like an auditorium."
+                checked={curveAround} onChange={setCurveAround}
+              />
+            )}
+            <Pair>
+              {!(wedge && curveAround) && (
+                <RangeField
+                  label="Curve" value={curve} min={ROW_CURVE.min} max={ROW_CURVE.max} onChange={setCurve}
+                  format={curveText}
+                />
+              )}
+              <RangeField
+                label="Slant" value={slant} min={-MAX_SLANT} max={MAX_SLANT} onChange={setSlant}
+                format={(v) => (v === 0 ? 'None' : `${Math.abs(v)}° ${v > 0 ? 'right' : 'left'}`)}
+              />
+            </Pair>
+            {Number(addPerRow) > 0 && (
+              <Segmented
+                label="Line up the rows" value={align} onChange={setAlign}
+                options={[['left', 'Left'], ['centre', 'Centre'], ['right', 'Right']]}
+              />
+            )}
+
+            {/* How every row's seats are numbered (2026-11-28). */}
+            <details className="es-sectiondlg__more" open={!(numbering.start === 1 && numbering.step === 1 && !numbering.reverse)}>
+              <summary className="es-field__label">Seat numbers: {numberPreview(numbering, Number(seatsPerRow) || 1)}</summary>
+              <SeatNumberingFields
+                value={numbering}
+                onChange={(patch) => setNumbering((n) => ({
+                  start: 'seatStart' in patch ? patch.seatStart ?? 1 : n.start,
+                  step: 'seatStep' in patch ? patch.seatStep ?? 1 : n.step,
+                  reverse: 'seatReverse' in patch ? !!patch.seatReverse : n.reverse,
+                }))}
+              />
+            </details>
           </div>
 
           <SectionPreview built={built} zones={zones} tables={tables} world={world} />
@@ -257,7 +314,7 @@ function SectionPreview({ built, zones, tables, world }) {
   const dots = (list, cls) => list.flatMap((t) => {
     const p = toWorld(t.position, world);
     const r = (p.rotation * Math.PI) / 180;
-    return seatPositions(t.shape, t.seatCount).map((pt, i) => (
+    return seatPositions(t.shape, t.seatCount, t.style).map((pt, i) => (
       <circle
         key={`${t.label}-${i}`} r={dot} className={cls}
         cx={p.x + pt.x * Math.cos(r) - pt.y * Math.sin(r)}
@@ -290,7 +347,7 @@ function seatPoints(tables, world, visit) {
   for (const t of tables) {
     const p = toWorld(t.position, world);
     const r = (p.rotation * Math.PI) / 180;
-    for (const pt of seatPositions(t.shape, t.seatCount)) {
+    for (const pt of seatPositions(t.shape, t.seatCount, t.style)) {
       visit(p.x + pt.x * Math.cos(r) - pt.y * Math.sin(r), p.y + pt.x * Math.sin(r) + pt.y * Math.cos(r));
     }
   }
@@ -338,13 +395,20 @@ function seatBox(tables, world) {
   for (const t of tables) {
     const p = toWorld(t.position, world);
     const r = (p.rotation * Math.PI) / 180;
-    for (const pt of seatPositions(t.shape, t.seatCount)) {
-      const x = p.x + pt.x * Math.cos(r) - pt.y * Math.sin(r);
+    for (const pt of seatPositions(t.shape, t.seatCount, t.style)) {
+      const x =p.x + pt.x * Math.cos(r) - pt.y * Math.sin(r);
       const y = p.y + pt.x * Math.sin(r) + pt.y * Math.cos(r);
       x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
     }
   }
   return { x0, y0, x1, y1 };
+}
+
+/** The first row's numbers, left to right, shortened: "28, 26, 24 … 2". */
+function numberPreview(numbering, seatCount) {
+  const labels = seatLabels({ seatCount, seatStart: numbering.start, seatStep: numbering.step, seatReverse: numbering.reverse });
+  if (labels.length <= 4) return labels.join(', ');
+  return `${labels.slice(0, 3).join(', ')} … ${labels[labels.length - 1]}`;
 }
 
 function nextSectionName(tables) {

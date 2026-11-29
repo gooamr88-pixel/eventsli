@@ -224,11 +224,94 @@ export function tableBody(shape, seatCount, style = null) {
     }
 
     case 'row':
-    default:
+    default: {
       // A row has no table body — the seats ARE the object. Returning a zero
-      // box rather than null keeps every consumer on one code path.
-      return { kind: 'none', width: n * SEAT_PITCH, height: SEAT_RADIUS * 2, rx: 0 };
+      // box rather than null keeps every consumer on one code path. A curved
+      // row's box is its chord across and its bend deep, so a frame, a
+      // selection and a free-spot search see the seats where they are.
+      const arc = rowArc(n, style);
+      if (!arc) return { kind: 'none', width: n * SEAT_PITCH, height: SEAT_RADIUS * 2, rx: 0 };
+      return { kind: 'none', width: arc.chord + SEAT_PITCH, height: Math.abs(arc.sag) + SEAT_RADIUS * 2, rx: 0 };
+    }
   }
+}
+
+/**
+ * HOW FAR A ROW BENDS (2026-11-28, the owner's theatre plans: "why we do not
+ * have the complete ability to create professionally"). `style.curve` is the
+ * angle the row's arc turns through, end to end, in degrees: 0 is straight,
+ * positive brings both ends FORWARD (toward the stage, the row's −y — how a
+ * theatre's rows wrap round the stage), negative pushes them back. Stored in
+ * the row's style (mapStyle.js), so no stock changes and every view reads it
+ * through `seatPositions`.
+ */
+export const ROW_CURVE = Object.freeze({ min: -120, max: 120 });
+
+export function rowCurve(style) {
+  const v = Number(style?.curve);
+  if (!Number.isFinite(v)) return 0;
+  return clamp(Math.round(v), ROW_CURVE.min, ROW_CURVE.max);
+}
+
+/**
+ * A curved row's arc: radius (signed with the bend), the angle in radians,
+ * the chord between the end seats and the sag (how far the middle sits behind
+ * the ends). Null for a straight row — or a row too short to bend.
+ */
+function rowArc(n, style) {
+  const deg = rowCurve(style);
+  if (n < 2 || Math.abs(deg) < 1) return null;
+  const theta = (deg * Math.PI) / 180;
+  const length = (n - 1) * SEAT_PITCH;
+  const radius = length / theta;
+  return {
+    theta,
+    radius,
+    chord: Math.abs(2 * radius * Math.sin(theta / 2)),
+    sag: radius * (1 - Math.cos(theta / 2)),
+  };
+}
+
+/**
+ * How far behind its centre a curved row's MIDDLE seat sits: half the sag.
+ * The section builder needs it to put a row's middle seat at an exact distance
+ * from the stage when it bends its rows round it.
+ */
+export function rowMiddleOffset(seatCount, style) {
+  const arc = rowArc(clampSeats(seatCount), style);
+  return arc ? arc.sag / 2 : 0;
+}
+
+/**
+ * Where a row's two end labels go ("A … A", as a printed theatre plan marks
+ * every row): one seat pitch beyond the first and the last seat, along the
+ * row, turned with it. `{ x, y, angle }`, in the row's own frame.
+ */
+export function rowEnds(seatCount, style = null) {
+  const pts = seatPositions('row', seatCount, style);
+  const first = pts[0];
+  const last = pts[pts.length - 1];
+  const out = (p, sign) => {
+    const a = (p.angle * Math.PI) / 180;
+    return {
+      x: round3(p.x + sign * Math.cos(a) * SEAT_PITCH),
+      y: round3(p.y + sign * Math.sin(a) * SEAT_PITCH),
+      angle: p.angle,
+    };
+  };
+  return [out(first, -1), out(last, 1)];
+}
+
+/**
+ * The turn that keeps text reading left to right at `degrees` on screen: the
+ * same angle, or half a turn more when it would be upside down. A row turned
+ * to face the other way keeps its numbers the right way up.
+ */
+export function uprightTurn(degrees) {
+  const a = ((((Number(degrees) || 0) + 180) % 360) + 360) % 360 - 180;
+  if (a > 90) return a - 180;
+  if (a <= -90) return a + 180;
+  return a;
 }
 
 /**
@@ -312,6 +395,21 @@ export function seatPositions(shape, seatCount, style = null) {
   }
 
   if (kind === 'row') {
+    // A CURVED ROW (rowCurve): the seats on an arc, a seat pitch apart along
+    // it, each turned to face the arc's centre. Centred on the row's point
+    // halfway between its middle seat and its ends, so bending a row in the
+    // editor does not throw it forward or back.
+    const arc = rowArc(n, style);
+    if (arc) {
+      return Array.from({ length: n }, (_, i) => {
+        const phi = -arc.theta / 2 + (i * arc.theta) / (n - 1);
+        return {
+          x: round3(arc.radius * Math.sin(phi)),
+          y: round3(-arc.radius * (1 - Math.cos(phi)) + arc.sag / 2),
+          angle: round3((-phi * 180) / Math.PI),
+        };
+      });
+    }
     // Centred on the table's own point, so a row's stored position means its
     // middle — the same as every other shape. Anything else makes a row drift
     // sideways when a seat is added, which in an editor feels like a bug.

@@ -74,6 +74,10 @@ export function toEditorSpec(data, categories = []) {
     categoryId: t.groupKey ? catByName.get(groupName.get(t.groupKey)) || null : null,
     seatPriceCents: null,
     style: styles.get(norm(t.label)) || null,
+    // The venue's own seat numbers (theatre numbering, 2026-11-28).
+    ...(t.seatStart != null ? { seatStart: t.seatStart } : {}),
+    ...(t.seatStep === 2 ? { seatStep: 2 } : {}),
+    ...(t.seatReverse ? { seatReverse: true } : {}),
   }));
   return {
     tables,
@@ -108,10 +112,21 @@ export function fromImportedMap(map) {
     return { ...t, label };
   });
   const world = map?.world || worldOf(null);
-  const layout = writeLook(
+  const written = writeLook(
     writeTableStyles(writeZones({ world: { width: world.width, height: world.height } }, map?.zones || []), tables),
     map?.look,
   );
+  // A theatre read from a picture (2026-11-28) keeps its sections and each
+  // row's place in them, under the labels made unique above.
+  // A repeated label's section row belongs to its FIRST table (the one that
+  // keeps the name); the copies were renamed above.
+  const renamed = new Map();
+  (map?.tables || []).forEach((t, i) => { if (!renamed.has(t.label)) renamed.set(t.label, tables[i].label); });
+  const sections = (map?.sections || []).map((s) => ({
+    ...s, rows: s.rows.map((r) => ({ ...r, table: renamed.get(r.table) || r.table })),
+  }));
+  const where = new Map(sections.flatMap((s) => s.rows.map((r) => [r.table, { section: s.name, row: r.row }])));
+  const layout = sections.length ? { ...written, sections } : written;
   return {
     layout,
     groups: [],
@@ -120,6 +135,10 @@ export function fromImportedMap(map) {
       seatCount: t.seatCount,
       shape: t.shape,
       position: { x: t.position.x, y: t.position.y, rotation: t.position.rotation || 0 },
+      ...(where.get(t.label) || {}),
+      ...(t.seatStart != null ? { seatStart: t.seatStart } : {}),
+      ...(t.seatStep === 2 ? { seatStep: 2 } : {}),
+      ...(t.seatReverse ? { seatReverse: true } : {}),
     })),
   };
 }

@@ -27,6 +27,9 @@ import { SHAPE_SIDES } from './tableSides';
 import { readZones, writeZones } from './layoutZones';
 import { cleanLook, cleanHex, inkOn } from './mapStyle';
 import { MAX_ZONES } from './venueZones';
+import {
+  colourLegend, ourChord, rowBox, rowColours, rowFrame, rowNames, rowTiers, sectionsFor,
+} from './imageImportRows';
 
 const MAX_TABLES = 400;
 const CURVE_ROTATION = { right: 0, bottom: 90, left: 180, top: 270 };
@@ -164,7 +167,9 @@ function labeller() {
 export function encloseRoom(plan) {
   const walls = plan.walls || [];
   if (walls.length < 3) return plan;
-  const inside = [...(plan.tables || []), ...(plan.areas || []).filter((a) => a.kind !== 'decor')];
+  const inside = [
+    ...(plan.tables || []), ...(plan.rows || []).map(rowBox), ...(plan.areas || []).filter((a) => a.kind !== 'decor'),
+  ];
   if (inside.length === 0) return plan;
   const m = 2;      // margin, % of the picture
   const tol = 1.5;  // how near an end must be to an edge to belong to it
@@ -196,16 +201,28 @@ export function encloseRoom(plan) {
 }
 
 /**
- * The plan → `{ tables, zones, world, look, report }` for `useMapDraft.loadMap`.
- * `tables` are draft specs (label, shape, seatCount, position, style).
+ * The plan → `{ tables, zones, world, look, sections, report }` for
+ * `useMapDraft.loadMap`. `tables` are draft specs (label, shape, seatCount,
+ * position, style — and, for theatre rows, numbering and ticket types).
+ *
+ * `colourTiers` (2026-11-28): the organizer's matching of the picture's seat
+ * colours to ticket types, `{ "#rrggbb": tierId }`, made in the review.
  */
-export function planToMap(input) {
+export function planToMap(input, { colourTiers = {} } = {}) {
   const plan = encloseRoom(input || {});
   const imgW = Math.max(1, Number(plan?.image?.width) || 1600);
   const imgH = Math.max(1, Number(plan?.image?.height) || 1000);
   const px = (pct, side) => (Number(pct) || 0) / 100 * side;
 
   const shaped = (plan.tables || []).slice(0, MAX_TABLES).map((t) => ({ t, s: tableShape(t) }));
+  // Theatre rows (imageImportRows.js), within what is left of the 400.
+  const rows = (plan.rows || []).slice(0, Math.max(0, MAX_TABLES - shaped.length))
+    .map((r) => ({ ...r, seats: Math.max(1, Math.min(60, Math.round(Number(r.seats) || 1))) }));
+  const frames = rows.map((r) => rowFrame(r, imgW, imgH));
+  // A row is matched by its length: our row of that many seats, bent the
+  // same way, against the line from its first seat to its last.
+  const rowRatios = rows.map((r, i) => (r.seats > 1 && frames[i].chord > 2 ? ourChord(r.seats, frames[i].curve) / frames[i].chord : null))
+    .filter((v) => v && Number.isFinite(v));
 
   // Units per picture pixel: the median of (our table's long side ÷ the drawn one's).
   const ratios = shaped.map(({ t, s }) => {
@@ -219,7 +236,7 @@ export function planToMap(input) {
     const drawn = Math.max(px(t.w, imgW), px(t.h, imgH));
     return drawn > 2 ? ours / drawn : null;
   }).filter((r) => r && Number.isFinite(r));
-  const base = median(ratios) || 1000 / imgW;
+  const base = median([...ratios, ...rowRatios]) || 1000 / imgW;
   // Our seats are a fixed size, often larger beside a table than the dots in
   // a drawing: rows drawn close together would then overlap. So the scale
   // grows until no two tables' seats collide — but never past 1.6× the size
@@ -270,10 +287,60 @@ export function planToMap(input) {
     };
   });
 
+  // THEATRE ROWS (2026-11-28): placed, bent, numbered and named as read.
+  const names = rowNames(rows, frames);
+  const rowEntries = rows.map((r, i) => {
+    const f = frames[i];
+    const colours = rowColours(r);
+    const { tierId, seatTiers } = rowTiers(colours, colourTiers);
+    const name = label(`${names.section[i]} ${names.row[i]}`);
+    return {
+      label: name,
+      section: names.section[i],
+      row: names.row[i],
+      spec: {
+        label: name,
+        shape: 'row',
+        seatCount: r.seats,
+        position: { ...toPercent(f.centre.x * k, f.centre.y * k, world), rotation: f.rotation },
+        style: f.curve ? { curve: f.curve } : null,
+        ...(r.start != null && r.start !== 1 ? { seatStart: r.start } : {}),
+        ...(r.step === 2 ? { seatStep: 2 } : {}),
+        ...(r.reverse ? { seatReverse: true } : {}),
+        ...(tierId ? { tierId } : {}),
+        ...(seatTiers ? { seatTiers } : {}),
+        // The picture's own seat colours, for the review's preview only
+        // (buildTables keeps only what a table has).
+        pictureColours: colours,
+      },
+    };
+  });
+  tables.push(...rowEntries.map((e) => e.spec));
+
   // Walls a room's border can be seen as at the whole-room view: about 0.7 %
   // of its width (they were a hairline at 4–6 units in a large world).
   const thick = Math.min(24, Math.max(6, world.width * 0.007, 6 * worldScale(world)));
   const zones = [];
+  // CURVED LINES (2026-11-28): a balcony's front, the stage apron. The arc is
+  // drawn bowing toward the zone's −y (StyledZoneShape.curvePath), so a line
+  // whose middle sits on the other side is turned half a turn.
+  for (const c of plan.curves || []) {
+    const a = { x: px(c.start?.x, imgW), y: px(c.start?.y, imgH) };
+    const b = { x: px(c.end?.x, imgW), y: px(c.end?.y, imgH) };
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const m = c.middle ? { x: px(c.middle.x, imgW), y: px(c.middle.y, imgH) } : mid;
+    const rot = Math.atan2(b.y - a.y, b.x - a.x);
+    const sag = (m.x - mid.x) * -Math.sin(rot) + (m.y - mid.y) * Math.cos(rot);
+    zones.push({
+      kind: 'curve',
+      ...toPercent(((mid.x + m.x) / 2) * k, ((mid.y + m.y) / 2) * k, world),
+      w: Math.hypot(b.x - a.x, b.y - a.y) * k,
+      h: Math.max(1, Math.abs(sag) * k),
+      rotation: (((rot * 180) / Math.PI + (sag > 0 ? 180 : 0)) % 360 + 360) % 360,
+      strokeWidth: Math.max(2, Math.round(thick * 0.5)),
+      ...(c.dashed ? { strokeStyle: 'dashed' } : {}),
+    });
+  }
   for (const a of plan.areas || []) {
     zones.push({
       kind: a.kind,
@@ -328,9 +395,15 @@ export function planToMap(input) {
     .map((z) => ({ ...z, id: `z_img_${Date.now().toString(36)}_${z.id}` }));
 
   const seatColors = (plan.seatColors || []).map(cleanHex).filter(Boolean);
+  const drawn = plan.seatsDrawn || {};
   const look = cleanLook({
     floor: room.floor, wall: room.wall, table: room.table, label: room.label,
     seat: seatColors[0], accent: seatColors[1], font: 'bold',
+    // Drawn the way the picture draws them (2026-11-28): square seats, their
+    // numbers on them, the row letters at the ends.
+    ...(drawn.square ? { seatShape: 'square' } : {}),
+    ...(drawn.numbers ? { seatNumbers: true } : {}),
+    ...(drawn.rowLetters ? { rowLabels: true } : {}),
   });
 
   return {
@@ -338,8 +411,13 @@ export function planToMap(input) {
     zones: clean,
     world,
     look,
+    // The rows' sections, so seats are addressed "Section · Row · Seat".
+    sections: sectionsFor(rowEntries),
     report: {
-      tables: tables.length,
+      tables: tables.length - rowEntries.length,
+      rows: rowEntries.length,
+      // The picture's seat colours, commonest first, to match to ticket types.
+      colours: colourLegend(rows),
       seats: tables.reduce((n, t) => n + t.seatCount, 0),
       areas: (plan.areas || []).length,
       walls: (plan.walls || []).length,

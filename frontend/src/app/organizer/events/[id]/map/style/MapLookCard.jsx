@@ -3,7 +3,9 @@
 import { useEffect, useState } from 'react';
 import { get, put } from '../../../../../utils/apiClient';
 import { describeError } from '../../../../../utils/errors';
-import { LOOK_PRESETS, cleanLook, presetLook } from '../../../../../components/seating/mapStyle';
+import {
+  LOOK_PRESETS, cleanLook, presetLook, hasLookColours, withSeatDisplay,
+} from '../../../../../components/seating/mapStyle';
 import { ColourField, Segmented } from '../../../../../components/inspector/fields';
 import NavIcon from '../../../../../components/shell/NavIcon';
 
@@ -41,7 +43,7 @@ export default function MapLookCard({ look, onChange, onApplyToTables, tableCoun
   const [naming, setNaming] = useState(null);
   // Open from the start when the look was edited colour by colour; after that
   // the reader's own clicks decide (it used to be stuck open once edited).
-  const [custom, setCustom] = useState(() => !!look && !look.name);
+  const [custom, setCustom] = useState(() => hasLookColours(look) && !look.name);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,8 +60,12 @@ export default function MapLookCard({ look, onChange, onApplyToTables, tableCoun
 
   const set = (key, value) => onChange((current) => cleanLook({ ...(current || {}), [key]: value || undefined, name: undefined }));
 
+  // Choosing a look changes colours only: the map's seat shape, numbers and
+  // row letters (Seats & labels) stay as they are (mapStyle.withSeatDisplay).
+  const choose = (next) => onChange((current) => withSeatDisplay(next, current));
+
   const startSave = () => {
-    if (!cleanLook(look)) { setNote('Pick a look or a colour first.'); return; }
+    if (!hasLookColours(look)) { setNote('Pick a look or a colour first.'); return; }
     setNote(null);
     setNaming(look?.name && !LOOK_PRESETS.some((p) => p.name === look.name) ? look.name : 'My look');
   };
@@ -98,13 +104,13 @@ export default function MapLookCard({ look, onChange, onApplyToTables, tableCoun
 
   const activeName = look?.name || null;
   // A look edited colour by colour has no name; say so instead of showing no tile chosen.
-  const customised = !!look && !activeName;
+  const customised = hasLookColours(look) && !activeName;
 
   return (
     <>
       <ul className="es-lookgrid" aria-label="Looks">
         <li className="es-lookgrid__item">
-          <button type="button" className="es-lookgrid__tile" aria-pressed={!look} onClick={() => onChange(null)}>
+          <button type="button" className="es-lookgrid__tile" aria-pressed={!hasLookColours(look)} onClick={() => choose(null)}>
             <LookSwatch look={{}} />
             <span className="fx-truncate">Plain</span>
           </button>
@@ -115,7 +121,7 @@ export default function MapLookCard({ look, onChange, onApplyToTables, tableCoun
               type="button"
               className="es-lookgrid__tile" title={l.name}
               aria-pressed={activeName === l.name}
-              onClick={() => onChange(cleanLook(l))}
+              onClick={() => choose(l)}
             >
               <LookSwatch look={l} />
               <span className="fx-truncate">{l.name}</span>
