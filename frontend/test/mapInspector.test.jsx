@@ -26,7 +26,7 @@ const sectionTitles = () => screen.getAllByRole('heading', { level: 3 }).map((h)
 beforeEach(() => { window.localStorage.clear(); forgetSections(); });
 
 describe('the table inspector', () => {
-  test('sections run basics → tickets → seat numbers → availability → access → appearance, and appearance starts folded', () => {
+  test('sections run basics → tickets → seat numbers → availability → open seating → access → appearance, and appearance starts folded', () => {
     withEvent(<TablePanel table={table()} tiers={tiers} categories={[]} onChange={() => {}} onRemove={() => {}} />);
     const titles = sectionTitles();
     expect(titles[0]).toMatch(/^Table/);
@@ -34,8 +34,10 @@ describe('the table inspector', () => {
     // Theatre numbering (2026-11-28): after the money, folded until used.
     expect(titles[2]).toMatch(/^Seat numbers/);
     expect(titles[3]).toMatch(/^Availability/);
-    expect(titles[4]).toMatch(/^Private access/);
-    expect(titles[5]).toMatch(/^Appearance/);
+    // Open seating (2026-11-29): places, not seats, for this one table.
+    expect(titles[4]).toMatch(/^Open seating/);
+    expect(titles[5]).toMatch(/^Private access/);
+    expect(titles[6]).toMatch(/^Appearance/);
     // Pricing is open and reachable; the colours are not in the way.
     expect(screen.getByLabelText('Ticket type')).toBeVisible();
     expect(screen.queryByLabelText('Table colour')).toBeNull();

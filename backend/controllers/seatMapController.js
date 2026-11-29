@@ -182,7 +182,7 @@ async function publicMap(req, res, next) {
     const [tables, seats, tierResult, vendorBooths, categoryResult, feed] = await Promise.all([
       fetchAll(({ from, to }, first) => supabase
         .from('tables')
-        .select('id, label, seat_count, price_cents, is_private, status, position_x, position_y, rotation, shape, category_id, tier_id',
+        .select('id, label, seat_count, price_cents, is_private, status, position_x, position_y, rotation, shape, category_id, tier_id, places_open, places_min, section_name',
           first ? { count: 'exact' } : undefined)
         .eq('venue_map_id', map.id)
         .order('id')
@@ -247,6 +247,21 @@ async function publicMap(req, res, next) {
     const seatReason = new Map(seats.map((s) => [
       s.id, lockedIds.has(s.table_id) ? 'private' : sellability.reasonFor(s),
     ]));
+    // OPEN TABLES (2026-11-29): what each one has left, and what its next
+    // places cost, in the order the hold takes them (hold_places: by the
+    // seat's position, then its number) — so the price shown is the price held.
+    const openIds = new Set(tables.filter((t) => t.places_open && !t.section_name).map((t) => t.id));
+    const placesAt = new Map();
+    for (const s of seats) {
+      if (!openIds.has(s.table_id) || seatReason.get(s.id) !== null) continue;
+      const list = placesAt.get(s.table_id) || [];
+      list.push(s);
+      placesAt.set(s.table_id, list);
+    }
+    const byPick = (a, b) => (a.seat_index ?? 1e9) - (b.seat_index ?? 1e9)
+      || String(a.seat_number).localeCompare(String(b.seat_number), 'en', { numeric: true });
+    for (const list of placesAt.values()) list.sort(byPick);
+
     const tableClear = new Map();
     for (const s of seats) {
       if (!s.table_id) continue;
@@ -288,7 +303,7 @@ async function publicMap(req, res, next) {
           status: t.status,
           // Every seat that comes with the table has to be sellable too: its
           // ticket type on sale and not sold out (S-07).
-          canBookWhole: !locked && t.status === 'available' && t.price_cents !== null
+          canBookWhole: !locked && !openIds.has(t.id) && t.status === 'available' && t.price_cents !== null
             && SELLS_WHOLE_TABLES.includes(event.purchase_mode) && tableClear.get(t.id) === true,
           position: { x: Number(t.position_x), y: Number(t.position_y), rotation: Number(t.rotation) },
           shape: t.shape,
@@ -296,6 +311,14 @@ async function publicMap(req, res, next) {
           // The table's ticket type: with more than one on the map, the
           // table is painted its colour (venueModel.tableTint).
           tierId: locked ? null : t.tier_id || null,
+          // OPEN TABLE (2026-11-29): booked by the place — how many, never which.
+          ...(openIds.has(t.id) ? {
+            placesOpen: true,
+            placesMin: Number(t.places_min) || 1,
+            placesLeft: locked ? null : (placesAt.get(t.id) || []).length,
+            // What the next places cost, one per place, in the hold's order.
+            placePrices: locked ? [] : (placesAt.get(t.id) || []).map((x) => sellability.priceOf(x)),
+          } : {}),
         };
       }),
       seats: seats.map((s) => {
@@ -307,7 +330,8 @@ async function publicMap(req, res, next) {
           tierId: locked ? null : s.tier_id,
           section: s.section_key,
           row: s.row_label,
-          number: s.seat_number,
+          // No number at an open table (2026-11-29): nobody's place is named.
+          number: openIds.has(s.table_id) ? null : s.seat_number,
           // Where the map draws it among its table's seats, 1..n. The number
           // is only its label: 28, 26 … 2, or 101 (theatre numbering, 2026-11-28).
           index: s.seat_index ?? null,

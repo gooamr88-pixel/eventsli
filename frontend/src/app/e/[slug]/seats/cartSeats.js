@@ -22,7 +22,8 @@ export function cartItemFor(items, slug) {
 /** The map with this buyer's held seats and table drawn as available. */
 export function withMyHolds(map, item) {
   if (!map || !item?.selection) return map;
-  const seatIds = new Set(item.selection.seatIds || []);
+  // Places held at open tables (2026-11-29) are this buyer's too.
+  const seatIds = new Set([...(item.selection.seatIds || []), ...(item.selection.placeSeatIds || [])]);
   const tableId = item.selection.tableId || null;
   if (seatIds.size === 0 && !tableId) return map;
   return {

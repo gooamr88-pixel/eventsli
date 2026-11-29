@@ -172,7 +172,8 @@ test('one table twice, a private table without its key, and another mode are all
 
   const wrongMode = await call('POST', `/public/events/${seatOnly.slug}/hold`, { tables: [{ tableId: table.S1, quantity: 1 }] });
   assert.equal(wrongMode.status, 400, JSON.stringify(wrongMode.body));
-  assert.match(wrongMode.body.message, /does not book places at a table/);
+  // Per table since open tables (2026-11-29): this table sells seats.
+  assert.match(wrongMode.body.message, /sells seats, not places/);
 });
 
 test('the checkout, the holder forms and the cart name the table, never a seat', async () => {

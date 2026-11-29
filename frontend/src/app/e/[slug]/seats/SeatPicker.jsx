@@ -25,6 +25,10 @@ import { cartItemFor, withMyHolds, selectionFromCart } from './cartSeats';
 import { useCart, refreshCart } from '../../../hooks/useCart';
 import { useToast } from '../../../components/ui/Toast';
 import BoothPickCard from '../../../components/vendors/BoothPickCard';
+import OpenTableCard, { placesLine } from './OpenTableCard';
+import {
+  isOpenTable, setPlaces as withPlaces, placesCount, placesFromCart, tableTitle,
+} from './openTables';
 
 /**
  * The buyer's half of the seat map: selection, the private-table gate, and the
@@ -62,6 +66,11 @@ export default function SeatPicker({
   // "Reserve this booth" while the event is taking vendors (BoothPickCard).
   const [pickedBooth, setPickedBooth] = useState(null);
   const [selectedTable, setSelectedTable] = useState(null);
+  // OPEN TABLES (2026-11-29): places booked at a table set to open seating —
+  // [{ tableId, quantity }] — beside any numbered seats; and the table whose
+  // card is open (OpenTableCard.jsx).
+  const [places, setPlaces] = useState([]);
+  const [openCardFor, setOpenCardFor] = useState(null);
   const [unlockDismissed, setUnlockDismissed] = useState(false);
   // A private table the buyer pressed on the map: { id, label }.
   const [unlockFor, setUnlockFor] = useState(null);
@@ -84,10 +93,11 @@ export default function SeatPicker({
   const [seededFor, setSeededFor] = useState(null);
   if (map && cartItem && seededFor !== cartItem.reservationId) {
     setSeededFor(cartItem.reservationId);
-    if (selectedSeats.length === 0 && !selectedTable) {
+    if (selectedSeats.length === 0 && !selectedTable && places.length === 0) {
       const start = selectionFromCart(map, cartItem);
       setSelectedSeats(start.seats);
       setSelectedTable(start.table);
+      setPlaces(placesFromCart(cartItem));
     }
   }
 
@@ -248,8 +258,8 @@ export default function SeatPicker({
 
   const selectedIds = useMemo(() => new Set(selectedSeats.map((s) => s.id)), [selectedSeats]);
   const selectedTableIds = useMemo(
-    () => new Set(selectedTable ? [selectedTable.id] : []),
-    [selectedTable],
+    () => new Set([...(selectedTable ? [selectedTable.id] : []), ...places.map((pl) => pl.tableId)]),
+    [selectedTable, places],
   );
 
   /**
@@ -266,6 +276,9 @@ export default function SeatPicker({
 
   const toggleSeat = useCallback((seat) => {
     setActionError(null);
+    // A chair at an open table is never chosen: the table's card asks how many.
+    const at = seat?.tableId ? (map?.tables || []).find((t) => t.id === seat.tableId) : null;
+    if (isOpenTable(at)) { setOpenCardFor(at.id); return; }
     setSelectedTable(null);
 
     // Read from state rather than from an updater callback. An updater must be
@@ -289,7 +302,7 @@ export default function SeatPicker({
 
     // BRD §11. Refused here as well as by the API, because being told at the
     // hold that the eleventh seat was one too many means re-picking all ten.
-    if (selectedSeats.length >= maxPerOrder) {
+    if (selectedSeats.length + placesCount(places) >= maxPerOrder) {
       setActionError({ code: 'PURCHASE_LIMIT_EXCEEDED' });
       return;
     }
@@ -301,11 +314,13 @@ export default function SeatPicker({
     }
 
     setSelectedSeats([...selectedSeats, seat]);
-  }, [selectedSeats, maxPerOrder, map]);
+  }, [selectedSeats, maxPerOrder, map, places]);
 
   const chooseTable = useCallback((table) => {
     setActionError(null);
+    if (isOpenTable(table)) { setOpenCardFor(table.id); return; }
     setSelectedSeats([]);
+    setPlaces([]);
     setSelectedTable((current) => (current?.id === table.id ? null : table));
   }, []);
 
@@ -318,7 +333,9 @@ export default function SeatPicker({
     if (!unlocked || !unlocked.locked) {
       setPendingPick(null);
       const seat = unlocked && pendingPick.seatId ? (map.seats || []).find((s) => s.id === pendingPick.seatId) : null;
-      if (unlocked && purchaseMode === 'table_only') {
+      if (unlocked && isOpenTable(unlocked)) {
+        setOpenCardFor(unlocked.id);
+      } else if (unlocked && purchaseMode === 'table_only') {
         if (unlocked.canBookWhole && selectedTable?.id !== unlocked.id) chooseTable(unlocked);
       } else if (seat?.available && !selectedSeats.some((s) => s.id === seat.id)) {
         toggleSeat(seat);
@@ -328,15 +345,22 @@ export default function SeatPicker({
 
   const subtotal = useMemo(() => {
     if (selectedTable) return selectedTable.priceCents ?? null;
-    return selectedSeats.reduce((sum, s) => {
+    // Places at open tables: the next free places' prices, in the hold's order.
+    const placed = places.reduce((sum, pl) => {
+      const t = (map?.tables || []).find((x) => x.id === pl.tableId);
+      const c = t ? placesLine(t, pl.quantity, map?.seats, currency).cents : null;
+      return sum === null || c === null ? null : sum + c;
+    }, 0);
+    if (placed === null) return null;
+    return placed + selectedSeats.reduce((sum, s) => {
       const price = seatById.get(s.id)?.priceCents;
       // One unpriced seat makes the whole running total a guess, so it becomes
       // null rather than silently counting as free.
       return sum === null || price === null || price === undefined ? null : sum + price;
     }, 0);
-  }, [selectedSeats, selectedTable, seatById]);
+  }, [selectedSeats, selectedTable, seatById, places, map, currency]);
 
-  const count = selectedTable ? (selectedTable.seatCount || 1) : selectedSeats.length;
+  const count = selectedTable ? (selectedTable.seatCount || 1) : selectedSeats.length + placesCount(places);
   // The add-ons, chosen with the seats before checkout (owner, 2026-11-22).
   const extras = useExtras(addons, count);
   const total = subtotal === null ? null : subtotal + extras.cents;
@@ -358,7 +382,10 @@ export default function SeatPicker({
       // API works out which one applies.
       const reservation = await hold(slug, selectedTable
         ? { tableId: selectedTable.id, tableToken: accessHeader }
-        : { seatIds: selectedSeats.map((s) => s.id), tableToken: accessHeader },
+        : places.length
+          // Places at open tables, and any numbered seats, in ONE hold.
+          ? { tables: places, seatIds: selectedSeats.map((s) => s.id), tableToken: accessHeader }
+          : { seatIds: selectedSeats.map((s) => s.id), tableToken: accessHeader },
       { replaces: cartItem ? { reservationId: cartItem.reservationId, reservationToken: cartItem.reservationToken } : null });
       await attachExtras(reservation, extras.lines);
 
@@ -383,6 +410,7 @@ export default function SeatPicker({
       if (isSelectionLost(err?.code)) {
         setSelectedSeats([]);
         setSelectedTable(null);
+        setPlaces([]);
         await loadMap();
       }
       setBusy(false);
@@ -455,7 +483,7 @@ export default function SeatPicker({
     const tier = (map.tiers || []).find((t) => t.id === seat.tierId);
     return tier ? { name: tier.name, color: palette.get(tier.id) } : null;
   };
-  const clear = () => { setSelectedSeats([]); setSelectedTable(null); setActionError(null); };
+  const clear = () => { setSelectedSeats([]); setSelectedTable(null); setPlaces([]); setActionError(null); };
 
   // The open details card, and the most it may add: seats of its type still
   // free, its own per-order cap, and the event's cap — net of what is chosen.
@@ -484,7 +512,7 @@ export default function SeatPicker({
       tableLeft = (map.seats || []).filter((s) => s.tableId === anchorTable.id && s.tierId === detailTier.id
         && s.available && !chosen.has(s.id)).length;
     }
-    detailMax = Math.max(0, Math.min(free, ownCap, maxPerOrder - base.length, tableLeft ?? Infinity));
+    detailMax = Math.max(0, Math.min(free, ownCap, maxPerOrder - base.length - placesCount(places), tableLeft ?? Infinity));
     if (detailTier.soldOut || free === 0) detailUnavailable = 'Sold out — every seat of this type is taken.';
     else if (detailTier.onSale === false) detailUnavailable = 'Not on sale right now.';
     else if (tableLeft === 0) detailUnavailable = 'Every seat at this table is taken. Choose another table on the map.';
@@ -499,6 +527,32 @@ export default function SeatPicker({
       ? 'Starting with the seat you tapped, then the seats beside it. You can change them on the map.'
       : 'We pick the best seats side by side. You can change them on the map before checkout.';
   const closeDetails = () => setDetails(null);
+
+  // OPEN TABLES: the card's table, the basket's rows and the bar's words.
+  const openCard = openCardFor ? (map.tables || []).find((t) => t.id === openCardFor) || null : null;
+  const placeRows = places.map((pl) => {
+    const t = (map.tables || []).find((x) => x.id === pl.tableId);
+    if (!t) return null;
+    const line = placesLine(t, pl.quantity, map.seats, currency);
+    return {
+      key: `places-${t.id}`,
+      title: tableTitle(t),
+      sub: `${pl.quantity} ${pl.quantity === 1 ? 'place' : 'places'} · open seating`,
+      amount: line.amount,
+      color: palette.get((map.seats || []).find((x) => x.tableId === t.id)?.tierId) || null,
+      onEdit: () => setOpenCardFor(t.id),
+      onRemove: () => setPlaces(withPlaces(places, t.id, 0)),
+    };
+  }).filter(Boolean);
+  const placesSummary = places.length
+    ? [
+      ...places.map((pl) => {
+        const t = (map.tables || []).find((x) => x.id === pl.tableId);
+        return `${t ? tableTitle(t) : 'Table'} · ${pl.quantity} ${pl.quantity === 1 ? 'place' : 'places'}`;
+      }),
+      ...(selectedSeats.length ? [`${selectedSeats.length} ${selectedSeats.length === 1 ? 'seat' : 'seats'}`] : []),
+    ].join(', ')
+    : null;
   const addFromDetails = (qty) => {
     const base = selectedTable ? [] : selectedSeats;
     const picked = pickSeats(map.seats, detailTier.id, qty, new Set(base.map((s) => s.id)), details.anchor);
@@ -643,6 +697,7 @@ export default function SeatPicker({
           cartCount={cartCount}
           error={actionError ? <ErrorNote error={actionError} /> : null}
           payments={payments}
+          places={placeRows}
         />
         <TrustCard payments={payments} />
       </aside>
@@ -656,6 +711,7 @@ export default function SeatPicker({
           subtotal={total}
           currency={currency}
           label={selectedTable ? `Table ${selectedTable.label}` : null}
+          summary={placesSummary}
           // The seats themselves, so each can be listed with its price and taken
           // back out. A whole-table booking passes none: it is one indivisible
           // thing, and offering to remove a seat from it would be offering
@@ -683,6 +739,26 @@ export default function SeatPicker({
           footnote={detailFootnote}
           onAdd={addFromDetails}
           onClose={closeDetails}
+        />
+      )}
+
+      {openCard && (
+        <OpenTableCard
+          key={openCard.id}
+          table={openCard}
+          seats={map.seats}
+          tiers={map.tiers}
+          currency={currency}
+          chosen={places.find((pl) => pl.tableId === openCard.id)?.quantity || 0}
+          otherChosen={selectedSeats.length + placesCount(places.filter((pl) => pl.tableId !== openCard.id))}
+          maxPerOrder={maxPerOrder}
+          onSet={(qty) => {
+            setSelectedTable(null);
+            setPlaces(withPlaces(places, openCard.id, qty));
+            setOpenCardFor(null);
+            setActionError(null);
+          }}
+          onClose={() => setOpenCardFor(null)}
         />
       )}
 

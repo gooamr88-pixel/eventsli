@@ -15,6 +15,9 @@ import NavIcon from '../../../components/shell/NavIcon';
  */
 export default function SelectionBar({
   count, subtotal, currency, label, seats = [], busy, onContinue, onRemoveSeat, onClear,
+  // Said instead of "N seats" when the selection has places at open tables
+  // (2026-11-29): "Table 9 · 2 places, 1 seat".
+  summary = null,
   onAddToCart = null, inCart = false,
   // The Venue Studio names a seat by its section and row when it has one
   // ("Section Gold · Row B · Seat 15"); null falls back to the table's name.
@@ -113,8 +116,8 @@ export default function SelectionBar({
                   : subtotal === 0 ? 'Free' : formatMoney(subtotal, currency)}
               </p>
               <p className="text-sm text-muted">
-                {label || `${count} ${count === 1 ? 'seat' : 'seats'}`}
-                {label && ` · ${count} seats`}
+                {summary || label || `${count} ${count === 1 ? 'seat' : 'seats'}`}
+                {!summary && label && ` · ${count} seats`}
                 {subtotal !== null && subtotal > 0 && ' · before tax and fees'}
               </p>
             </>

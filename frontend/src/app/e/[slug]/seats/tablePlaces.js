@@ -20,6 +20,10 @@
  */
 
 const numeric = (a, b) => {
+  // By position first (2026-11-29): the hold (hold_places) now takes places in
+  // the order the map draws them, which theatre numbering can reverse.
+  const i = (a.index ?? 1e9) - (b.index ?? 1e9);
+  if (i) return i;
   const x = Number(a.number); const y = Number(b.number);
   if (Number.isFinite(x) && Number.isFinite(y) && x !== y) return x - y;
   return String(a.number).localeCompare(String(b.number), undefined, { numeric: true });

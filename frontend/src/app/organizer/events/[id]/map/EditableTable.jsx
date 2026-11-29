@@ -152,6 +152,10 @@ const EditableTable = React.memo(function EditableTable({
           {unavailable && body.width >= 44 && body.height >= 36 && (
             <tspan x={0} dy={13} style={{ fontSize: 9.5, fontWeight: 700 }}>Unavailable</tspan>
           )}
+          {/* Open seating (2026-11-29): places, not seats — as buyers will see it. */}
+          {!unavailable && table.placesOpen && body.width >= 44 && body.height >= 36 && (
+            <tspan x={0} dy={13} style={{ fontSize: 9.5, fontWeight: 700 }}>Open seating</tspan>
+          )}
         </text>
       )}
 

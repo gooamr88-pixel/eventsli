@@ -23,6 +23,11 @@ import { useModal } from '../../hooks/useModal';
  * by the hold. The total on the button is the ticket price times the quantity,
  * labelled as such; fees and tax are the checkout's.
  *
+ * OPEN TABLES (2026-11-29) use the same card for "how many places at this
+ * table": `title` and `eyebrow` name the table, `facts` are its chips (Min 2 ·
+ * 8 places left · no seat numbers), `min` is the smallest booking, `qtyLabel`
+ * says guests, and `secondary` offers to take the places back out.
+ *
  * `preview` is the organizer's view of the same card: the buying bar is shown
  * but does nothing, so what they see is exactly what a buyer will.
  * ─────────────────────────────────────────────────────────────────────────────
@@ -34,9 +39,11 @@ export default function TierDetailsDialog({
   tier, currency, onClose, onAdd,
   max = 10, initialQuantity = 1, priceRange = null, unavailable = null, addLabel = 'Add to cart',
   footnote = null, preview = false, showQuantity = true,
+  title = null, eyebrow = null, facts = null, min = 1, qtyLabel = 'Number of tickets', secondary = null,
 }) {
   const dialogRef = useRef(null);
-  const [qty, setQty] = useState(() => Math.max(1, Math.min(initialQuantity, Math.max(max, 1))));
+  const floor = Math.max(1, Number(min) || 1);
+  const [qty, setQty] = useState(() => Math.max(floor, Math.min(initialQuantity, Math.max(max, floor))));
   // The panel takes focus, not the close button: a ring on "×" the moment the
   // card opens read as a selected control. Tab reaches it first all the same.
   useEffect(() => { dialogRef.current?.focus(); }, []);
@@ -55,7 +62,7 @@ export default function TierDetailsDialog({
   const kindBadge = KIND_BADGE[tier.kind] || null;
   const badge = kindBadge && kindBadge[1].toLowerCase() !== String(tier.name || '').trim().toLowerCase() ? kindBadge : null;
   const photo = Boolean(d.image?.url);
-  const canBuy = !unavailable && max > 0;
+  const canBuy = !unavailable && max >= floor;
   const total = free ? 'Free' : ranged ? null : formatMoney(price * qty, currency);
   const titleId = `tdx-title-${tier.id}`;
 
@@ -85,7 +92,17 @@ export default function TierDetailsDialog({
                 <NavIcon name={badge[0]} size={16} />{badge[1]}
               </span>
             )}
-            <h2 id={titleId} className="es-tdx__title">{tier.name}</h2>
+            {eyebrow && <p className="es-tdx__eyebrow">{eyebrow}</p>}
+            <h2 id={titleId} className="es-tdx__title">{title || tier.name}</h2>
+            {facts?.length > 0 && (
+              <ul className="es-tdx__facts">
+                {facts.map((f) => (
+                  <li key={f.text} data-tone={f.tone || undefined}>
+                    {f.icon && <NavIcon name={f.icon} size={14} />}{f.text}
+                  </li>
+                ))}
+              </ul>
+            )}
             {(d.tagline || (!included.length && tier.description)) && (
               <p className="es-tdx__tagline">{d.tagline || tier.description}</p>
             )}
@@ -147,9 +164,9 @@ export default function TierDetailsDialog({
         <footer className={`es-tdx__buy ${canBuy && showQuantity ? '' : 'is-solo'}`}>
           {canBuy && showQuantity && (
             <div className="es-tdx__qty">
-              <span className="es-tdx__qty-label" id={`${titleId}-qty`}>Number of tickets</span>
+              <span className="es-tdx__qty-label" id={`${titleId}-qty`}>{qtyLabel}</span>
               <div className="es-tdx__stepper" role="group" aria-labelledby={`${titleId}-qty`}>
-                <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} disabled={qty <= 1} aria-label="One fewer">
+                <button type="button" onClick={() => setQty((q) => Math.max(floor, q - 1))} disabled={qty <= floor} aria-label="One fewer" title={qty <= floor && floor > 1 ? `At least ${floor} here` : undefined}>
                   <span aria-hidden="true">−</span>
                 </button>
                 <output className="es-nums" aria-live="polite">{qty}</output>
@@ -174,6 +191,9 @@ export default function TierDetailsDialog({
             {canBuy && total && showQuantity && <span className="es-tdx__add-total es-nums">{total}</span>}
             <NavIcon name="chevronRight" size={20} className="es-tdx__add-arrow" />
           </button>
+          {secondary && (
+            <button type="button" className="es-tdx__secondary" onClick={secondary.onClick}>{secondary.label}</button>
+          )}
           {footnote && <p className="es-tdx__foot">{footnote}</p>}
         </footer>
       </div>

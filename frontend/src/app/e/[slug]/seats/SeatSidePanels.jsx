@@ -71,6 +71,8 @@ export function TicketCategories({ tiers, palette, currency, picked, onToggle, s
 export function Basket({
   seats, tableLabel, nameFor, tierOf, currency, subtotal, count, busy, onRemove, onClear, onContinue, error, payments,
   onAddToCart = null, inCart = false, cartCount = 0, extrasCount = 0, extrasCents = 0,
+  // Places at open tables (2026-11-29): [{ key, title, sub, amount, onEdit, onRemove }].
+  places = [],
 }) {
   const empty = count === 0;
   return (
@@ -87,7 +89,7 @@ export function Basket({
       {empty ? (
         <div className="es-basket__empty">
           <NavIcon name="pointer" size={22} />
-          <p>Tap seats on the map, or open 3D and pick a seat to see its view.</p>
+          <p>Tap seats or a table on the map, or open 3D and pick a seat to see its view.</p>
         </div>
       ) : (
         <ul className="es-basket__list">
@@ -97,6 +99,19 @@ export function Basket({
               <span className="es-nums">{subtotal === null ? '' : formatMoney(subtotal, currency)}</span>
             </li>
           )}
+          {places.map((pl) => (
+            <li key={pl.key} className="es-basket__row">
+              <span className="es-swatch" style={{ background: pl.color }} aria-hidden="true" />
+              <span className="fx-min0">
+                <b>{pl.title}</b>
+                <small>{pl.sub} · <button type="button" className="es-basket__edit" onClick={pl.onEdit} disabled={busy}>Change</button></small>
+              </span>
+              <span className="es-nums">{pl.amount ?? ''}</span>
+              <button type="button" className="es-basket__x" onClick={pl.onRemove} disabled={busy} aria-label={`Remove ${pl.title}`}>
+                <NavIcon name="close" size={14} />
+              </button>
+            </li>
+          ))}
           {seats.map((seat) => {
             const tier = tierOf(seat);
             // 'Section Gold · Row C · Seat 11' reads as two lines: where in the

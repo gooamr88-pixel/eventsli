@@ -8,7 +8,7 @@ import { tierPalette } from '../../../../components/venue/venueModel';
 import SeatNumberingFields, { applyNumbering } from './style/SeatNumberingFields';
 import SeatTierPainter from './style/SeatTierPainter';
 import { renumbersBooked } from './draftRules';
-import { pricesSeats, sellsWholeTables } from '../../../../lib/purchaseModes';
+import { pricesSeats, sellsWholeTables, isTablePlaces } from '../../../../lib/purchaseModes';
 import {
   ShapePicker, SeatsPerSide, TableAppearance, RowCurveField, appearanceSummary,
 } from './style/TableStyleSection';
@@ -250,6 +250,45 @@ export default function TablePanel({
       {seatNumbers}
 
       <AvailabilitySection table={table} stock={stock} onSetUnavailable={onSetUnavailable} />
+
+      {/* OPEN SEATING (owner, 2026-11-29): this table sells PLACES — buyers
+          choose how many, never which seat, and the ticket names the table
+          only. Every other table keeps selling as the event does. An event
+          already in "Places at a table" mode has every table open. */}
+      {!isTablePlaces(purchaseMode) && (
+        <InspectorSection
+          id="table-open"
+          title="Open seating"
+          summary={table.placesOpen ? `Places · min ${table.placesMin || 1}` : 'Numbered seats'}
+          defaultOpen={false}
+          forceOpen={!!table.placesOpen}
+        >
+          <Toggle
+            label="Sell places, not seats"
+            hint="Buyers choose how many places at this table — no seat is picked, shown or printed on the ticket. Ideal for shared, family and premium tables."
+            checked={!!table.placesOpen}
+            onChange={(on) => set({ placesOpen: on, placesMin: on ? (table.placesMin || 1) : 1 })}
+          />
+          {table.placesOpen && (
+            <NumberField
+              label="Smallest booking"
+              value={table.placesMin || 1}
+              min={1}
+              max={Math.max(1, Math.min(20, Number(table.seatCount) || 20))}
+              suffix="guests"
+              onChange={(v) => set({ placesMin: v })}
+              hint="For example 2 for couples and families. When fewer places are left, the last ones can still be booked."
+            />
+          )}
+          {table.placesOpen && (
+            <InspectorNote>
+              {`${table.seatCount} places, each at its own ticket type’s price.`}
+              {sellsTables ? ' An open table is not sold whole.' : ''}
+              {sold ? ` ${sold} ${sold === 1 ? 'seat is' : 'seats are'} already booked and keep ${sold === 1 ? 'its number' : 'their numbers'}.` : ''}
+            </InspectorNote>
+          )}
+        </InspectorSection>
+      )}
 
       <InspectorSection id="table-access" title="Private access" summary={table.isPrivate ? 'Private' : 'Public'} defaultOpen={false} forceOpen={!!table.isPrivate}>
         <Toggle

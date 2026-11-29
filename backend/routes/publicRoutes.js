@@ -436,7 +436,9 @@ router.post(
   // `x-replace-token` header (seatMapController.hold).
   body('replaces').optional().isUUID(),
   body().custom((value) => {
-    const chosen = [value.tableId, value.seatIds, value.lines, value.tables].filter(Boolean).length;
+    // Seats AND places together are one choice (open tables, 2026-11-29):
+    // numbered seats at ordinary tables, places at open ones.
+    const chosen = [value.tableId, value.tables || value.seatIds, value.lines].filter(Boolean).length;
     if (chosen === 0) {
       throw new Error('Choose seats, a table, or how many tickets you want.');
     }

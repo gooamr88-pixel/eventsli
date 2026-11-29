@@ -45,6 +45,8 @@ export function fromApi(t) {
     ...(t.seatStep === 2 ? { seatStep: 2 } : {}),
     ...(t.seatReverse ? { seatReverse: true } : {}),
     ...(t.seatTiers && Object.keys(t.seatTiers).length ? { seatTiers: t.seatTiers } : {}),
+    // Open table: buyers book places, not seats (2026-11-29).
+    ...(t.placesOpen ? { placesOpen: true, placesMin: t.placesMin || 1 } : {}),
   };
 }
 
@@ -85,6 +87,9 @@ export function toApi(t, sections = null) {
     seatStep: numbering(t).step,
     seatReverse: numbering(t).reverse,
     seatTiers: readSeatTiers(t),
+    // Open table (2026-11-29): places, not seats; a row of a section never is.
+    placesOpen: !where && !!t.placesOpen,
+    placesMin: t.placesOpen ? Math.min(20, Math.max(1, Number(t.placesMin) || 1)) : 1,
   };
 }
 

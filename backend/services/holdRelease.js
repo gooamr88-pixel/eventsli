@@ -51,7 +51,27 @@ async function heldSelection(reservationId) {
   const table = items.find((i) => i.table_id);
   if (table) return { tableId: table.table_id };
   const seats = items.filter((i) => i.seat_id).map((i) => i.seat_id);
-  if (seats.length) return { seatIds: seats };
+  if (seats.length) {
+    // OPEN TABLES (2026-11-29): seats held at an open table come back as
+    // "N places at table X", so the buyer's page and a restored hold ask
+    // for places there — a numbered seat at an open table is refused.
+    const { data: open, error: openError } = await supabase
+      .from('seats').select('id, table_id, tables!inner ( places_open )')
+      .in('id', seats).eq('tables.places_open', true);
+    if (openError) throw new Error(`hold items lookup failed: ${openError.message}`);
+    if (!open?.length) return { seatIds: seats };
+    const openIds = new Set(open.map((s) => s.id));
+    const per = new Map();
+    for (const s of open) per.set(s.table_id, (per.get(s.table_id) || 0) + 1);
+    const rest = seats.filter((id) => !openIds.has(id));
+    return {
+      tables: [...per].map(([tableId, quantity]) => ({ tableId, quantity })),
+      ...(rest.length ? { seatIds: rest } : {}),
+      // For the buyer's page only (cartSeats.withMyHolds): which places are
+      // theirs, so the map counts them free. Never read by a hold.
+      placeSeatIds: [...openIds],
+    };
+  }
   return {
     lines: items.filter((i) => i.tier_id).map((i) => ({ tierId: i.tier_id, quantity: Math.max(1, Number(i.quantity) || 1) })),
   };

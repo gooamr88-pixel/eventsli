@@ -269,9 +269,10 @@ export default function SeatMapCanvas({
             isTableSelected={selectedTableIds.has(table.id)}
             focusTiers={focusTiers}
             hideTaken={hideTaken}
-            canPickSeats={canPickSeats}
-            canPickTables={canPickTables}
-            placesMode={placesMode}
+            // An OPEN table (2026-11-29) is booked by the place at any event.
+            canPickSeats={canPickSeats && table.placesOpen !== true}
+            canPickTables={canPickTables && table.placesOpen !== true}
+            placesMode={placesMode || table.placesOpen === true}
             onSelectSeat={onSelectSeat}
             onSelectTable={onSelectTable}
             wasDragged={wasDragged}
@@ -389,7 +390,7 @@ function Table({
   const placesOpen = placesMode && !locked && !pickAny && (freePlaces > 0 || isTableSelected);
   const roomy = body.width >= 44 && body.height >= 36;
   const placesName = placesOpen
-    ? (isTableSelected ? `Table ${table.label}, chosen for your party. Press to give it back`
+    ? (isTableSelected ? `Table ${table.label}, chosen for your party. Press to change`
       : `Choose table ${table.label}, ${freePlaces} ${freePlaces === 1 ? 'place' : 'places'} left`)
     : null;
   const placesLine = placesMode && !locked && roomy ? (freePlaces > 0 ? `${freePlaces} left` : 'Full') : null;
@@ -469,7 +470,8 @@ function Table({
           <Seat
             key={seat?.id || `${table.id}-${index}`}
             point={point}
-            number={seat?.number ?? String(index + 1)}
+            // No number at a table booked by the place: nobody's seat is named.
+            number={placesMode ? '' : seat?.number ?? String(index + 1)}
             tableLabel={table.label}
             price={seatPrice(seat, currency)}
             available={available}
@@ -484,7 +486,7 @@ function Table({
             clickable={Boolean((canPickSeats && pressable) || opensLock || placesOpen)}
             tableTap={placesMode ? (placesName || `Table ${table.label}`) : null}
             square={!!display?.square}
-            showNumber={numbers}
+            showNumber={numbers && !placesMode}
             turn={pos.rotation}
             onClick={(e) => {
               e.stopPropagation();

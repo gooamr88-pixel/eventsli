@@ -136,7 +136,7 @@ async function linesFor(reservationId, items, { tablePlaces = false } = {}) {
   const tableIds = items.filter((i) => i.table_id).map((i) => i.table_id);
   const tierIds = [...new Set(items.map((i) => i.tier_id).filter(Boolean))];
   const [seats, tables, tiers] = await Promise.all([
-    seatIds.length ? supabase.from('seats').select('id, row_label, seat_number, section_key, tier_id, tables ( label )').in('id', seatIds) : { data: [] },
+    seatIds.length ? supabase.from('seats').select('id, row_label, seat_number, section_key, tier_id, tables ( label, places_open )').in('id', seatIds) : { data: [] },
     tableIds.length ? supabase.from('tables').select('id, label, seat_count').in('id', tableIds) : { data: [] },
     tierIds.length ? supabase.from('ticket_tiers').select('id, name').in('id', tierIds) : { data: [] },
   ]);
@@ -152,11 +152,14 @@ async function linesFor(reservationId, items, { tablePlaces = false } = {}) {
    * PLACES AT A TABLE (2026-11-25): "Table 12 · 3 places", one line per
    * table and never a seat number — the guests sit anywhere at it.
    */
+  // OPEN TABLES (2026-11-29): the same, for one table set to open seating.
+  const tableOf = (s) => (Array.isArray(s.tables) ? s.tables[0] : s.tables);
+  const asPlace = (s) => Boolean(tableOf(s)?.label) && (tablePlaces || tableOf(s)?.places_open === true);
   const byTable = new Map();
-  if (tablePlaces) {
+  {
     for (const s of seats.data || []) {
-      const tbl = Array.isArray(s.tables) ? s.tables[0] : s.tables;
-      if (!tbl?.label) continue;
+      const tbl = tableOf(s);
+      if (!asPlace(s)) continue;
       const item = items.find((i) => i.seat_id === s.id);
       const entry = byTable.get(tbl.label) || { kind: 'places', label: `Table ${tbl.label}`, quantity: 0, tiers: [], amountCents: 0 };
       entry.quantity += 1;
@@ -170,7 +173,7 @@ async function linesFor(reservationId, items, { tablePlaces = false } = {}) {
 
   const bySeatTier = new Map();
   for (const s of seats.data || []) {
-    if (tablePlaces && (Array.isArray(s.tables) ? s.tables[0] : s.tables)?.label) continue;
+    if (asPlace(s)) continue;
     const item = items.find((i) => i.seat_id === s.id);
     const key = item?.tier_id || s.tier_id || 'none';
     const tbl = Array.isArray(s.tables) ? s.tables[0] : s.tables;

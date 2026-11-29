@@ -44,7 +44,7 @@ async function getMapForOrganizer(eventId) {
 
   const tables = await fetchAll(({ from, to }, first) => supabase
     .from('tables')
-    .select('id, label, seat_count, price_cents, is_private, password_hash, status, position_x, position_y, rotation, shape, category_id, tier_id, seat_price_cents, section_name, row_name, seat_start, seat_step, seat_reverse, seat_tiers',
+    .select('id, label, seat_count, price_cents, is_private, password_hash, status, position_x, position_y, rotation, shape, category_id, tier_id, seat_price_cents, section_name, row_name, seat_start, seat_step, seat_reverse, seat_tiers, places_open, places_min',
       first ? { count: 'exact' } : undefined)
     .eq('venue_map_id', map.id)
     .order('label')
@@ -102,6 +102,9 @@ async function getMapForOrganizer(eventId) {
       seatStep: t.seat_step ?? 1,
       seatReverse: t.seat_reverse === true,
       seatTiers: t.seat_tiers || null,
+      // Open table: places, not seats (2026-11-29, migration 20261227090000).
+      placesOpen: t.places_open === true,
+      placesMin: Number(t.places_min) || 1,
       seats: (seatsByTable.get(t.id) || []).map(shapeSeat),
     })),
     // Seats not attached to a table — general rows.
@@ -312,6 +315,9 @@ async function saveMap(eventId, payload, { actorId = null } = {}) {
       // own (migration 20261223090000).
       ...cleanNumbering(t, String(t.label).trim()),
       seatTiers: cleanSeatTiers(t.seatTiers, Number(t.seatCount)),
+      // Open table (2026-11-29): booked by the place, at least placesMin at a time.
+      placesOpen: t.placesOpen === true && !t.section,
+      placesMin: Math.min(20, Math.max(1, Math.round(Number(t.placesMin) || 1))),
     });
   }
 
