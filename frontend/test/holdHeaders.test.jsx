@@ -46,6 +46,16 @@ describe('useReservation().hold', () => {
     expect(options.headers).toEqual({ 'x-table-access': 'key-a,key-b' });
   });
 
+  test('places at open tables carry the numbered seats with them (found in browser QA, 2026-11-30)', async () => {
+    const { result } = renderHook(() => useReservation());
+    await act(() => result.current.hold('gala', { tables: [{ tableId: 't9', quantity: 2 }], seatIds: ['s1'] }));
+    expect(post.mock.calls[0][1]).toEqual({ tables: [{ tableId: 't9', quantity: 2 }], seatIds: ['s1'] });
+
+    post.mockClear();
+    await act(() => result.current.hold('gala', { tables: [{ tableId: 't9', quantity: 2 }], seatIds: [] }));
+    expect(post.mock.calls[0][1]).toEqual({ tables: [{ tableId: 't9', quantity: 2 }] });
+  });
+
   test('seats at a private table carry the key too', async () => {
     const { result } = renderHook(() => useReservation());
     await act(() => result.current.hold('gala', { seatIds: ['s1', 's2'], tableToken: 'key-a' }));

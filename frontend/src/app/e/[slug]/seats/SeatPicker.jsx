@@ -712,6 +712,7 @@ export default function SeatPicker({
           currency={currency}
           label={selectedTable ? `Table ${selectedTable.label}` : null}
           summary={placesSummary}
+          places={placeRows}
           // The seats themselves, so each can be listed with its price and taken
           // back out. A whole-table booking passes none: it is one indivisible
           // thing, and offering to remove a seat from it would be offering

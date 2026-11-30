@@ -29,7 +29,9 @@ import { addressLine } from '../lib/venueAddress';
  */
 export default function PrintableTicket({ ticket, event, qrSrc, free = false, holderName = null }) {
   const when = event?.startsAt ? formatEventTime(event.startsAt, event.timezone) : null;
-  const facts = ticketFacts(ticket).filter(([label]) => label !== 'Ticket type');
+  // 'Name' is printed on its own line below (with the holder fallback); left
+  // in, every named ticket said its name twice (found in QA, 2026-11-30).
+  const facts = ticketFacts(ticket).filter(([label]) => label !== 'Ticket type' && label !== 'Name');
   const name = ticket.attendeeName || holderName;
   const unusable = ticket.status === 'void' || ticket.status === 'scanned' || Boolean(ticket.scannedAt);
 

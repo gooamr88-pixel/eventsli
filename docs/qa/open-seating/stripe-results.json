@@ -1,0 +1,82 @@
+[
+  {
+    "name": "hold: 2 places + seat 1 in one reservation",
+    "ok": true,
+    "detail": "201 3"
+  },
+  {
+    "name": "quote: the open table named, never a seat",
+    "ok": true,
+    "detail": "[[\"Premium · Table Premium Table 9\",2],[\"Regular\",1]]"
+  },
+  {
+    "name": "checkout: a Stripe test session",
+    "ok": true,
+    "detail": "200 "
+  },
+  {
+    "name": "Stripe page: the event and 3 admissions",
+    "ok": true,
+    "detail": "$772.71"
+  },
+  {
+    "name": "order recorded as paid, card, direct charge",
+    "ok": true,
+    "detail": "{\"status\":\"paid\",\"channel\":\"stripe\",\"charge_model\":\"direct\"}"
+  },
+  {
+    "name": "order: 3 tickets, subtotal 2 × $300 + $150",
+    "ok": true,
+    "detail": "{\"quantity\":3,\"subtotal\":\"75000\"}"
+  },
+  {
+    "name": "order: Eventsli 1.5% = $11.25",
+    "ok": true,
+    "detail": "1125"
+  },
+  {
+    "name": "Stripe: payment succeeded for the order total",
+    "ok": true,
+    "detail": "succeeded 77271 vs 77271"
+  },
+  {
+    "name": "Stripe: Eventsli's fee is the commission",
+    "ok": true,
+    "detail": "1125"
+  },
+  {
+    "name": "tickets: 2 at the open table with no seat, 1 numbered",
+    "ok": true,
+    "detail": "[[\"Premium Table 9\",null,\"Lina Alrifaie\"],[\"Premium Table 9\",null,\"Azeez Alrifaie\"],[\"10\",\"1\",\"Omar Saleh\"]]"
+  },
+  {
+    "name": "tickets carry the holders' names",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "stock: the 3 seats are sold",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "map: 2 fewer places at the open table",
+    "ok": true,
+    "detail": "8 → 6"
+  },
+  {
+    "name": "map: seat 1 at table 10 now taken",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "buyer's tickets: \"Premium Table 9\" without a seat, and table 10 seat 1",
+    "ok": true,
+    "detail": "[[\"Premium Table 9\",null],[\"Premium Table 9\",null],[\"10\",{\"section\":\"10\",\"row\":\"A\",\"number\":\"1\"}]]"
+  },
+  {
+    "name": "no seat number anywhere in the open-table tickets",
+    "ok": true,
+    "detail": ""
+  }
+]

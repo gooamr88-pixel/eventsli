@@ -1,0 +1,57 @@
+[
+  {
+    "name": "organizer signs in",
+    "ok": true,
+    "detail": "200"
+  },
+  {
+    "name": "editor marks the open tables \"Open seating\"",
+    "ok": true,
+    "detail": "Stage | 10 | 11 | 12 | 13 | Premium Table 8Open seating | Premium Table 9Open seating"
+  },
+  {
+    "name": "table 10 starts with numbered seats",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "the section explains it (places, not sold whole)",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "saved: table 10 is open, minimum 3",
+    "ok": true,
+    "detail": "{\"places_open\":true,\"places_min\":3}"
+  },
+  {
+    "name": "after reload: switch on, minimum 3, three tables marked open",
+    "ok": true,
+    "detail": "true / 3 / 3"
+  },
+  {
+    "name": "buyer map: table 10 now booked by the place, numbers withheld",
+    "ok": true,
+    "detail": "{\"placesOpen\":true,\"placesMin\":3,\"numbered\":0}"
+  },
+  {
+    "name": "saved off: table 10 back to numbered seats",
+    "ok": true,
+    "detail": "{\"places_open\":false,\"places_min\":1}"
+  },
+  {
+    "name": "after reload: switch off",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "buyer map: table 10 has numbered seats again",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "no page errors",
+    "ok": true,
+    "detail": "console.error THREE.WebGLRenderer: A WebGL context could not be created. Reason:  Could not create a WebGL context, VENDOR = 0xffff, DEVICE = 0xffff, GL_VENDOR = Disabled, GL_RENDERER = Disabled, Sandboxed = yes, Optimus = no, AMD switchable = no, Reset notification strategy = 0x0000, ErrorMessage = BindToCurrentSequence failed: . ;; console.error THREE.WebGLRenderer: A WebGL context could not be created. Reason:  Could not create a WebGL context, VENDOR = 0xffff, DEVICE = 0xffff, GL_VENDOR = Disabled, GL_RENDERER = Disabled, Sandboxed = yes, Optimus = no, AMD switchable = no, Reset notification strategy = 0x0000, ErrorMessage = BindToCurrentSequence failed: . ;; console.error THREE.WebGLRenderer: THREE.WebGLRenderer: Error creating WebGL context. ;; console.error THREE.WebGLRenderer: A WebGL context could not be created. Reason:  Could not create a WebGL context, VENDOR = 0xffff, DEVICE = 0xffff, GL_VENDOR = Disabled, GL_RENDERER = Disabled, Sandboxed = yes, Optimus = no, AMD switchable = no, Reset notification strategy = 0x0000, ErrorMessage = BindToCurrentSequence failed: ."
+  }
+]

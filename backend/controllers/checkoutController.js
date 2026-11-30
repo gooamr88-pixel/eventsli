@@ -171,16 +171,17 @@ async function ticketLines(items = [], { tablePlaces = false } = {}) {
   const tierName = new Map(tiers.map((t) => [t.id, t.name]));
   const tableLabel = new Map(tables.map((t) => [t.id, t.label]));
   // Places at a table (2026-11-25): each seat line says which table, never
-  // which seat — "VIP · Table 12 × 3".
+  // which seat — "VIP · Table 12 × 3". Since 2026-11-29 also at an OPEN
+  // table on any event (tables.places_open).
   const seatTable = new Map();
-  if (tablePlaces) {
+  {
     const seatIds = items.filter((i) => i.seat_id).map((i) => i.seat_id);
     if (seatIds.length) {
-      const rows = await supabase.from('seats').select('id, tables ( label, section_name )').in('id', seatIds)
+      const rows = await supabase.from('seats').select('id, tables ( label, section_name, places_open )').in('id', seatIds)
         .then((r) => r.data || [], () => []);
       for (const r of rows) {
         const tb = Array.isArray(r.tables) ? r.tables[0] : r.tables;
-        if (tb?.label && !tb.section_name) seatTable.set(r.id, tb.label);
+        if (tb?.label && !tb.section_name && (tablePlaces || tb.places_open === true)) seatTable.set(r.id, tb.label);
       }
     }
   }

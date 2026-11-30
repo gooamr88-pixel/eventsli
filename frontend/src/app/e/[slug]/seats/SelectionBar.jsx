@@ -18,6 +18,9 @@ export default function SelectionBar({
   // Said instead of "N seats" when the selection has places at open tables
   // (2026-11-29): "Table 9 · 2 places, 1 seat".
   summary = null,
+  // Places at open tables, listed like seats (2026-11-30): the phone's bar is
+  // the only basket a phone has. [{ key, title, sub, amount, onEdit, onRemove }]
+  places = [],
   onAddToCart = null, inCart = false,
   // The Venue Studio names a seat by its section and row when it has one
   // ("Section Gold · Row B · Seat 15"); null falls back to the table's name.
@@ -39,11 +42,13 @@ export default function SelectionBar({
         * bottom of the viewport, and ten seats listed in full would cover the
         * map they were chosen from.
         */}
-      {seats.length > 0 && (
+      {(seats.length > 0 || places.length > 0) && (
         <div className="fx-stack fx-stack--sm mb-3 border-b border-border-base pb-3">
           <div className="fx-row fx-row--between items-baseline">
             <p className="text-sm text-ink">
-              Selected {seats.length === 1 ? 'seat' : 'seats'} ({seats.length})
+              {places.length && !seats.length ? `Your selection (${count})`
+                : places.length ? `Selected (${count})`
+                  : `Selected ${seats.length === 1 ? 'seat' : 'seats'} (${seats.length})`}
             </p>
             {/* `.fx-hit`, not `.es-btn`. This bar is fixed to the bottom of a
                 phone over the seat map, so every row of it costs map — and the
@@ -67,6 +72,27 @@ export default function SelectionBar({
               thing on a screen whose job is to be quiet. It fades the last row
               instead, which says "there is more" without a widget. */}
           <ul className="es-seatbar__list fx-stack fx-stack--sm">
+            {places.map((pl) => (
+              <li key={pl.key} className="es-seatbar__row">
+                <span className="fx-min0 text-sm text-ink">
+                  {pl.title}
+                  <span className="text-xs text-muted"> · {pl.sub} · </span>
+                  <button type="button" onClick={pl.onEdit} disabled={busy} className="fx-hit text-xs text-accent underline">Change</button>
+                </span>
+                <span className="fx-row shrink-0 items-center gap-2">
+                  <span className="es-nums text-sm text-muted">{pl.amount ?? ''}</span>
+                  <button
+                    type="button"
+                    onClick={pl.onRemove}
+                    disabled={busy}
+                    aria-label={`Remove ${pl.title}`}
+                    className="fx-hit grid h-7 w-7 place-items-center rounded-full text-subtle transition-colors hover:bg-bg-sunken hover:text-ink"
+                  >
+                    ×
+                  </button>
+                </span>
+              </li>
+            ))}
             {seats.map((seat) => (
               <li key={seat.id} className="es-seatbar__row">
                 <span className="fx-min0 text-sm text-ink">{nameFor?.(seat) || seatName(seat)}</span>

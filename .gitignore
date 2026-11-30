@@ -56,3 +56,7 @@ scratch/
 
 # Local check-in demo (scripts/demo-checkin.js): test tickets and QR codes
 /.demo/
+
+# Presentation videos are too big for git (54 MB Showtime render, 2026-11-30).
+# Keep them on disk or share them another way.
+presentation/*.mp4

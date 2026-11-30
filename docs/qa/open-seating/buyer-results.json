@@ -1,0 +1,102 @@
+[
+  {
+    "name": "open table says how many places are left",
+    "ok": true,
+    "detail": "Choose table Premium Table 9, 8 places left"
+  },
+  {
+    "name": "no chair at an open table is offered as a seat",
+    "ok": true,
+    "detail": "0 seat buttons"
+  },
+  {
+    "name": "card names the table and its type",
+    "ok": true,
+    "detail": "PREMIUM · OPEN SEATING |  | Premium Table 9"
+  },
+  {
+    "name": "card shows Min 2, places left, sit anywhere",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "card shows the ticket type inclusions",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Guests stepper starts at the minimum (2)",
+    "ok": true,
+    "detail": "2"
+  },
+  {
+    "name": "cannot go below the minimum",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "basket lists the open-table places",
+    "ok": true,
+    "detail": "Your selection (4) | Premium Table 9 | 3 places · open seating · Change | $900.00 | 10 · seat 1 | Regular | $150.00 | Tickets (4) | $1,050.00 | Fees and tax | A"
+  },
+  {
+    "name": "basket lists the numbered seat",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "basket total = 3 × $300 + $150",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Change reopens the card on the chosen number with Update",
+    "ok": true,
+    "detail": "3 / Update places $900.00"
+  },
+  {
+    "name": "Update changes the places to 2",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "Remove takes the places out",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "one hold for both: admits 3 (2 places + 1 seat)",
+    "ok": true,
+    "detail": "Admits 3 people"
+  },
+  {
+    "name": "checkout names the open table, no seat there",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "checkout keeps the numbered seat elsewhere",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "cart restores the mixed booking (places + seat)",
+    "ok": true,
+    "detail": "Selected (3) |  | Clear | Premium Table 9 · 2 places · open seating · Change | $600.00 | × | 10 · seat 1 | $150.00 | × |  | $750.00 |  | Premium Table 9 · 2 places, 1 seat · before tax and fees |  | C"
+  },
+  {
+    "name": "phone bar lists each table’s places with Change",
+    "ok": true,
+    "detail": "Selected (5) |  | Clear | Premium Table 9 · 2 places · open seating · Change | $600.00 | × | Premium Table 8 · 2 places · open seating · Change | $600.00 | × | 10 · seat 1 | $150.00 | × |  | $1,350.00 |  | Premium Table "
+  },
+  {
+    "name": "phone bar total = 4 × $300 + $150",
+    "ok": true,
+    "detail": ""
+  },
+  {
+    "name": "no page errors",
+    "ok": true,
+    "detail": ""
+  }
+]

@@ -95,6 +95,18 @@ const MIGRATIONS = [
   ['20261217090000_holder_full_names.sql', con('events_holder_details_check')],
   ['20261218090000_offline_buyer_sent.sql', fn('offline_mark_sent')],
   ['20261219090000_commission_fixed_and_required_receipts.sql', col('events', 'commission_fixed_cents')],
+  // These four were missing from this list until 2026-11-30.
+  // Places at a table, event-wide (2026-11-25): the enum value, then the column + hold.
+  ['20261220090000_table_places_mode.sql', setting("enum purchase_mode has 'table_places'",
+    "SELECT 1 FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'purchase_mode' AND e.enumlabel = 'table_places'")],
+  ['20261220090100_table_places.sql', fn('hold_table_places')],
+  // Stage screen (2026-11-25): only raises the event-media bucket to 40 MB with
+  // audio/video. A database without Storage (local) has nothing to change: present.
+  ['20261221090000_stage_screen_soundtrack.sql', setting('event-media bucket allows 40 MB + video',
+    "SELECT 1 WHERE CASE WHEN to_regclass('storage.buckets') IS NULL THEN true ELSE "
+    + "(xpath('/row/n/text()', query_to_xml('SELECT count(*) AS n FROM storage.buckets WHERE id = ''event-media'' "
+    + "AND file_size_limit >= 41943040 AND ''video/mp4'' = ANY (allowed_mime_types)', false, true, '')))[1]::text::int > 0 END")],
+  ['20261222090000_vip_services.sql', tab('vip_service_requests')],
   // Theatre numbering (2026-11-28): the editor and both seat maps select
   // seat_index and the numbering columns; without the new save_venue_map the
   // numbering would be ignored. Check the function, the last thing it writes.
@@ -112,8 +124,9 @@ const MIGRATIONS = [
 const EXTRA = [
   setting('currencies setting opens > 2 countries (global markets ran its UPDATE)',
     "SELECT 1 FROM platform_settings WHERE key = 'currencies' AND (SELECT count(*) FROM jsonb_object_keys(value -> 'by_country')) > 2"),
-  setting('offline_checkout setting exists and is OFF',
-    "SELECT 1 FROM platform_settings WHERE key = 'offline_checkout' AND COALESCE((value ->> 'enabled')::boolean, false) = false"),
+  // Reports the switch, not a target: production turned it ON for Zelle (seen 2026-11-30).
+  setting('offline_checkout is ON',
+    "SELECT 1 FROM platform_settings WHERE key = 'offline_checkout' AND COALESCE((value ->> 'enabled')::boolean, false)"),
 ];
 
 (async () => {
@@ -121,7 +134,12 @@ const EXTRA = [
   const client = await connect();
   try {
     await client.query('BEGIN READ ONLY');
-    const recorded = new Set((await client.query('SELECT name FROM schema_migrations').catch(() => ({ rows: [] }))).rows.map((r) => r.name));
+    // Inside a savepoint (2026-11-30): with no schema_migrations table (every
+    // migration pasted into the SQL editor), the failed read used to abort the
+    // whole transaction, and every check after it failed with it.
+    await client.query('SAVEPOINT recorded');
+    const recorded = new Set((await client.query('SELECT name FROM schema_migrations')
+      .catch(async () => { await client.query('ROLLBACK TO SAVEPOINT recorded'); return { rows: [] }; })).rows.map((r) => r.name));
     const probe = async (sql) => (await client.query(sql)).rowCount > 0;
 
     console.log('migration'.padEnd(52), 'recorded  present   fingerprint');

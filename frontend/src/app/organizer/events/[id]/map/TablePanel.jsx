@@ -284,7 +284,7 @@ export default function TablePanel({
             <InspectorNote>
               {`${table.seatCount} places, each at its own ticket type’s price.`}
               {sellsTables ? ' An open table is not sold whole.' : ''}
-              {sold ? ` ${sold} ${sold === 1 ? 'seat is' : 'seats are'} already booked and keep ${sold === 1 ? 'its number' : 'their numbers'}.` : ''}
+              {sold ? ` ${sold} ${sold === 1 ? 'seat is already booked and keeps its number' : 'seats are already booked and keep their numbers'}.` : ''}
             </InspectorNote>
           )}
         </InspectorSection>

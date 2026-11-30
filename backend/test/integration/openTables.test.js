@@ -117,6 +117,10 @@ after(async () => {
     await supabase.from('tables').delete().eq('venue_map_id', m);
     await supabase.from('venue_maps').delete().eq('id', m);
   }
+  // An event with a sale stays (the ledger pins it): archived, so it is never
+  // listed — a published leftover in Toronto pushed real results out of
+  // the nearby-events test.
+  await supabase.from('events').update({ status: 'archived' }).in('id', ids.events);
   for (const id of ids.events) {
     await supabase.from('ticket_tiers').delete().eq('event_id', id);
     await supabase.from('events').delete().eq('id', id);
@@ -192,6 +196,97 @@ test('places at the open table and a numbered seat at another, in ONE hold', asy
   assert.equal(again.status, 201, JSON.stringify(again.body));
   assert.equal(again.body.data.seatCount, 4);
   mixed = again.body.data;
+});
+
+test('the checkout, the holder forms and the cart name the open table, never a seat', async () => {
+  const pricing = require('../../services/pricingService');
+  const holders = require('../../services/ticketHolders');
+  const q = await pricing.quoteReservation(mixed.reservationId);
+  const { slots } = await holders.forCheckout(q);
+  const places = slots.filter((s) => s.tierName === 'Premium').map((s) => s.place);
+  assert.deepEqual(places, ['Table Premium Table 9', 'Table Premium Table 9', 'Table Premium Table 9']);
+  const numbered = slots.find((s) => s.tierName === 'Regular');
+  assert.equal(numbered.place, 'Table 10 · Seat 1', 'a numbered seat elsewhere keeps its number');
+
+  const quote = await call('GET', `/public/reservations/${mixed.reservationId}/quote`, null, { 'x-access-token': mixed.reservationToken });
+  assert.equal(quote.status, 200, JSON.stringify(quote.body));
+  const names = quote.body.data.tickets.map((l) => [l.name, l.quantity]);
+  assert.deepEqual(names.sort(), [['Premium · Table Premium Table 9', 3], ['Regular', 1]]);
+
+  const cart = await call('POST', '/public/cart', { tokens: [mixed.reservationToken] });
+  assert.equal(cart.status, 200, JSON.stringify(cart.body));
+  const item = cart.body.data.items.find((i) => i.reservationId === mixed.reservationId);
+  const lines = item.lines.filter((l) => l.kind !== 'addon').map((l) => [l.kind, l.label, l.quantity]);
+  assert.ok(lines.some((l) => l[0] === 'places' && l[1] === 'Table Premium Table 9' && l[2] === 3), JSON.stringify(lines));
+  assert.equal(item.selection.tables[0].quantity, 3);
+  assert.ok(!JSON.stringify(item).match(/Premium Table 9[^"]*[Ss]eat/), 'no seat named at the open table');
+});
+
+test('a buyer who cancels gives the places back; an expired hold does too', async () => {
+  const before = (await call('GET', `/public/events/${ev.slug}/seat-map`)).body.data.tables.find((t) => t.id === table.T9).placesLeft;
+  const h = await call('POST', `/public/events/${ev.slug}/hold`, { tables: [{ tableId: table.T9, quantity: 2 }] });
+  assert.equal(h.status, 201, JSON.stringify(h.body));
+  const rel = await call('POST', `/public/reservations/${h.body.data.reservationId}/release`, {}, { 'x-access-token': h.body.data.reservationToken });
+  assert.equal(rel.status, 200, JSON.stringify(rel.body));
+  const afterRelease = (await call('GET', `/public/events/${ev.slug}/seat-map`)).body.data.tables.find((t) => t.id === table.T9).placesLeft;
+  assert.equal(afterRelease, before);
+
+  const h2 = await call('POST', `/public/events/${ev.slug}/hold`, { tables: [{ tableId: table.T9, quantity: 2 }] });
+  assert.equal(h2.status, 201, JSON.stringify(h2.body));
+  await supabase.from('reservations').update({ expires_at: new Date(Date.now() - 60_000).toISOString() }).eq('id', h2.body.data.reservationId);
+  const { error } = await supabase.rpc('expire_stale_reservations');
+  assert.ifError(error);
+  const afterExpiry = (await call('GET', `/public/events/${ev.slug}/seat-map`)).body.data.tables.find((t) => t.id === table.T9).placesLeft;
+  assert.equal(afterExpiry, before);
+});
+
+test('two buyers racing for the last places: exactly one gets them', async () => {
+  const ev4 = await makeEvent(ids.organizers[0], 'race');
+  const { data: t } = await supabase.from('ticket_tiers').insert({ event_id: ev4.id, name: 'Premium', price_cents: 30000 }).select('id').single();
+  const race = await addTable(ev4.id, 'Race Table', 3, { tierId: t.id, open: true, min: 2 });
+  const runs = await Promise.all(Array.from({ length: 6 }, () => call('POST', `/public/events/${ev4.slug}/hold`, { tables: [{ tableId: race, quantity: 2 }] })));
+  const won = runs.filter((r) => r.status === 201);
+  assert.equal(won.length, 1, runs.map((r) => r.status).join(','));
+  assert.ok(runs.filter((r) => r.status !== 201).every((r) => [409, 400].includes(r.status)), runs.map((r) => `${r.status}:${r.body?.message}`).join(' | '));
+  // One place is left; under the minimum, so the last one can be taken — once.
+  const last = await Promise.all([1, 2, 3].map(() => call('POST', `/public/events/${ev4.slug}/hold`, { tables: [{ tableId: race, quantity: 1 }] })));
+  assert.equal(last.filter((r) => r.status === 201).length, 1, last.map((r) => r.status).join(','));
+  const { data: seatsNow } = await supabase.from('seats').select('status').eq('table_id', race);
+  assert.equal(seatsNow.filter((s) => s.status === 'held').length, 3, 'never more held than the table has');
+});
+
+test('a refund, and a void made by a card refund or dispute, give the place back', async () => {
+  const ev5 = await makeEvent(ids.organizers[0], 'refund');
+  const { data: t } = await supabase.from('ticket_tiers').insert({ event_id: ev5.id, name: 'Premium', price_cents: 30000 }).select('id').single();
+  await addTable(ev5.id, 'Refund Table', 4, { tierId: t.id, open: true, min: 1 });
+  const [a, b] = seatsAt['Refund Table'];
+  const s1 = await manual.recordSale({ eventId: ev5.id, seatIds: [a], buyer: { name: 'Refund Guest' }, method: 'cash', recordedBy: profileId });
+  const { data: r } = await supabase.rpc('order_void_offline', {
+    p_order_id: s1.order_id, p_organizer_id: null, p_actor: null, p_role: 'admin', p_kind: 'refund', p_reason: 'Guest cancelled',
+  });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(await statusOf(a), 'available');
+
+  // The Stripe refund and dispute paths void the ticket itself.
+  const s2 = await manual.recordSale({ eventId: ev5.id, seatIds: [b], buyer: { name: 'Card Guest' }, method: 'cash', recordedBy: profileId });
+  const { error } = await supabase.from('tickets').update({ status: 'void' }).eq('order_id', s2.order_id);
+  assert.ifError(error);
+  assert.equal(await statusOf(b), 'available');
+});
+
+test('the door list and the ticket never carry a seat number at an open table', async () => {
+  const ev6 = await makeEvent(ids.organizers[0], 'doorlist');
+  const { data: t } = await supabase.from('ticket_tiers').insert({ event_id: ev6.id, name: 'Premium', price_cents: 30000 }).select('id').single();
+  await addTable(ev6.id, 'Door Table 4', 4, { tierId: t.id, open: true, min: 1 });
+  const sale = await manual.recordSale({ eventId: ev6.id, seatIds: [seatsAt['Door Table 4'][3]], buyer: { name: 'Door Guest' }, method: 'cash', recordedBy: profileId });
+  const { data: door, error } = await supabase.rpc('event_door_list', { p_event_id: ev6.id, p_q: 'Door Guest' });
+  assert.ifError(error);
+  const entry = JSON.stringify(door);
+  assert.match(entry, /"table": ?"Door Table 4"/);
+  assert.match(entry, /"seat": ?null/);
+  const [shown] = await tickets.forOrder(sale.order_id);
+  assert.equal(shown.seat, null);
+  assert.ok(!JSON.stringify(shown).includes('"4"'), 'the seat number is nowhere in the ticket');
 });
 
 test('when fewer than the minimum are left, the last places can still be booked', async () => {

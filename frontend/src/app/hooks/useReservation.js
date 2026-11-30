@@ -125,7 +125,9 @@ export function useReservation() {
   const hold = useCallback(async (slug, { seatIds, tableId, tableToken, lines, tables }, { replaces = null } = {}) => {
     const body = {
       // `tables`: places at a table (2026-11-25) — [{ tableId, quantity }].
-      ...(tables ? { tables } : lines ? { lines } : tableId ? { tableId } : { seatIds }),
+      // Places at open tables travel WITH any numbered seats (2026-11-29): one
+      // hold for both. Dropping seatIds here lost the seats from mixed bookings.
+      ...(tables ? { tables, ...(seatIds?.length ? { seatIds } : {}) } : lines ? { lines } : tableId ? { tableId } : { seatIds }),
       ...(replaces ? { replaces: replaces.reservationId } : {}),
     };
     /**

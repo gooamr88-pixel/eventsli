@@ -44,6 +44,11 @@ type Props = {
   focusTiers?: Set<string> | null;
   hideTaken?: boolean;
   canPickTables?: boolean;
+  /** OPEN SEATING (2026-11-29): tables booked by the place. A tap on one, or
+   *  on any of its chairs, goes to `onTable`; it says how many are left. */
+  placesTableIds?: Set<string> | null;
+  /** Open tables the person has places at — drawn as chosen. */
+  chosenTableIds?: Set<string> | null;
   onSeat?: (seat: MapSeat) => void;
   onTable?: (table: MapTable) => void;
   /** False for the event page's preview: no gestures, no controls. */
@@ -56,7 +61,7 @@ const TAKEN = '#c4c4cc';
 
 export function SeatMapView({
   model, currency, selectedSeatIds, selectedTableId = null, focusTiers = null, hideTaken = false,
-  canPickTables = true, onSeat, onTable, interactive = true, style,
+  canPickTables = true, placesTableIds = null, chosenTableIds = null, onSeat, onTable, interactive = true, style,
 }: Props) {
   const [size, setSize] = useState({ w: 0, h: 0 });
   const [view, setView] = useState<Box | null>(null);
@@ -98,8 +103,8 @@ export function SeatMapView({
   // The gesture callbacks are handed to the native recogniser and may outlive
   // a render: they read the view, the size and the handlers through refs, so a
   // pinch that ends after a re-render still lands on the current view.
-  const live = useRef({ view, size, onSeat, onTable, canPickTables });
-  useLayoutEffect(() => { live.current = { view, size, onSeat, onTable, canPickTables }; });
+  const live = useRef({ view, size, onSeat, onTable, canPickTables, placesTableIds });
+  useLayoutEffect(() => { live.current = { view, size, onSeat, onTable, canPickTables, placesTableIds }; });
 
   // How far the zoom can go from here, so a pinch stops where clampView would.
   useLayoutEffect(() => {
@@ -134,14 +139,17 @@ export function SeatMapView({
   };
 
   const handleTap = (px: number, py: number) => {
-    const { view, size, onSeat, onTable, canPickTables } = live.current;
+    const { view, size, onSeat, onTable, canPickTables, placesTableIds } = live.current;
     if (!view || !size.w) return;
     const k = view.width / size.w;
     const hit = hitTest(model, view.x + px * k, view.y + py * k, FINGER * k);
     if (!hit) return;
     if (hit.kind === 'seat') {
-      if (hit.placed.seat) onSeat?.(hit.placed.seat);
-    } else if (canPickTables) {
+      // A chair at an open table opens the table: no seat there is chosen.
+      const open = placesTableIds?.has(hit.placed.tableId) ? model.tables.find((t) => t.table.id === hit.placed.tableId) : null;
+      if (open) onTable?.(open.table);
+      else if (hit.placed.seat) onSeat?.(hit.placed.seat);
+    } else if (canPickTables || placesTableIds?.has(hit.table.table.id)) {
       onTable?.(hit.table.table);
     }
   };
@@ -218,8 +226,9 @@ export function SeatMapView({
   // Each table is its own memoised element, so choosing one table redraws
   // that table, not the room.
   const tables = useMemo(() => model.tables.map((t) => (
-    <TableBody key={t.table.id} t={t} selected={selectedTableId === t.table.id} bookable={canPickTables && t.table.canBookWhole} />
-  )), [model, selectedTableId, canPickTables]);
+    <TableBody key={t.table.id} t={t} selected={selectedTableId === t.table.id || Boolean(chosenTableIds?.has(t.table.id))}
+      bookable={(canPickTables && t.table.canBookWhole) || Boolean(placesTableIds?.has(t.table.id))} />
+  )), [model, selectedTableId, canPickTables, placesTableIds, chosenTableIds]);
 
   /*
    * THE SEATS, AS A FEW PATHS — NOT ONE CIRCLE EACH.
@@ -293,7 +302,7 @@ export function SeatMapView({
     if (!view) return null;
     const names = model.tables
       .filter((t) => t.body.kind !== 'none' && t.labelSize * t.scale * pxPerUnit >= 8 && inView(t.x, t.y, 60))
-      .map((t) => <TableLabel key={`${t.table.id}-l`} t={t} bookable={canPickTables && t.table.canBookWhole} currency={currency} />);
+      .map((t) => <TableLabel key={`${t.table.id}-l`} t={t} bookable={canPickTables && t.table.canBookWhole} places={Boolean(placesTableIds?.has(t.table.id))} currency={currency} />);
     // Each row's letter at both ends (the map look's "Row letters",
     // 2026-11-28), by the same rule: readable, and on screen.
     const letters = model.look?.rowLabels
@@ -303,14 +312,14 @@ export function SeatMapView({
       : [];
     return [...names, ...letters];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, view, pxPerUnit, canPickTables, currency]);
+  }, [model, view, pxPerUnit, canPickTables, placesTableIds, currency]);
 
   // Seat numbers, once a seat is drawn at least ~18 pt across, only for the
   // seats on screen, and never more than a few hundred at once.
   const numbers = useMemo(() => {
     if (!view || SEAT_RADIUS * pxPerUnit < 9) return null;
     const pad = SEAT_RADIUS * 2;
-    const visible = model.seats.filter((p) => inView(p.x, p.y, pad));
+    const visible = model.seats.filter((p) => p.number !== '' && inView(p.x, p.y, pad));
     if (visible.length > 400) return null;
     return visible
       .map((p, i) => {
@@ -424,12 +433,16 @@ const TableBody = memo(function TableBody({ t, selected, bookable }: { t: Placed
 });
 
 /** The table's name, upright however the table is turned, and its whole-table price when it can be booked whole. */
-const TableLabel = memo(function TableLabel({ t, bookable, currency }: { t: PlacedTable; bookable: boolean; currency: string }) {
+const TableLabel = memo(function TableLabel({ t, bookable, places = false, currency }: { t: PlacedTable; bookable: boolean; places?: boolean; currency: string }) {
   const { body } = t;
   if (body.kind === 'none') return null;
-  const price = t.table.locked && body.width >= 44 && body.height >= 36 ? 'Private'
-    : bookable && t.table.priceCents !== null && body.width >= 44 && body.height >= 36
-      ? (t.table.priceCents === 0 ? 'Free' : money(t.table.priceCents, currency)) : null;
+  const roomy = body.width >= 44 && body.height >= 36;
+  const left = t.table.placesLeft;
+  const price = t.table.locked && roomy ? 'Private'
+    // Open seating: how many places are left, not a price (2026-11-29).
+    : places && roomy && typeof left === 'number' ? (left > 0 ? `${left} left` : 'Full')
+      : bookable && t.table.priceCents !== null && roomy
+        ? (t.table.priceCents === 0 ? 'Free' : money(t.table.priceCents, currency)) : null;
   const ink = t.paint.label || '#111018';
   return (
     <G transform={`translate(${t.x} ${t.y}) rotate(${t.rotation}) scale(${t.scale})`}>

@@ -12,12 +12,14 @@ import {
   boothZones, geometry, layoutZones, mapStyle, sectionPlates as plates, venueModel, venueZones,
   type Body, type Box, type Look, type Paint,
 } from './shared';
+import { sellsPlaces } from './places';
 
 export type { Body, Box };
 export const SEAT_RADIUS = geometry.SEAT_RADIUS;
 const {
   contentBounds, normaliseShape, seatPositions, tableBody, tableLabelSize, tableScale, toWorld, worldOf,
 } = geometry;
+
 export type MapSeat = SeatMap['seats'][number];
 export type MapTable = SeatMap['tables'][number] & { style?: Record<string, unknown> | null };
 
@@ -126,6 +128,7 @@ export function buildModel(data: SeatMap): MapModel | null {
     const cos = Math.cos(rad);
     const sin = Math.sin(rad);
     const own = seatsByTable.get(t.id) ?? [];
+    const places = sellsPlaces(t, data.event.purchaseMode);
     // Seat 1 is the geometry's index 0, so the number on the map is the one
     // on the ticket (SeatMapCanvas sorts the same way for the same reason).
     seatPositions(shape, t.seatCount, t.style).forEach((p, i) => {
@@ -137,7 +140,8 @@ export function buildModel(data: SeatMap): MapModel | null {
         y: pos.y + (p.x * sin + p.y * cos) * scale,
         r: SEAT_RADIUS * scale,
         angle: pos.rotation + p.angle,
-        number: String(seat?.number ?? i + 1),
+        // No number at a table booked by the place (open seating, 2026-11-29).
+        number: places ? '' : String(seat?.number ?? i + 1),
         atTable: body.kind !== 'none',
       });
     });
@@ -154,8 +158,11 @@ export function buildModel(data: SeatMap): MapModel | null {
 
   const index = venueModel.sectionIndex(sections);
   const labelOf = new Map(tables.map((t) => [t.id, t.label]));
+  const placesAt = new Set(tables.filter((t) => sellsPlaces(t, data.event.purchaseMode)).map((t) => t.id));
   const nameOf = (seat: MapSeat) => {
     const label = seat.tableId ? labelOf.get(seat.tableId) : undefined;
+    // A place at an open table has a table, never a seat.
+    if (seat.tableId && placesAt.has(seat.tableId) && label) return `Table ${label}`;
     // A seat of a section row is addressed by its own section and row (S-19);
     // an older map falls back to the Studio's sections by table label.
     if (seat.section && label && seat.section !== label) return `Section ${seat.section} · Row ${seat.row} · Seat ${seat.number}`;

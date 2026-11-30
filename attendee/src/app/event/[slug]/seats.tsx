@@ -12,6 +12,8 @@ import { useToken } from '@/auth/session';
 import { money } from '@/lib/format';
 import { useReservation } from '@/lib/reservation';
 import { buildModel, OPEN_SEAT, type MapSeat, type MapTable } from '@/seating/model';
+import { PlacesSheet } from '@/seating/PlacesSheet';
+import { placesCount, placesPrice, sellsPlaces, setPlaces, tableTitle, type Places } from '@/seating/places';
 import { SeatList } from '@/seating/SeatList';
 import { SeatMapView } from '@/seating/SeatMapView';
 import { Empty, Failed, Header, IconButton } from '@/ui/bits';
@@ -34,6 +36,11 @@ import { colors, space } from '@/ui/theme';
  * button in the header shows the same seats as a list — and it is where the
  * screen opens when a screen reader is on.
  *
+ * OPEN SEATING (2026-11-29): a table the organizer set to open seating is
+ * booked by the place. Tapping it, or any of its chairs, opens a sheet that
+ * asks how many guests (PlacesSheet); no seat there is chosen or shown, and
+ * the places go in the same hold as any numbered seats elsewhere.
+ *
  * Continue HOLDS the choice (POST /hold) and opens the checkout.
  */
 export default function Seats() {
@@ -43,6 +50,8 @@ export default function Seats() {
   const insets = useSafeAreaInsets();
   const [picked, setPicked] = useState<string[]>([]);
   const [table, setTable] = useState<string | null>(null);
+  const [places, setPlacesState] = useState<Places>([]);
+  const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
   const [mode, setMode] = useState<'map' | 'list'>('map');
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +105,12 @@ export default function Seats() {
   const seatById = new Map(data.seats.map((s) => [s.id, s]));
   const chosen = picked.map((id) => seatById.get(id)).filter((s): s is MapSeat => Boolean(s));
   const chosenTable = data.tables.find((t) => t.id === table) ?? null;
-  const total = chosenTable ? chosenTable.priceCents ?? 0 : chosen.reduce((sum, s) => sum + (s.priceCents ?? 0), 0);
+  // Open seating: which tables are booked by the place, and what is chosen there.
+  const placesIds = new Set(data.tables.filter((t) => sellsPlaces(t, data.event.purchaseMode)).map((t) => t.id));
+  const placesAt = new Map(places.map((p) => [p.tableId, p.quantity]));
+  const placesCents = places.reduce((sum, p) => sum + (placesPrice(data.seats, p.tableId, p.quantity) ?? 0), 0);
+  const total = chosenTable ? chosenTable.priceCents ?? 0 : chosen.reduce((sum, s) => sum + (s.priceCents ?? 0), 0) + placesCents;
+  const sheetTable = sheetFor ? data.tables.find((t) => t.id === sheetFor) ?? null : null;
   const colourOf = (tierId: string | null) => (model.byTier && tierId ? model.palette.get(tierId) : null) || model.look?.seat || OPEN_SEAT;
 
   // "2 × VIP, 1 × Regular" — by ticket type, as the mockup's summary reads.
@@ -105,9 +119,13 @@ export default function Seats() {
     const name = data.tiers.find((t) => t.id === s.tierId)?.name ?? 'Seat';
     byTier.set(name, (byTier.get(name) ?? 0) + 1);
   }
+  const placeWords = places.map((p) => {
+    const t = data.tables.find((x) => x.id === p.tableId);
+    return `${t ? tableTitle(t) : 'Table'} · ${p.quantity} ${p.quantity === 1 ? 'place' : 'places'}`;
+  });
   const summary = chosenTable ? `Table ${chosenTable.label} · ${chosenTable.seatCount} seats`
-    : [...byTier.entries()].map(([name, n]) => `${n} × ${name}`).join(', ');
-  const nothing = !chosen.length && !chosenTable;
+    : [...placeWords, ...[...byTier.entries()].map(([name, n]) => `${n} × ${name}`)].join(', ');
+  const nothing = !chosen.length && !chosenTable && !places.length;
 
   const onSeat = (s: MapSeat) => {
     setError(null);
@@ -118,17 +136,26 @@ export default function Seats() {
       haptic.error(); setError('This table is private. Enter its password on the event’s seat page at eventsli.com to book it.'); return;
     }
     if (!s.available) { haptic.error(); setError('That seat is taken. Choose another.'); return; }
-    if (picked.length >= max) { haptic.error(); setError(`Up to ${max} seats per order.`); return; }
+    if (picked.length + placesCount(places) >= max) { haptic.error(); setError(`Up to ${max} seats per order.`); return; }
     haptic.select();
     setTable(null);
     setPicked((prev) => [...prev, s.id]);
   };
 
   const onTable = (t: MapTable) => {
+    // An open table: how many places, never which seat.
+    if (placesIds.has(t.id)) {
+      if (t.locked) { haptic.error(); setError('This table is private. Enter its password on the event’s seat page at eventsli.com to book it.'); return; }
+      setError(null);
+      haptic.select();
+      setSheetFor(t.id);
+      return;
+    }
     if (!t.canBookWhole) return;
     setError(null);
     haptic.select();
     setPicked([]);
+    setPlacesState([]);
     setTable((cur) => (cur === t.id ? null : t.id));
   };
 
@@ -136,7 +163,9 @@ export default function Seats() {
     setBusy(true);
     setError(null);
     try {
-      const h = await hold(slug, chosenTable ? { tableId: chosenTable.id } : { seatIds: picked }, token);
+      const h = await hold(slug, chosenTable ? { tableId: chosenTable.id }
+        : places.length ? { tables: places, ...(picked.length ? { seatIds: picked } : {}) }
+          : { seatIds: picked }, token);
       haptic.commit();
       useReservation.getState().start({ ...h, slug, eventTitle: data.event.title });
       router.push({ pathname: '/checkout/[reservationId]', params: { reservationId: h.reservationId } });
@@ -145,6 +174,7 @@ export default function Seats() {
       setError(messageFor(err));
       setPicked([]);
       setTable(null);
+      setPlacesState([]);
       void q.refetch(); // a seat taken under us shows as taken now
     } finally {
       setBusy(false);
@@ -171,6 +201,8 @@ export default function Seats() {
               currency={currency}
               selectedSeatIds={pickedSet}
               selectedTableId={table}
+              placesTableIds={placesIds}
+              chosenTableIds={new Set(placesAt.keys())}
               focusTiers={focusTiers}
               onSeat={onSeat}
               onTable={onTable}
@@ -179,7 +211,7 @@ export default function Seats() {
           </View>
         ) : (
           <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: space.md }}>
-            <SeatList data={data} model={model} picked={pickedSet} onSeat={onSeat} />
+            <SeatList data={data} model={model} picked={pickedSet} onSeat={onSeat} placesTableIds={placesIds} chosen={placesAt} onTable={onTable} />
           </ScrollView>
         )}
 
@@ -214,6 +246,22 @@ export default function Seats() {
           <Button label="Continue" onPress={() => { void next(); }} disabled={nothing} busy={busy} />
         </Container>
       </View>
+
+      <PlacesSheet
+        table={sheetTable}
+        data={data}
+        chosen={sheetTable ? placesAt.get(sheetTable.id) ?? 0 : 0}
+        otherChosen={picked.length + placesCount(places.filter((p) => p.tableId !== sheetFor))}
+        maxPerOrder={max}
+        onSet={(n) => {
+          if (!sheetFor) return;
+          haptic.commit();
+          setTable(null);
+          setPlacesState(setPlaces(places, sheetFor, n));
+          setSheetFor(null);
+        }}
+        onClose={() => setSheetFor(null)}
+      />
     </View>
   );
 }

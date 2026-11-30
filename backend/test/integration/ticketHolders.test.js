@@ -32,8 +32,9 @@ async function makeEvent(key, holderDetails) {
   assert.ifError(error);
   ids.events.push(ev.id);
   const { data: tiers, error: tErr } = await supabase.from('ticket_tiers').insert([
-    { event_id: ev.id, name: 'Floor', price_cents: 0, quantity: 50 },
-    { event_id: ev.id, name: 'Balcony', price_cents: 0, quantity: 50 },
+    // Listed Floor then Balcony on the event: the holder forms follow that order.
+    { event_id: ev.id, name: 'Floor', price_cents: 0, quantity: 50, sort_order: 0 },
+    { event_id: ev.id, name: 'Balcony', price_cents: 0, quantity: 50, sort_order: 1 },
   ]).select('id, name');
   assert.ifError(tErr);
   return { ...ev, floor: tiers.find((t) => t.name === 'Floor').id, balcony: tiers.find((t) => t.name === 'Balcony').id };

@@ -1,0 +1,26 @@
+{
+  "reservationId": "e2af1f2a-3e3f-4d38-906e-132f5a5c6487",
+  "orderId": "8c697283-0d56-4133-ae24-58ed41202433",
+  "sessionId": "cs_test_a0rmtweoTjEKFCo3WunQ2nPo1YMmZeymlL5kTcUSlYL9htzXQK1CcAtsxM",
+  "paymentIntent": "pi_3UhHUiAJG8Jow2C31lHGqAYV",
+  "buyerTotalCents": 77271,
+  "commissionCents": 1125,
+  "stripeCostCents": 2271,
+  "tickets": [
+    {
+      "table": "Premium Table 9",
+      "seat": null,
+      "holder": "Lina Alrifaie"
+    },
+    {
+      "table": "Premium Table 9",
+      "seat": null,
+      "holder": "Azeez Alrifaie"
+    },
+    {
+      "table": "10",
+      "seat": "1",
+      "holder": "Omar Saleh"
+    }
+  ]
+}

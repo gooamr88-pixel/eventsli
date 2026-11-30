@@ -49,7 +49,9 @@ export const seatMap = (slug: string, token?: string | null) =>
 export type HoldBody =
   | { seatIds: string[] }
   | { tableId: string }
-  | { lines: { tierId: string; quantity: number }[] };
+  | { lines: { tierId: string; quantity: number }[] }
+  // Places at open tables (2026-11-29), with any numbered seats elsewhere, in one hold.
+  | { tables: { tableId: string; quantity: number }[]; seatIds?: string[] };
 
 export const hold = (slug: string, body: HoldBody, token?: string | null) =>
   api<Hold>(`/public/events/${encodeURIComponent(slug)}/hold`, { method: 'POST', body, token });

@@ -153,6 +153,14 @@ export type SeatMap = {
     categoryId?: string | null;
     /** The table's ticket type: with several on the map, its colour. */
     tierId?: string | null;
+    /** OPEN SEATING (2026-11-29): booked by the place — how many, never which
+     *  seat. Its seats come without numbers. */
+    placesOpen?: boolean;
+    /** The smallest booking there (e.g. 2), unless fewer places are left. */
+    placesMin?: number;
+    placesLeft?: number | null;
+    /** What the next places cost, in the order the hold takes them. */
+    placePrices?: (number | null)[];
   }[];
   seats: {
     id: string; tableId: string | null; tierId: string | null; section: string | null;

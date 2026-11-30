@@ -29,7 +29,8 @@ const byNumber = (a, b) => String(a.seat_number).localeCompare(String(b.seat_num
 function placeLabel(seat, table, { tablePlaces = false } = {}) {
   if (!seat) return null;
   // Places at a table (2026-11-25): the guest has a table, not a seat.
-  if (tablePlaces && table && !table.section_name) return `Table ${table.label}`;
+  // …and at an OPEN table on any event (2026-11-29): no seat is named.
+  if ((tablePlaces || table?.places_open === true) && table && !table.section_name) return `Table ${table.label}`;
   if (table && !table.section_name) return `Table ${table.label} · Seat ${seat.seat_number}`;
   const parts = [seat.section_key || table?.section_name, seat.row_label ? `Row ${seat.row_label}` : null, `Seat ${seat.seat_number}`];
   return parts.filter(Boolean).join(' · ');
@@ -62,8 +63,8 @@ async function slotsFor(q) {
   const tableIds = [...new Set(seats.map((s) => s.table_id).filter(Boolean))];
   const tierIds = [...new Set([...seats.map((s) => s.tier_id), ...items.map((i) => i.tier_id)].filter(Boolean))];
   const [tables, tiers] = await Promise.all([
-    tableIds.length ? supabase.from('tables').select('id, label, section_name').in('id', tableIds) : { data: [] },
-    tierIds.length ? supabase.from('ticket_tiers').select('id, name').in('id', tierIds) : { data: [] },
+    tableIds.length ? supabase.from('tables').select('id, label, section_name, places_open').in('id', tableIds) : { data: [] },
+    tierIds.length ? supabase.from('ticket_tiers').select('id, name, sort_order, created_at').in('id', tierIds) : { data: [] },
   ]);
   const tableOf = new Map((tables.data || []).map((t) => [t.id, t]));
   const tablePlaces = seats.length > 0 && (q.event?.purchase_mode ? q.event.purchase_mode === 'table_places' : await isTablePlaces(q.event?.id));
@@ -80,7 +81,17 @@ async function slotsFor(q) {
     place: placeLabel(s, tableOf.get(s.table_id), { tablePlaces }),
     tierName: tierName.get(s.tier_id) || null,
   }));
-  for (const item of items.filter((i) => !i.seat_id && !i.table_id)) {
+  // General admission in the order the event lists its ticket types
+  // (2026-11-29). hold_general stores the lines by tier id — random — to take
+  // its locks in a fixed order, so the forms came out in a random order (the
+  // ticketHolders test failed about half the time on it).
+  const tierRank = new Map((tiers.data || [])
+    .sort((a, b) => (Number(a.sort_order) || 0) - (Number(b.sort_order) || 0)
+      || String(a.created_at).localeCompare(String(b.created_at)) || String(a.id).localeCompare(String(b.id)))
+    .map((t, i) => [t.id, i]));
+  const general = items.filter((i) => !i.seat_id && !i.table_id)
+    .sort((a, b) => (tierRank.get(a.tier_id) ?? 1e9) - (tierRank.get(b.tier_id) ?? 1e9));
+  for (const item of general) {
     const qty = Math.max(1, Number(item.quantity) || 1);
     for (let n = 1; n <= qty; n += 1) {
       slots.push({
