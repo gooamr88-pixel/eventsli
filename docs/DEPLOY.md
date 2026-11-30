@@ -331,7 +331,7 @@ adds eleven categories (holidays, galas, dance, outdoors, wellness, fashion,
 conferences, tech & gaming, charity, culture, faith). It only inserts, with
 `ON CONFLICT (slug) DO NOTHING`, so it is safe to run twice and changes no
 existing row. Apply it **before** reloading; afterwards
-`curl -s localhost:5100/api/v1/public/event-categories` lists 24. If the code
+`curl -s 127.0.0.1:5100/api/v1/public/event-categories` lists 24. If the code
 is rolled back the rows can stay — the older build lists whatever the table
 holds. Every migration applies to a fresh Postgres **17** (the hosted
 version); `config.toml` and CI were on 16 until this release.
@@ -356,9 +356,12 @@ Check before touching nginx:
 
 ```bash
 pm2 list                                  # the 4 existing + 3 new, all online
-curl -s localhost:5100/api/v1/public/event-categories | head -c 200
-curl -sI localhost:3100 | head -1
+curl -s 127.0.0.1:5100/api/v1/public/event-categories | head -c 200
+curl -sI 127.0.0.1:3100 | head -1
 pm2 logs eventsli-backend --lines 30 --nostream
+# Both must show 127.0.0.1, never * or 0.0.0.0 — loopback only, nginx is the
+# one way in (HOST and -H 127.0.0.1 in ecosystem.config.js).
+ss -tlnp | grep -E ':(3100|5100) '
 ```
 
 ---
