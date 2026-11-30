@@ -5,14 +5,16 @@ App root: `/var/www/eventsli`. Public host: `https://eventsli.com`.
 
 ## This box is shared, and that shapes everything below
 
-Eventsli is the **third** application on it. Two were there first and nothing in
-this guide may disturb them:
+Eventsli is not alone on it, and nothing in this guide may disturb the others
+(as of the 2026-11-30 audit; `roya-platform` and `eventwaw` were removed then):
 
 | What | Where | Ports |
 |---|---|---|
 | `fancy-rsvp` | `/var/www/fancy` | 3000 (frontend), 5000 (backend, 2 cluster workers) |
-| `roya-platform` | `/var/www/roya-platform` | 5001 |
+| `luzenarestaurant.com` | `/var/www/luzenarestaurant.com` | none — static files served by nginx |
 | **`eventsli`** | **`/var/www/eventsli`** | **3100 (frontend), 5100 (backend)** |
+
+Every app port listens on `127.0.0.1` only; nginx is the one way in.
 
 Both Eventsli processes run in **fork** mode, not cluster. That is not a
 preference — pm2 records `interpreter` on a cluster app and then ignores it,
@@ -27,15 +29,16 @@ Everything runs under one `pm2` daemon as **root**, and nginx fronts all of it.
 Four things follow, and each is a command this guide deliberately does **not**
 contain:
 
-- **No `ufw` changes.** The firewall is already active and correct: 22, 80/443,
-  and 5001. Eventsli's 3100 and 5100 are never opened — they are reachable only
-  over loopback, through nginx, which is what you want.
+- **No `ufw` changes.** The firewall is already active and correct: 22 and
+  80/443, nothing else. Eventsli's 3100 and 5100 are never opened — they listen
+  on loopback only and are reached through nginx, which is what you want.
 - **No global Node upgrade.** The system node is 20.20.2 and the other two
   projects run on it. Eventsli gets its own Node 22 (step 1).
 - **No touching `sites-enabled/` beyond the one `eventsli` file.** In particular
   `reject-all` is the `default_server` answering anything not matching a known
   hostname with `444`. Leave it — it is why hitting the bare IP closes the
-  connection.
+  connection. The box-wide settings in `conf.d/` and `snippets/` (§6) are
+  shared by every site too.
 - **No new system user.** `pm2` already runs as root for the other apps. A
   separate user would need a second pm2 daemon and its own startup unit.
   Consistency with the box wins; the honest cost is that a remote-code bug in a
@@ -368,21 +371,27 @@ ss -tlnp | grep -E ':(3100|5100) '
 
 ## 6. nginx
 
-The existing `/etc/nginx/sites-available/eventsli` is **dead** — it serves a
-static site from `/var/www/eventwaw`, a directory that does not exist. It is the
-old platform this project replaces. Back it up, then replace it:
-
-```bash
-cp /etc/nginx/sites-available/eventsli /etc/nginx/sites-available/eventsli.old
-nano /etc/nginx/sites-available/eventsli
-```
+`/etc/nginx/sites-available/eventsli` as it runs on the box (2026-11-30). It
+leans on the box-wide files below — `nginx -t` fails without them.
 
 ```nginx
 server {
     listen 80;
     listen [::]:80;
     server_name eventsli.com www.eventsli.com;
-    return 301 https://$host$request_uri;
+    # One hop straight to the apex, www included.
+    return 301 https://eventsli.com$request_uri;
+}
+
+# www -> apex for EVERYTHING (pages, /api/, static). See "One host" below.
+# 308, not 301, so a stray POST keeps its method instead of becoming a GET.
+server {
+    listen 443 ssl http2;
+    listen [::]:443 ssl http2;
+    server_name www.eventsli.com;
+    ssl_certificate     /etc/letsencrypt/live/eventsli.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/eventsli.com/privkey.pem;
+    return 308 https://eventsli.com$request_uri;
 }
 
 server {
@@ -391,9 +400,10 @@ server {
     # config test with `unknown directive "http2"`.
     listen 443 ssl http2;
     listen [::]:443 ssl http2;
-    server_name eventsli.com www.eventsli.com;
+    server_name eventsli.com;
+    # Logs the path without the query string (tokens never land in a log).
+    access_log /var/log/nginx/eventsli.access.log eventsli_noquery;
 
-    # Already issued and valid — certbot has run for this domain before.
     ssl_certificate     /etc/letsencrypt/live/eventsli.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/eventsli.com/privkey.pem;
     ssl_protocols       TLSv1.2 TLSv1.3;
@@ -402,6 +412,9 @@ server {
 
     # A cover image is the largest thing anyone uploads.
     client_max_body_size 6M;
+    # Per-IP flood limits for the whole site, and no hidden files (.env, .git).
+    include snippets/ratelimit-site.conf;
+    include snippets/block-dotfiles.conf;
 
     # ── DO NOT ADD SECURITY HEADERS HERE ───────────────────────────────────
     # The app sets its own CSP, HSTS and Permissions-Policy per response, and
@@ -410,6 +423,9 @@ server {
     # scripts React needs — the site renders perfectly and nothing works.
 
     location /api/ {
+        # Stricter than the site limit. The API keeps its own finer limits
+        # (login, checkout); this one only stops a flood before it reaches Node.
+        limit_req zone=api burst=100 nodelay;
         proxy_pass http://127.0.0.1:5100;
         proxy_http_version 1.1;
         proxy_set_header Host              $host;
@@ -435,6 +451,7 @@ server {
     }
 
     location /_next/static/ {
+        proxy_hide_header Cache-Control;   # Next sends the same value; keep one
         proxy_pass http://127.0.0.1:3100;
         add_header Cache-Control "public, max-age=31536000, immutable";
     }
@@ -459,32 +476,112 @@ server {
 }
 ```
 
-**One host.** The block above answers both `eventsli.com` and
-`www.eventsli.com`, and the session cookie belongs to `eventsli.com` alone (the
-API sets it, with no Domain attribute). On `www.` the browser's API calls carry
-the cookie while the page's own server cannot see it — signed in and signed out
-at once, which is how the admin console "came and went". `frontend/src/proxy.ts`
-now answers any `www.` page with a 308 to the apex (driven by
-`NEXT_PUBLIC_SITE_URL`). A server-level redirect in nginx is the stronger place
-for it and is recommended as well — it also covers `/api/` and static files:
+**One host.** The session cookie belongs to `eventsli.com` alone (the API sets
+it, with no Domain attribute). On `www.` the browser's API calls carry the
+cookie while the page's own server cannot see it — signed in and signed out at
+once, which is how the admin console "came and went". So `www.` serves nothing:
+nginx answers every `www.` request — pages, `/api/`, static files — with a 308
+to the apex (live since 2026-11-30). `frontend/src/proxy.ts` still redirects
+`www.` pages too (driven by `NEXT_PUBLIC_SITE_URL`) as a second line, should
+the nginx block ever be lost. A door tablet that was signed in on `www.` needs
+its PIN once more, because its stored device session belongs to the old origin.
+
+### Box-wide settings (every site on the box shares these)
+
+Added in the 2026-11-30 hardening. They are outside this repository and outside
+the `eventsli` file, so a fresh box needs them recreated before the block above
+passes `nginx -t`.
+
+`/etc/nginx/nginx.conf` — these lines differ from Ubuntu's default:
 
 ```nginx
-# Before the main 443 block. Uses the same certificate, which covers www.
-server {
-    listen 443 ssl http2;
-    listen [::]:443 ssl http2;
-    server_name www.eventsli.com;
-    ssl_certificate     /etc/letsencrypt/live/eventsli.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/eventsli.com/privkey.pem;
-    return 301 https://eventsli.com$request_uri;
-}
-# …and drop www.eventsli.com from the main block's server_name.
+worker_rlimit_nofile 16384;          # main context, under worker_processes
+worker_connections   4096;           # events {}, was 768
+ssl_protocols TLSv1.2 TLSv1.3;       # http {}, was "TLSv1 TLSv1.1 TLSv1.2 TLSv1.3"
+server_tokens off;                   # http {}, was commented out
 ```
 
-Not applied by this repository — it is a change to the shared box's nginx and
-needs `nginx -t` like any other. A door tablet that was signed in on `www.` will
-need its PIN once more after either redirect, because its stored device session
-belongs to the old origin.
+`/etc/nginx/conf.d/00-hardening.conf`:
+
+```nginx
+# TLS sessions: no tickets (forward secrecy), shared cache for speed.
+ssl_session_cache   shared:SSL:10m;
+ssl_session_timeout 1d;
+ssl_session_tickets off;
+
+# Don't advertise what runs behind nginx.
+proxy_hide_header X-Powered-By;
+
+# Slow-client (slowloris) protection. Timeouts are between reads, not totals,
+# so a slow phone uploading a cover image is unaffected.
+client_header_timeout 15s;
+client_body_timeout   30s;
+send_timeout          30s;
+keepalive_timeout     30s;
+
+# Rate limiting: flood protection only. Generous on purpose — a venue's door
+# tablets or guests on one Wi-Fi share a single IP. The box itself is exempt,
+# because server-side rendering may call the public hostname.
+geo $limit_exempt {
+    default              0;
+    127.0.0.1            1;
+    ::1                  1;
+    187.77.1.72          1;
+    2a02:4780:2d:4302::1 1;
+}
+map $limit_exempt $limit_key {
+    0 $binary_remote_addr;
+    1 "";                            # empty key = not limited
+}
+limit_req_zone  $limit_key zone=api:10m  rate=20r/s;
+limit_req_zone  $limit_key zone=site:10m rate=50r/s;
+limit_conn_zone $limit_key zone=perip:10m;
+limit_req_status  429;
+limit_conn_status 429;
+limit_req_log_level warn;
+
+# Compression for text assets (nginx's default is text/html only). Responses
+# the apps already compressed are left alone.
+gzip_vary       on;
+gzip_proxied    any;
+gzip_comp_level 5;
+gzip_min_length 1024;
+gzip_types text/css text/plain text/xml application/javascript text/javascript application/xml application/rss+xml image/svg+xml application/manifest+json;
+```
+
+`/etc/nginx/conf.d/eventsli-logformat.conf`:
+
+```nginx
+log_format eventsli_noquery '$remote_addr - [$time_local] "$request_method $uri $server_protocol" '
+                            '$status $body_bytes_sent "$http_user_agent" $request_time';
+```
+
+`/etc/nginx/snippets/ratelimit-site.conf`:
+
+```nginx
+# Locations without their own limit_req inherit this one.
+limit_req  zone=site burst=300 nodelay;
+limit_conn perip 100;
+```
+
+`/etc/nginx/snippets/block-dotfiles.conf`:
+
+```nginx
+# Hidden files (.env, .git, …) are never served. ACME challenges still work.
+location ~ /\.(?!well-known/) {
+    return 404;
+}
+```
+
+**fail2ban** bans an IP for 10 minutes after 50 rate-limited (429) requests in
+one minute — `/etc/fail2ban/jail.d/nginx.local` with the filter
+`/etc/fail2ban/filter.d/nginx-429.conf`, reading both access logs. SSH has its
+own jail (`jail.d/sshd.local`; on Ubuntu 24.04 the unit is `ssh.service`, so
+the jail sets `journalmatch` itself — the stock `sshd.service` never matches).
+
+**If the limits ever bite a real event** (a whole venue behind one IP getting
+429s), raise `rate`/`burst` above, `nginx -t`, reload. Check first with
+`grep -c '" 429 ' /var/log/nginx/eventsli.access.log`.
 
 The symlink in `sites-enabled/` already exists, so:
 
@@ -634,6 +731,7 @@ echo '/swapfile none swap sw 0 0' >> /etc/fstab
 | Paid orders never fulfilled | `STRIPE_CONNECT_WEBHOOK_SECRET` missing, or from `stripe listen` instead of the live **Connect** endpoint (card sales are direct charges on organizer accounts) |
 | A new event 404s for a minute | `REVALIDATE_URL` unset (the API logs `REVALIDATE_URL is not set in production` once), or `REVALIDATE_SECRET` differs between the two `.env` files |
 | Rate limits trip immediately | `X-Forwarded-For` missing from the nginx block |
+| Real visitors get `429 Too Many Requests` from nginx | The box-wide nginx limits (§6) are too tight for that traffic — e.g. a whole venue behind one IP. Raise `rate`/`burst`; an IP with 50 × 429 in a minute is also banned by fail2ban for 10 min (`fail2ban-client set nginx-429 unbanip <ip>`) |
 | `EADDRINUSE` on start | Something else took 3100/5100 — `ss -tlnp \| grep -E ':(3100\|5100)'` |
 | pm2 starts on the wrong Node | `/usr/local/bin/node22` is missing, so `ecosystem.config.js` fell back to pm2's interpreter. Recreate the symlink, `pm2 delete eventsli-backend eventsli-frontend`, start again |
 | Certificate renewal fails | DNS is not pointing here. `dig +short eventsli.com` must be `187.77.1.72` |
