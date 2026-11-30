@@ -84,6 +84,9 @@ module.exports = {
       env: {
         NODE_ENV: 'production',
         PORT: 5100,
+        // Loopback only: nginx is the sole way in. Without it the API listens on
+        // every interface and ufw is the only thing keeping 5100 off the internet.
+        HOST: '127.0.0.1',
         // Sized to the box so concurrent PBKDF2 password hashes don't queue
         // behind libuv's default of 4.
         UV_THREADPOOL_SIZE: 16,
@@ -96,7 +99,8 @@ module.exports = {
     {
       name: 'eventsli-frontend',
       script: NEXT_BIN,
-      args: 'start -p 3100',
+      // -H 127.0.0.1: loopback only, reached through nginx (see HOST above).
+      args: 'start -p 3100 -H 127.0.0.1',
       cwd: './frontend',
       interpreter,
       instances: 1,

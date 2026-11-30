@@ -14,9 +14,14 @@ const app = require('./app');
 const logger = require('./utils/logger');
 
 const PORT = process.env.PORT || 5000;
+// Production sets HOST=127.0.0.1 (ecosystem.config.js) so the API is reachable
+// only through nginx, even if the firewall is ever opened by mistake. Unset, it
+// listens on every interface — which local dev needs, because the check-in app
+// on a phone reaches this API over the LAN.
+const HOST = process.env.HOST || undefined;
 
-const server = app.listen(PORT, () => {
-  logger.info(`Eventsli API listening on :${PORT} (${process.env.NODE_ENV || 'development'})`);
+const server = app.listen(PORT, HOST, () => {
+  logger.info(`Eventsli API listening on ${HOST || ''}:${PORT} (${process.env.NODE_ENV || 'development'})`);
 
   // BACKEND_URL feeds absolute links inside outgoing email — the QR ticket image
   // most importantly. Unset in production it falls back to localhost, and every
