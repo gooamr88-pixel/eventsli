@@ -24,7 +24,15 @@ clustered API would silently run on Node 20 while `pm2 describe` claimed
 otherwise. The tell is in the log: `@supabase/supabase-js` prints a "Node.js 20
 and below are deprecated" warning on every boot.
 
-Everything runs under one `pm2` daemon as **root**, and nginx fronts all of it.
+**Each app runs as its own unprivileged user, under its own `pm2`** (since the
+2026-11-30 hardening): Eventsli as `eventsli` (systemd unit `pm2-eventsli`),
+fancy as `fancy` (`pm2-fancy`). Neither user has a password or sudo. A
+remote-code bug in a dependency therefore lands in one app's directory, not as
+root on the whole box. nginx fronts all of it, and Cloudflare fronts nginx (§6).
+
+So **as root, `pm2 list` shows no apps.** Use
+`sudo -u eventsli -H pm2 list` (or `… pm2 logs`, `… pm2 describe`). Deploy with
+`deploy-eventsli` (see "Updating"), never by building or reloading as root.
 
 Four things follow, and each is a command this guide deliberately does **not**
 contain:
@@ -39,37 +47,34 @@ contain:
   hostname with `444`. Leave it — it is why hitting the bare IP closes the
   connection. The box-wide settings in `conf.d/` and `snippets/` (§6) are
   shared by every site too.
-- **No new system user.** `pm2` already runs as root for the other apps. A
-  separate user would need a second pm2 daemon and its own startup unit.
-  Consistency with the box wins; the honest cost is that a remote-code bug in a
-  dependency lands as root rather than in one directory.
+- **No app processes under root's `pm2`.** Root's `pm2` daemon still exists
+  (it only runs its log rotator). Starting or reloading `ecosystem.config.js`
+  as root would launch a second copy that fights the `eventsli` user's copy for
+  ports 3100/5100.
 
 ---
 
 ## Before you touch the server
 
-### 1. Point the DNS back at this box
+### 1. DNS lives on Cloudflare
 
-`eventsli.com` currently resolves to `2.57.91.91` — **Hostinger's parking page**
-(`Server: hcdn`), not this VPS. Nothing works until that changes.
-
-In **hPanel → Domains → eventsli.com → DNS**. These are records in a web form,
-not shell commands:
+Since 2026-11-30 the domain's nameservers are Cloudflare's
+(`kevin.ns.cloudflare.com`, `sreeni.ns.cloudflare.com`); the registration stays
+at Hostinger. **Edit DNS in the Cloudflare dashboard (or `cf dns records …`),
+not in hPanel** — hPanel's DNS page no longer does anything. The site records:
 
 ```
-Type   Name    Value
-A      @       187.77.1.72
-A      www     187.77.1.72
+Type    Name   Value          Proxy
+A       @      187.77.1.72    Proxied (orange)
+CNAME   www    eventsli.com   Proxied (orange)
 ```
 
-If the domain has Hostinger **CDN** or **website parking** on, turn it off —
-port 80 must reach this box directly or certificate renewal fails.
+Mail records (MX to Hostinger, SPF, DMARC, and the `brevo1/2` and
+`hostingermail-a/b/c` DKIM CNAMEs) are **DNS only (grey)** — a proxied mail
+record breaks delivery or signing. See §6 "Cloudflare" for the rest.
 
-Confirm before step 6:
-
-```bash
-dig +short eventsli.com        # must print 187.77.1.72
-```
+Because the site is proxied, `dig +short eventsli.com` prints Cloudflare
+addresses, not `187.77.1.72`. That is correct.
 
 ### 2. The Stripe live webhooks — TWO endpoints (TECH-AUDIT-LOG T-074)
 
@@ -109,8 +114,9 @@ Doing this **before** step 3 means writing `.env` once. After means writing it
 twice, with a reload in between:
 
 ```bash
-nano /var/www/eventsli/backend/.env
-pm2 reload eventsli-backend --update-env
+nano /var/www/eventsli/backend/.env      # as root is fine; keep it eventsli-owned, mode 600
+chown eventsli:eventsli /var/www/eventsli/backend/.env && chmod 600 /var/www/eventsli/backend/.env
+sudo -u eventsli -H pm2 reload eventsli-backend --update-env
 ```
 
 ---
@@ -130,7 +136,7 @@ tests. `frontend/vitest.config.mjs` now switches that off when it finds
 Node 25+, measured on Node 26 (747/747), but the production build and the API
 have only ever been run on 22.
 
-Install with `nvm` so the system node stays 20 for `fancy` and `roya`:
+Install with `nvm` so the system node stays 20 for `fancy`:
 
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.1/install.sh | bash
@@ -138,35 +144,54 @@ export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh"
 nvm install 22
 ```
 
-Then expose it at a **stable** path. `ecosystem.config.js` looks for exactly this
-symlink and falls back to pm2's own interpreter when it is absent, so the
-version-specific nvm path never has to be committed:
+Then copy it to `/opt` and expose it at a **stable** path. The app runs as the
+`eventsli` user, which cannot read `/root` (mode 700), so the nvm path under
+`/root/.nvm` is not usable as the interpreter. `ecosystem.config.js` looks for
+exactly this symlink and falls back to pm2's own interpreter when it is absent,
+so no version-specific path is committed:
 
 ```bash
-ln -sfn "$(nvm which 22)" /usr/local/bin/node22
+V=$(nvm version 22)                                   # e.g. v22.23.2
+cp -a "$NVM_DIR/versions/node/$V" /opt/node-$V && chown -R root:root /opt/node-$V
+ln -sfn /opt/node-$V/bin/node /usr/local/bin/node22
 /usr/local/bin/node22 -v          # expect v22.x
 ```
+
+On this box: `/opt/node-v22.23.2`. `deploy-eventsli` builds with the same copy
+(`PATH=/opt/node-v22.23.2/bin:…`), so build and runtime never disagree. After
+upgrading Node 22, update the symlink **and** that `PATH` line in
+`/usr/local/sbin/deploy-eventsli`.
 
 Confirm nothing moved for the other projects:
 
 ```bash
 node -v                            # still v20.20.2
-pm2 list                           # fancy and roya still online
+sudo -u fancy -H pm2 list          # fancy still online
 ```
 
 ---
 
 ## 2. The code
 
-```bash
-mkdir -p /var/www/eventsli
-git clone https://github.com/gooamr88-pixel/eventsli.git /var/www/eventsli
-cd /var/www/eventsli
+The app gets its own user. No password, no sudo; a shell only so `sudo -u` and
+pm2's startup unit work:
 
-# npm from the Node 22 install, so anything native builds against the right ABI
-export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh" && nvm use 22
-npm install
-mkdir -p logs
+```bash
+useradd --system --create-home --home-dir /home/eventsli --shell /bin/bash eventsli
+passwd -l eventsli
+```
+
+Clone as root (root holds the GitHub access), then hand the tree to the user
+and install as the user, with the `/opt` Node 22:
+
+```bash
+git clone https://github.com/gooamr88-pixel/eventsli.git /var/www/eventsli
+git config --global --add safe.directory /var/www/eventsli   # root pulls into a tree it doesn't own
+mkdir -p /var/www/eventsli/logs
+chown -R eventsli:eventsli /var/www/eventsli
+
+sudo -u eventsli -H env PATH=/opt/node-v22.23.2/bin:/usr/local/bin:/usr/bin:/bin \
+  bash -c 'cd /var/www/eventsli && npm install'
 ```
 
 ---
@@ -300,6 +325,7 @@ NEXT_PUBLIC_GOOGLE_CLIENT_ID=652713460612-t771u7c092ci6i1dcilfcif8t63c3oe5.apps.
 ```
 
 ```bash
+chown eventsli:eventsli /var/www/eventsli/backend/.env /var/www/eventsli/frontend/.env
 chmod 600 /var/www/eventsli/backend/.env /var/www/eventsli/frontend/.env
 ```
 
@@ -324,9 +350,9 @@ Schema lives in `supabase/migrations/`, applied in filename order — from the
 Supabase SQL editor, or here:
 
 ```bash
-cd /var/www/eventsli/backend
-node scripts/apply-migration.js ../supabase/migrations/<file>.sql
-node scripts/verify-schema.js      # reports what the live DB actually has
+cd /var/www/eventsli/backend      # as root is fine: these scripts only read .env and talk to Supabase
+node22 scripts/apply-migration.js ../supabase/migrations/<file>.sql
+node22 scripts/verify-schema.js      # reports what the live DB actually has
 ```
 
 **Pending for the 2026-10-15 release:** `20261015090000_more_event_categories.sql`
@@ -343,25 +369,42 @@ version); `config.toml` and CI were on 16 until this release.
 
 ## 5. Build and start
 
-```bash
-cd /var/www/eventsli
-export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh" && nvm use 22
+Everything as the `eventsli` user, with its own pm2:
 
-npm run build --workspace=frontend
-pm2 start ecosystem.config.js
-pm2 save
+```bash
+sudo -u eventsli -H env PATH=/opt/node-v22.23.2/bin:/usr/local/bin:/usr/bin:/bin bash -c '
+  cd /var/www/eventsli
+  npm run build --workspace=frontend
+  pm2 start ecosystem.config.js
+  pm2 save'
 ```
 
-`pm2 startup` is already configured on this box for the other apps, so `pm2 save`
-is enough to bring Eventsli back after a reboot.
+Then, once, the boot unit for that user's pm2 (as root), plus its log rotator:
+
+```bash
+pm2 startup systemd -u eventsli --hp /home/eventsli     # creates + enables pm2-eventsli.service
+sudo -u eventsli -H pm2 install pm2-logrotate
+sudo -u eventsli -H pm2 set pm2-logrotate:max_size 10M
+sudo -u eventsli -H pm2 set pm2-logrotate:retain 14
+sudo -u eventsli -H pm2 set pm2-logrotate:compress true
+sudo -u eventsli -H pm2 save
+```
+
+Prove the unit really brings it back (a ~3 s blip), instead of trusting it
+until the next reboot:
+
+```bash
+sudo -u eventsli -H pm2 kill && systemctl start pm2-eventsli
+systemctl is-active pm2-eventsli && sudo -u eventsli -H pm2 list
+```
 
 Check before touching nginx:
 
 ```bash
-pm2 list                                  # the 4 existing + 3 new, all online
+sudo -u eventsli -H pm2 list              # eventsli-backend + eventsli-frontend online
 curl -s 127.0.0.1:5100/api/v1/public/event-categories | head -c 200
 curl -sI 127.0.0.1:3100 | head -1
-pm2 logs eventsli-backend --lines 30 --nostream
+sudo -u eventsli -H pm2 logs eventsli-backend --lines 30 --nostream
 # Both must show 127.0.0.1, never * or 0.0.0.0 — loopback only, nginx is the
 # one way in (HOST and -H 127.0.0.1 in ecosystem.config.js).
 ss -tlnp | grep -E ':(3100|5100) '
@@ -459,6 +502,7 @@ server {
     # The gate's service worker. Never cached by a proxy, or a tablet at a door
     # keeps running last month's build with no way to update it.
     location = /gate-sw.js {
+        proxy_hide_header Cache-Control;   # Next sends its own; keep only the no-store below
         proxy_pass http://127.0.0.1:3100;
         add_header Cache-Control "no-cache, no-store, must-revalidate";
     }
@@ -592,6 +636,54 @@ nginx -t && systemctl reload nginx
 `nginx -t` checks **every** site on the box. If it fails nothing reloads and the
 other projects keep serving — which is why it runs before the reload, not after.
 
+### Cloudflare (in front of nginx since 2026-11-30)
+
+All three domains on the box (eventsli.com, fancyrsvp.com,
+luzenarestaurant.com) are Cloudflare zones on the free plan. Visitors connect
+to the nearest Cloudflare city; static files are served from there; pages and
+`/api/` are passed through to this box. Manage it in the dashboard or with the
+`cf` CLI (`cf dns records list -z eventsli.com`, `cf zones settings get … -z …`).
+
+**Zone settings — each one matters:**
+
+| Setting | Value | Why |
+|---|---|---|
+| SSL/TLS mode | **Full (strict)** | Cloudflare → origin is HTTPS against the real Let's Encrypt certificate |
+| Always Use HTTPS | **Off** | nginx already redirects; off keeps `/.well-known/acme-challenge/` on plain HTTP so certbot renewal works through the proxy (dry-run verified) |
+| Minimum TLS | 1.2 | |
+| **Rocket Loader** | **Off** | It rewrites `<script>` tags — breaks the CSP nonce: page renders, nothing works |
+| **Email Address Obfuscation** | **Off** | Injects a script without the nonce — CSP violation on every page with an address |
+| **Bot Fight Mode** | **Off** | Challenges non-browser clients: the check-in app, Stripe webhooks |
+| HTTP/3, Brotli | On | |
+| Smart Tiered Cache | On | A far edge fetches a cold file from a nearer Cloudflare tier, not from Boston |
+| Caching of HTML | Default (not cached) | Every page carries a per-request CSP nonce; it must never be cached. Verified: `cf-cache-status: DYNAMIC`, nonce differs per request |
+
+**WAF custom rule** (Security → WAF → Custom rules): *"API clients: no browser
+challenges"* — `starts_with(http.request.uri.path, "/api/")` → **Skip** →
+Browser Integrity Check + Security Level. Without it a door tablet or Stripe on
+a low-reputation IP can be served an HTML challenge instead of JSON. Same rule
+on fancyrsvp.com.
+
+**Real visitor IPs.** `/etc/nginx/conf.d/cloudflare-realip.conf` lists every
+Cloudflare range as `set_real_ip_from` and sets
+`real_ip_header CF-Connecting-IP;`. That keeps `$remote_addr` the visitor's
+address, so rate limits, fail2ban, `X-Forwarded-For` to the API and the access
+logs all see real clients. Only Cloudflare's ranges are trusted, so the header
+cannot be forged from elsewhere. The list
+(https://www.cloudflare.com/ips/) changes rarely; re-check it every few months.
+fail2ban still reads real IPs from the logs, but its firewall bans cannot stop
+traffic arriving via Cloudflare — the nginx rate limits still apply per visitor.
+
+**Moving a domain onto Cloudflare — the order that avoids an outage:**
+1. Create the zone; recreate every record (`cf dns records scan-trigger` +
+   `scan-list` finds ones you missed — it found three Hostinger DKIM records and
+   `autoconfig` here). Mail records grey.
+2. Keep the **site** records grey (DNS only) at first.
+3. Switch nameservers in hPanel. Wait for zone `active` **and**
+   `cf ssl verification get` → `certificate_status: active`.
+4. Only then turn the site records orange. Proxying before the edge
+   certificate exists serves TLS errors for those minutes.
+
 ---
 
 ## 7. Verify
@@ -649,29 +741,46 @@ Then in a browser with devtools open:
 
 ## Updating
 
+Apply migrations first (§4), then, as root:
+
 ```bash
-cd /var/www/eventsli
-export NVM_DIR="$HOME/.nvm" && . "$NVM_DIR/nvm.sh" && nvm use 22
-git pull
-npm install
-npm run build --workspace=frontend
-pm2 reload ecosystem.config.js --update-env
-pm2 logs eventsli-backend --lines 30 --nostream
+deploy-eventsli
 ```
 
-`reload`, not `restart` — workers are replaced one at a time, so requests in
-flight are not dropped. Rebuild after changing any `NEXT_PUBLIC_*`. Apply
-migrations **before** reloading.
+`/usr/local/sbin/deploy-eventsli` does, in order: `git pull --ff-only` **as
+root** (root holds the GitHub access) → `chown -R eventsli:` the tree → as the
+`eventsli` user with the `/opt` Node 22: `npm install`, `npm run build
+--workspace=frontend`, `pm2 reload ecosystem.config.js --update-env`, `pm2
+save` → curls the API and the site over loopback.
+
+**Never build or reload as root.** A root build leaves a root-owned `.next/`;
+the site (running as `eventsli`) then cannot write its page cache —
+`EACCES` in `frontend-error.log`, stale pages. And root's pm2 has no Eventsli
+apps, so `pm2 reload ecosystem.config.js` as root *starts a second copy*. If it
+happened: `chown -R eventsli:eventsli /var/www/eventsli`, `pm2 delete
+eventsli-backend eventsli-frontend` (as root), `pm2 save`.
+
+Both Eventsli processes are fork mode, where pm2's `reload` is effectively a
+restart: expect a gap of a few seconds (Cloudflare shows its error page to
+anyone who hits it). Rebuild after changing any `NEXT_PUBLIC_*`. When `args` or `env` change in
+`ecosystem.config.js`, `reload` does not pick them up — do
+`sudo -u eventsli -H bash -c 'cd /var/www/eventsli && pm2 delete eventsli-backend eventsli-frontend && pm2 start ecosystem.config.js && pm2 save'`
+(a few seconds' gap).
 
 ### Rolling back
 
 ```bash
 cd /var/www/eventsli
 git log --oneline -5
-git checkout <previous-sha>
-npm install && npm run build --workspace=frontend
-pm2 reload ecosystem.config.js --update-env
+git checkout <previous-sha>            # as root
+chown -R eventsli:eventsli /var/www/eventsli
+sudo -u eventsli -H env PATH=/opt/node-v22.23.2/bin:/usr/local/bin:/usr/bin:/bin bash -c '
+  cd /var/www/eventsli && npm install && npm run build --workspace=frontend &&
+  pm2 reload ecosystem.config.js --update-env'
 ```
+
+`deploy-eventsli` refuses to pull while on a detached checkout; `git checkout
+main` before the next normal deploy.
 
 A migration does not roll back with the code. If the release had one, decide
 deliberately whether to reverse it.
@@ -733,5 +842,10 @@ echo '/swapfile none swap sw 0 0' >> /etc/fstab
 | Rate limits trip immediately | `X-Forwarded-For` missing from the nginx block |
 | Real visitors get `429 Too Many Requests` from nginx | The box-wide nginx limits (§6) are too tight for that traffic — e.g. a whole venue behind one IP. Raise `rate`/`burst`; an IP with 50 × 429 in a minute is also banned by fail2ban for 10 min (`fail2ban-client set nginx-429 unbanip <ip>`) |
 | `EADDRINUSE` on start | Something else took 3100/5100 — `ss -tlnp \| grep -E ':(3100\|5100)'` |
-| pm2 starts on the wrong Node | `/usr/local/bin/node22` is missing, so `ecosystem.config.js` fell back to pm2's interpreter. Recreate the symlink, `pm2 delete eventsli-backend eventsli-frontend`, start again |
-| Certificate renewal fails | DNS is not pointing here. `dig +short eventsli.com` must be `187.77.1.72` |
+| pm2 starts on the wrong Node | `/usr/local/bin/node22` is missing or points into `/root/.nvm` (unreadable to the `eventsli` user), so `ecosystem.config.js` fell back to pm2's interpreter. Point it at `/opt/node-v22.*/bin/node`, then as `eventsli`: `pm2 delete eventsli-backend eventsli-frontend && pm2 start ecosystem.config.js && pm2 save` |
+| `pm2 list` (as root) shows no Eventsli | Expected — it runs under its own user: `sudo -u eventsli -H pm2 list` |
+| `EACCES` / `permission denied` in the logs, pages not refreshing | Something was built or pulled as root without the chown. `chown -R eventsli:eventsli /var/www/eventsli`, reload as `eventsli`. Use `deploy-eventsli` |
+| `EADDRINUSE` right after a deploy | Root's pm2 started a second copy (`pm2 reload/start ecosystem.config.js` as root). As root: `pm2 delete eventsli-backend eventsli-frontend && pm2 save` |
+| Cloudflare error page (`52x`) | Cloudflare cannot reach nginx or nginx cannot reach the app: `sudo -u eventsli -H pm2 list`, `curl -sI 127.0.0.1:3100`, `nginx -t`. A `525/526` means the origin certificate is missing or expired (`certbot certificates`) |
+| Certificate renewal fails | `certbot renew --dry-run --cert-name eventsli.com`. Behind Cloudflare it needs **Always Use HTTPS = Off** in the zone so the HTTP-01 challenge reaches nginx on port 80 |
+| Door tablet or Stripe gets HTML instead of JSON | The Cloudflare WAF skip rule for `/api/` is missing or disabled, or Bot Fight Mode was turned on (§6 Cloudflare) |
