@@ -30,7 +30,7 @@ board, 18 frames).
 | `(tabs)/tickets` | My Tickets: Upcoming / Past, a paper ticket per order on its event's cover | `/tickets` |
 | `(tabs)/profile` | Profile: who, upcoming / saved / attended, the menu | `/tickets`, `/me/saved-events/ids` |
 | `event/[slug]` | The event: cover, when/where, countdown, About, seat-map preview, ticket types, extras, Getting there, organizer, Select Tickets / Notify me | `/public/events/:slug`, `/seat-map`, `/notify` |
-| `event/[slug]/seats` | Seating Map: the organizer's floor plan to pan, pinch and tap (the website's own geometry, `src/seating`); ticket-type chips; whole tables; a List view for screen readers | `/public/events/:slug/seat-map`, `/hold` |
+| `event/[slug]/seats` | Seating Map: the organizer's floor plan to pan, pinch and tap (the website's own geometry, `src/seating`); ticket-type chips; whole tables; no seat list (map only); a cube button shows the venue in 3D and 360° — the website's own view in a web view (`Room3DView`, page `/app-view/room/[slug]`) | `/public/events/:slug/seat-map`, `/hold` |
 | `event/[slug]/tickets` | Select Tickets (general admission): a quantity per type | `/public/events/:slug`, `/hold` |
 | `checkout/[reservationId]` | Checkout: hold ring, the server's itemised quote, add-ons, promo code, details, a name per ticket, "whose guest", policies, terms + typed signature, Pay Now | `/quote`, `/addons`, `/promo`, `/checkout`, `/claim`, `/checkout/:sessionId` |
 | `checkout/confirmed` | Booking Confirmed | — |

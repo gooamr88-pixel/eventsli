@@ -4,13 +4,15 @@
  * 2D · 3D · 360° — the three ways to look at one room. A radio group, because
  * exactly one is on: arrow keys move between them, as a screen reader expects.
  */
-const VIEWS = [
+const ALL = [
   { key: '2d', label: '2D', hint: 'Seat map' },
   { key: '3d', label: '3D', hint: 'The venue in 3D' },
   { key: '360', label: '360°', hint: 'The view from a seat' },
 ];
 
-export default function ViewSwitch({ value, onChange, label = 'How to view the venue' }) {
+export default function ViewSwitch({ value, onChange, label = 'How to view the venue', views = null }) {
+  // The phone app's 3D page offers 3D and 360° only (VenueExperience `views`).
+  const VIEWS = views ? ALL.filter((v) => views.includes(v.key)) : ALL;
   const onKey = (e) => {
     const i = VIEWS.findIndex((v) => v.key === value);
     const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0;

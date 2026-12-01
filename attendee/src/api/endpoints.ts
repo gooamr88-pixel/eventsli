@@ -1,7 +1,7 @@
 import { api, request } from './client';
 import type {
   AppNotification, AppSession, Breakdown, Category, CheckoutResult, City, EventCard, EventDetail,
-  Hold, NearAnswer, Order, OrganizerPage, Quote, SeatMap,
+  Hold, NearAnswer, Order, OrganizerPage, Quote, SeatMap, Sponsor,
 } from './types';
 
 /**
@@ -13,7 +13,12 @@ import type {
 
 export type EventQuery = {
   q?: string;
+  /** The venue's name only (2026-12-02). */
+  venue?: string;
   city?: string;
+  country?: string;
+  /** Tickets sold here only — the website's "Tickets on sale". */
+  onSale?: boolean;
   category?: string;
   from?: string;
   to?: string;
@@ -34,6 +39,9 @@ export const categories = () =>
   api<{ categories: string[]; labelled: Category[] }>('/public/event-categories').then((d) => d.labelled);
 
 export const cities = () => api<{ cities: City[] }>('/public/cities').then((d) => d.cities);
+
+/** Eventsli's own sponsors, the ones the website's homepage shows. */
+export const sponsors = () => api<{ sponsors: Sponsor[] }>('/public/sponsors').then((d) => d.sponsors);
 
 export const eventsNear = (lat: number, lng: number) =>
   api<NearAnswer>('/public/events/near', { query: { lat, lng, limit: 24 } });

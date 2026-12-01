@@ -76,7 +76,7 @@ See `docs/ANDROID-OPEN-SEATING-DEVICE-TEST.md`.
 - app:
   - `attendee/src/api/endpoints.ts`, `attendee/src/api/types.ts`
   - `attendee/src/app/event/[slug]/seats.tsx`
-  - `attendee/src/seating/{model.ts, SeatMapView.tsx, SeatList.tsx}`
+  - `attendee/src/seating/{model.ts, SeatMapView.tsx}`
   - new `places.ts` and `PlacesSheet.tsx`
   - new `attendee/test/openSeating.test.tsx`
 

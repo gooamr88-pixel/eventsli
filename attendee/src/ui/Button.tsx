@@ -53,7 +53,8 @@ export function Button({
     >
       <View style={styles.row}>
         {busy ? <ActivityIndicator color={p.fg} /> : icon ? <Icon name={icon} size={size === 'sm' ? 17 : 20} color={p.fg} /> : null}
-        <Text variant={size === 'sm' ? 'small' : 'label'} weight="bold" color={p.fg} numberOfLines={1}>{label}</Text>
+        {/* Two lines at the largest text sizes, rather than a label cut to "Show 12 ev…". */}
+        <Text variant={size === 'sm' ? 'small' : 'label'} weight="bold" color={p.fg} numberOfLines={2} align="center" style={{ flexShrink: 1 }}>{label}</Text>
         {iconRight && !busy ? <Icon name={iconRight} size={size === 'sm' ? 17 : 20} color={p.fg} /> : null}
       </View>
     </Pressy>
@@ -82,7 +83,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  small: { minHeight: 42, borderRadius: 999, paddingHorizontal: space.lg },
+  small: { minHeight: 44, borderRadius: 999, paddingHorizontal: space.lg },
   off: { opacity: 0.45 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
 });

@@ -187,6 +187,16 @@ async function listEvents(req, res, next, { phraseSearch = false } = {}) {
       // A teaser's address is not public yet, so it matches by city only.
       if (safeCity) step((q) => q.or(`city.ilike.${safeCity},and(coming_soon.eq.false,venue_address.ilike.%${safeCity}%)`));
     }
+    /**
+     * VENUE (owner, 2026-12-02: the app's filters are "date, location,
+     * country, name, venue"). The venue's name containing the words. `q`
+     * already matches venue names among titles; this one matches ONLY the
+     * venue, so "name: Adel" and "venue: Golden Tree" can be asked together.
+     */
+    if (req.query.venue) {
+      const safeVenue = safeSearch(req.query.venue);
+      if (safeVenue) step((q) => q.ilike('venue_name', `%${safeVenue}%`));
+    }
     if (req.query.from) step((q) => q.gte('starts_at', new Date(req.query.from).toISOString()));
     if (req.query.to) step((q) => q.lte('starts_at', new Date(req.query.to).toISOString()));
 
@@ -727,7 +737,7 @@ function isPastRow(e) {
  * the one the homepage already lists. Leaving private events out here showed
  * "Saved events (2)" over an empty page when both saves were private.
  */
-const PRIVATE_REVEALING_FILTERS = Object.freeze(['q', 'city', 'country', 'category', 'maxPrice', 'onSale']);
+const PRIVATE_REVEALING_FILTERS = Object.freeze(['q', 'city', 'venue', 'country', 'category', 'maxPrice', 'onSale']);
 
 /**
  * A private event as a LISTING shows it (owner, 2026-11-23): its name, its

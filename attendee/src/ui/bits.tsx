@@ -158,15 +158,18 @@ export function Chip({ label, active, onPress, icon, dot, tone = 'accent', outli
 }) {
   const on = tone === 'highlight' ? styles.chipOnHighlight : styles.chipOn;
   const ink = active ? (tone === 'highlight' ? colors.onHighlight : colors.onAccent) : outline ? colors.accent : colors.text;
+  // ACCESSIBLE FOR EVERYONE (owner, 2026-12-02): 44 points tall, and a chosen
+  // chip carries a tick — colour is never the only sign of a choice.
   return (
     <Pressable
       accessibilityRole="button"
       accessibilityState={{ selected: active }}
+      accessibilityLabel={count !== undefined ? `${label}, ${count}` : label}
       onPress={() => { haptic.select(); onPress(); }}
-      style={({ pressed }) => [styles.chip, active ? on : outline ? styles.chipOutline : styles.chipOff, pressed && !active && { opacity: 0.7 }]}
+      style={({ pressed }) => [styles.chip, active ? on : outline ? styles.chipOutline : styles.chipOff, pressed && !active && { backgroundColor: colors.bgSunken }]}
     >
-      {dot ? <View style={[styles.chipDot, { backgroundColor: dot }]} /> : null}
-      {icon ? <Icon name={icon} size={15} color={ink} /> : null}
+      {active ? <Icon name="tick" size={15} color={ink} strokeWidth={2.6} /> : dot ? <View style={[styles.chipDot, { backgroundColor: dot }]} /> : null}
+      {icon && !active ? <Icon name={icon} size={15} color={ink} /> : null}
       <Text variant="small" weight="semibold" color={ink}>{label}</Text>
       {count !== undefined ? <View style={styles.chipCount}><Text variant="caption" weight="semibold" color={colors.muted}>{count}</Text></View> : null}
     </Pressable>
@@ -227,12 +230,12 @@ export function Stepper({ value, min = 0, max, onChange, label }: {
         if (e.nativeEvent.actionName === 'decrement' && value > min) onChange(value - 1);
       }}
     >
-      <Pressable accessibilityElementsHidden importantForAccessibility="no" disabled={value <= min} onPress={() => change(value - 1)} hitSlop={10}
+      <Pressable accessibilityElementsHidden importantForAccessibility="no" disabled={value <= min} onPress={() => change(value - 1)} hitSlop={6}
         style={[styles.stepButton, value <= min && styles.off]}>
         <Icon name="minus" size={18} strokeWidth={2.4} />
       </Pressable>
       <Text variant="label" weight="bold" style={styles.stepValue} align="center">{value}</Text>
-      <Pressable accessibilityElementsHidden importantForAccessibility="no" disabled={value >= max} onPress={() => change(value + 1)} hitSlop={10}
+      <Pressable accessibilityElementsHidden importantForAccessibility="no" disabled={value >= max} onPress={() => change(value + 1)} hitSlop={6}
         style={[styles.stepButton, value >= max && styles.off]}>
         <Icon name="plus" size={18} strokeWidth={2.4} />
       </Pressable>
@@ -288,10 +291,10 @@ export function ListRow({ icon, label, detail, sub, onPress, right, danger = fal
     <>
       <Icon name={icon} size={24} color={ink} />
       <View style={{ flex: 1 }}>
-        <Text variant="label" weight="semibold" color={ink} numberOfLines={1} style={styles.rowLabel}>{label}</Text>
-        {sub ? <Text variant="caption" color={colors.muted} numberOfLines={1}>{sub}</Text> : null}
+        <Text variant="label" weight="semibold" color={ink} numberOfLines={2} style={styles.rowLabel}>{label}</Text>
+        {sub ? <Text variant="caption" color={colors.muted} numberOfLines={2}>{sub}</Text> : null}
       </View>
-      {detail ? <Text variant="small" color={colors.muted} numberOfLines={1} style={styles.rowDetail}>{detail}</Text> : null}
+      {detail ? <Text variant="small" color={colors.muted} numberOfLines={2} style={styles.rowDetail}>{detail}</Text> : null}
       {right}
       {onPress && chevron && !right ? <Icon name="chevronRight" size={18} color={colors.subtle} /> : null}
     </>
@@ -332,7 +335,7 @@ export function Badge({ label, tone = 'accent', icon }: { label: string; tone?: 
 
 export function Loading({ style }: { style?: StyleProp<ViewStyle> }) {
   return (
-    <View style={[styles.state, style]} accessibilityLabel="Loading">
+    <View style={[styles.state, style]} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
       <ActivityIndicator color={colors.accent} size="large" />
     </View>
   );
@@ -340,9 +343,9 @@ export function Loading({ style }: { style?: StyleProp<ViewStyle> }) {
 
 export function Failed({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <Animated.View entering={FadeIn.duration(220)} style={styles.state}>
+    <Animated.View entering={FadeIn.duration(220)} style={styles.state} accessibilityLiveRegion="polite">
       <Icon name="alert" size={36} color={colors.muted} />
-      <Text variant="title" align="center">Something went wrong</Text>
+      <Text variant="title" align="center" accessibilityRole="header">Something went wrong</Text>
       <Text variant="small" color={colors.muted} align="center" style={styles.stateBody}>{message}</Text>
       {onRetry ? <Button label="Try again" variant="secondary" onPress={onRetry} style={styles.stateButton} /> : null}
     </Animated.View>
@@ -356,7 +359,7 @@ export function Empty({ icon, title, body, action, onAction, secondary, onSecond
   return (
     <Animated.View entering={FadeIn.duration(220)} style={styles.state}>
       <View style={styles.emptyIcon}><Icon name={icon} size={34} color={colors.accent} /></View>
-      <Text variant="title" align="center">{title}</Text>
+      <Text variant="title" align="center" accessibilityRole="header">{title}</Text>
       {body ? <Text variant="small" color={colors.muted} align="center" style={styles.stateBody}>{body}</Text> : null}
       {action && onAction ? <Button label={action} onPress={onAction} style={styles.stateButton} /> : null}
       {secondary && onSecondary ? <Button label={secondary} variant="ghost" onPress={onSecondary} /> : null}
@@ -389,7 +392,8 @@ const styles = StyleSheet.create({
   sideRight: { justifyContent: 'flex-end', gap: 2 },
   screenTitle: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52 },
 
-  iconButton: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  // 44 points: the smallest target Apple and Google allow (2026-12-02).
+  iconButton: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
   iconSoft: { backgroundColor: colors.bgSunken },
   iconGlass: { backgroundColor: 'rgba(17,16,24,0.35)' },
   iconOutline: { backgroundColor: colors.white, shadowColor: '#111018', shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
@@ -402,11 +406,11 @@ const styles = StyleSheet.create({
   sectionBar: { width: 5, alignSelf: 'stretch', borderRadius: 3, backgroundColor: colors.highlight },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   kickerDash: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.accent },
-  sectionAction: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 32 },
+  sectionAction: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
 
-  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, minHeight: 36, borderRadius: radius.pill },
+  chip: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: space.lg, minHeight: 44, borderRadius: radius.pill },
   chipOn: { backgroundColor: colors.accent },
-  chipOff: { backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  chipOff: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.border },
   chipOnHighlight: { backgroundColor: colors.highlight },
   chipOutline: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.accent },
   chipCount: { minWidth: 22, paddingHorizontal: 6, paddingVertical: 1, borderRadius: 999, backgroundColor: colors.bgSunken, alignItems: 'center' },
@@ -417,7 +421,7 @@ const styles = StyleSheet.create({
   heartOnDark: { backgroundColor: 'rgba(17,16,24,0.35)' },
 
   stepper: { flexDirection: 'row', alignItems: 'center', borderRadius: 12, backgroundColor: colors.bgSunken, paddingHorizontal: 4 },
-  stepButton: { width: 36, height: 38, alignItems: 'center', justifyContent: 'center' },
+  stepButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   stepValue: { minWidth: 28 },
   off: { opacity: 0.3 },
 
@@ -429,7 +433,7 @@ const styles = StyleSheet.create({
   groupTitle: { marginTop: space.lg, marginBottom: space.xs },
   rule: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.border, marginLeft: 38 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, minHeight: 58, paddingVertical: space.sm },
-  rowDetail: { maxWidth: 170 },
+  rowDetail: { maxWidth: 170, textAlign: 'right' },
   rowLabel: { fontSize: 16 },
 
   badge: { flexDirection: 'row', alignItems: 'center', gap: 4, alignSelf: 'flex-start', paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill },

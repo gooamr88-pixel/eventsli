@@ -49,6 +49,41 @@ export function priceBlock(e: Event): { label: string; value: string } | null {
   return { label: 'From', value: money(e.fromPriceCents, e.currency) };
 }
 
+/**
+ * WHAT A SCREEN READER HEARS FOR A CARD (2026-12-02): everything a sighted
+ * person reads on it — "Adel Ogla, Fri, Dec 11 · 9:00 PM, A Golden Tree
+ * Banquet, Tickets on sale, From USD 100" — not only the name and date.
+ */
+export function cardLabel(e: Event, place: string, time: string | null, distance?: string): string {
+  const tag = saleTag(e);
+  const price = priceBlock(e);
+  const priceWords = price && price.label !== 'Listing' && price.value !== 'Sold out' ? `${price.label} ${price.value}` : '';
+  return [
+    e.title,
+    e.comingSoon ? '' : [eventDay(e.startsAt, e.timezone), time].filter(Boolean).join(' · '),
+    distance || place,
+    tag?.label ?? '',
+    priceWords,
+  ].filter(Boolean).join(', ');
+}
+
+/**
+ * The heart sits INSIDE the card, and a screen reader treats the card as one
+ * button — so the heart was out of its reach. These give the card a "Save" /
+ * "Remove from saved" action of its own (swipe up or down on it with
+ * VoiceOver; the actions menu on TalkBack).
+ */
+export function cardActions(e: Event, saved: boolean, onPress: () => void, onHeart: () => void) {
+  const actions = e.isPrivate ? [] : [{ name: 'save', label: saved ? 'Remove from saved' : 'Save event' }];
+  return {
+    accessibilityActions: [{ name: 'activate' }, ...actions],
+    onAccessibilityAction: (ev: { nativeEvent: { actionName: string } }) => {
+      if (ev.nativeEvent.actionName === 'activate') onPress();
+      if (ev.nativeEvent.actionName === 'save') onHeart();
+    },
+  };
+}
+
 const TAG_ICON: Partial<Record<Kind, IconName>> = { 'on-sale': 'ticket', soon: 'bell', fast: 'trend', past: 'clock', private: 'lock' };
 
 /** The flyer, whole, over a blurred and darkened copy of itself (the site's phone rail). */
@@ -75,8 +110,8 @@ export function DateBadge({ iso, tz, big = false }: { iso: string; tz: string | 
   const d = dateBlock(iso, tz);
   return (
     <View style={[styles.badge, big && styles.badgeBig]}>
-      <Text style={[styles.badgeDay, big && styles.badgeDayBig]}>{d.day.padStart(2, '0')}</Text>
-      <Text style={[styles.badgeMonth, big && styles.badgeMonthBig]}>{d.month}</Text>
+      <Text style={[styles.badgeDay, big && styles.badgeDayBig]} maxFontSizeMultiplier={1.2}>{d.day.padStart(2, '0')}</Text>
+      <Text style={[styles.badgeMonth, big && styles.badgeMonthBig]} maxFontSizeMultiplier={1.2}>{d.month}</Text>
     </View>
   );
 }
@@ -113,7 +148,8 @@ export function SiteCard({ event: e, saved, onHeart, onPress, width, style, dist
   const time = listedTime(e.startsAt, e.timezone);
   const artSize = width ? width - 20 : 170;
   return (
-    <Pressy accessibilityRole="button" accessibilityLabel={`${e.title}, ${eventDay(e.startsAt, e.timezone)}${place ? `, ${place}` : ''}`}
+    <Pressy accessibilityRole="button" accessibilityLabel={`${cardLabel(e, place, time, distance)}${saved ? ", saved" : ""}`}
+      {...cardActions(e, saved, onPress, onHeart)}
       onPress={onPress} scale={0.97} style={[styles.card, width ? { width } : null, style]}>
       <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={artSize} style={styles.cardArt}>
         {!e.comingSoon ? <View style={styles.badgeAt}><DateBadge iso={e.startsAt} tz={e.timezone} /></View> : null}
@@ -160,7 +196,8 @@ export function ListCard({ event: e, saved, onHeart, onPress, distance }: {
   const time = listedTime(e.startsAt, e.timezone);
   const buyable = price && price.label !== 'Listing' && price.value !== 'Sold out';
   return (
-    <Pressy accessibilityRole="button" accessibilityLabel={`${e.title}, ${eventDay(e.startsAt, e.timezone)}${place ? `, ${place}` : ''}`}
+    <Pressy accessibilityRole="button" accessibilityLabel={`${cardLabel(e, place, time, distance)}${saved ? ", saved" : ""}`}
+      {...cardActions(e, saved, onPress, onHeart)}
       onPress={onPress} scale={0.98} style={styles.list}>
       <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={110} style={styles.listArt} />
       <View style={styles.listBody}>

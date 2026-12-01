@@ -43,6 +43,7 @@ import { primeAudio } from './stage/audioUnlock';
  * ─────────────────────────────────────────────────────────────────────────────
  */
 const NO_SET = new Set();
+const ALL_VIEWS = ['2d', '3d', '360'];
 
 export default function VenueExperience({
   tables: propTables = [], seats = [], zones = [], layout = null, tiers = [], currency = null,
@@ -70,8 +71,14 @@ export default function VenueExperience({
   // What the stage screen shows (the map API's `screenFeed`): the event's
   // cover, lineup, sponsors and times. Null: the screen shows the title.
   screenFeed = null,
+  // THE PHONE APP'S 3D (2026-12-01, /app-view/room): the app draws its own
+  // 2D map, so it asks for ['3d', '360'] only, opening on 3D. With no 2D to
+  // fall back to, a view that cannot draw calls `onNoView` instead; and
+  // `fullscreen={false}` drops ⤢, which an app's web view cannot honour.
+  views = ALL_VIEWS, initialView = '2d', onNoView = null, fullscreen = true,
 }) {
-  const [view, setView] = useState('2d');
+  const [view, setView] = useState(initialView);
+  const has2d = views.includes('2d');
   /**
    * A NEW "take me to these seats" request switches to the 2D map, where the
    * seats are chosen, and the canvas glides to them. Adjusted during render
@@ -80,7 +87,7 @@ export default function VenueExperience({
   const [seenFrame, setSeenFrame] = useState(frameRequest?.key ?? null);
   if (frameRequest && frameRequest.key !== seenFrame) {
     setSeenFrame(frameRequest.key);
-    if (view !== '2d') setView('2d');
+    if (view !== '2d' && has2d) setView('2d');
   }
   const [focusId, setFocusId] = useState(null);
   // The seat whose card is open over the 3D or 360° view. Separate from
@@ -164,7 +171,10 @@ export default function VenueExperience({
   // the organizer placed on the map.
   const hasScreen = (studio.scene.screens && zones.some((z) => z.kind === 'stage')) || zones.some((z) => z.kind === 'screen');
   // "Use the 2D map" when a 3D or 360° view cannot draw on this device.
-  const toMap = () => { setView('2d'); setHover(null); setPickId(null); setGoTo(null); setShowStatus(null); };
+  const toMap = () => {
+    if (!has2d) { onNoView?.(); return; }
+    setView('2d'); setHover(null); setPickId(null); setGoTo(null); setShowStatus(null);
+  };
   const model = useMemo(
     () => (in3d ? buildSceneModel({
       tables, seatsByTable, zones, scene: studio.scene, world,
@@ -347,6 +357,7 @@ export default function VenueExperience({
     <div ref={frameRef} className={`es-venuex ${frameClassName}`}>
       <div className="fx-row fx-row--between gap-2">
         <ViewSwitch
+          views={views}
           value={view}
           onChange={(v) => {
             // This tap is what lets the show's sound start by itself a moment
@@ -496,7 +507,9 @@ export default function VenueExperience({
             {view === '3d' && (
               <button type="button" className="es-iconbtn" onClick={() => controls.current?.reset()} aria-label="Reset the view">⟲</button>
             )}
-            <button type="button" className="es-iconbtn" onClick={toggleFullscreen} aria-label="Full screen">⤢</button>
+            {fullscreen && (
+              <button type="button" className="es-iconbtn" onClick={toggleFullscreen} aria-label="Full screen">⤢</button>
+            )}
           </div>
 
           {hover && !picked && (

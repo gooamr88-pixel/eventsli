@@ -249,7 +249,8 @@ export default function EventScreen() {
               <Block title="Sponsors">
                 <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md }}>
                   {e.sponsors.map((sp) => (
-                    <Pressable key={sp.id} disabled={!sp.linkUrl} onPress={() => sp.linkUrl && WebBrowser.openBrowserAsync(sp.linkUrl)} style={styles.sponsor} accessibilityLabel={sp.name}>
+                    <Pressable key={sp.id} disabled={!sp.linkUrl} onPress={() => sp.linkUrl && WebBrowser.openBrowserAsync(sp.linkUrl)} style={styles.sponsor}
+                      accessibilityRole={sp.linkUrl ? 'link' : 'image'} accessibilityLabel={sp.linkUrl ? `${sp.name}, sponsor website` : `${sp.name}, sponsor`}>
                       {sp.logoUrl ? <Image source={{ uri: imageUrl(sp.logoUrl, 120) ?? undefined }} style={styles.sponsorLogo} contentFit="contain" />
                         : <Text variant="small" weight="bold" align="center" numberOfLines={2}>{sp.name}</Text>}
                     </Pressable>
@@ -527,7 +528,7 @@ const styles = StyleSheet.create({
   cell: { flex: 1, alignItems: 'center', paddingVertical: space.md, borderRadius: 14, backgroundColor: colors.bgSunken },
   live: { flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.coral50 },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
-  more: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start' },
+  more: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 44 },
   thumb: { width: 64, height: 48, borderRadius: 8 },
   hair: { borderBottomWidth: hairline, borderBottomColor: colors.border },
   tier: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },

@@ -11,10 +11,13 @@ import type { EventCard } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
 import { useCategoryCovers } from '@/hooks/useCategoryCovers';
 import { useSaved } from '@/hooks/useSaved';
+import { countryName } from '@/lib/format';
+import { dateLabel, eventQueryFor, filterCount, fromParams, type Filters } from '@/lib/filters';
 import { approximatePosition, distanceText, positionIfAllowed } from '@/lib/location';
 import { Chip, Empty, Failed, IconButton, ScreenTitle } from '@/ui/bits';
 import { CategoryTile } from '@/ui/CategoryTile';
 import { EventPoster, EventRow } from '@/ui/EventCard';
+import { FilterSheet } from '@/ui/FilterSheet';
 import { Icon } from '@/ui/Icon';
 import { Container, useLayout } from '@/ui/layout';
 import { RowSkeleton, Skeleton } from '@/ui/motion';
@@ -25,14 +28,24 @@ const PAGE = 20;
 
 /**
  * Explore — the mockup's fourth frame: "Explore" with a search icon, the
- * chips (All, then the categories), and big photo tiles, two across. Choosing
+ * chips (All, Near me, then the categories), and big photo tiles, two across. Choosing
  * a chip or a tile, searching, or Near me shows the matching events as rows.
  *
  * Search waits for a pause in typing (350 ms), so a word is one request.
+ *
+ * FILTERS (owner, 2026-12-02): the sliders button opens the website's filters
+ * (FilterSheet — name, venue, city or address, country, date, category,
+ * tickets on sale). Home's filter button opens the same sheet and sends its
+ * choice here as `?filters=` (JSON, with a nonce so the same choice twice
+ * still applies). The name is the search box's text and the category is the
+ * chip's, so every way of setting them agrees; the rest are `extra`.
  */
+type Extra = Pick<Filters, 'venue' | 'place' | 'country' | 'when' | 'onSale'>;
+const NO_EXTRA: Extra = { venue: '', place: '', country: null, when: null, onSale: false };
+
 export default function Explore() {
   const insets = useSafeAreaInsets();
-  const params = useLocalSearchParams<{ category?: string; focus?: string; near?: string }>();
+  const params = useLocalSearchParams<{ category?: string; focus?: string; near?: string; filters?: string }>();
   const token = useToken();
   const city = useSession((s) => s.city);
   const { isSaved, flip } = useSaved();
@@ -45,13 +58,30 @@ export default function Explore() {
   const [q, setQ] = useState('');
   const [near, setNear] = useState<{ lat: number; lng: number } | null>(null);
   const [nearNote, setNearNote] = useState<string | null>(null);
+  const [extra, setExtra] = useState<Extra>(NO_EXTRA);
+  const [sheet, setSheet] = useState(false);
 
-  // Home opens this tab with ?category=, ?focus= or ?near=; followed when they CHANGE.
-  const [seen, setSeen] = useState<{ category?: string; focus?: string; near?: string }>({ category: params.category, focus: params.focus });
-  if (params.category !== seen.category || params.focus !== seen.focus || params.near !== seen.near) {
-    setSeen({ category: params.category, focus: params.focus, near: params.near });
+  /** Everything the filter sheet set, at once (from the sheet, or from Home). */
+  const applyFilters = (f: Filters) => {
+    const name = f.name.trim();
+    setText(name);
+    setQ(name);
+    setSearching(Boolean(name));
+    setCategory(f.category);
+    setExtra({ venue: f.venue.trim(), place: f.place.trim(), country: f.country, when: f.when, onSale: f.onSale });
+    setNear(null);
+    setNearNote(null);
+  };
+
+  // Home opens this tab with ?category=, ?focus=, ?near= or ?filters=; followed when they CHANGE.
+  const [seen, setSeen] = useState<{ category?: string; focus?: string; near?: string; filters?: string }>({ category: params.category, focus: params.focus });
+  if (params.category !== seen.category || params.focus !== seen.focus || params.near !== seen.near || params.filters !== seen.filters) {
+    setSeen({ category: params.category, focus: params.focus, near: params.near, filters: params.filters });
     if (params.category && params.category !== seen.category) { setCategory(params.category); setNear(null); }
     if (params.focus && params.focus !== seen.focus) setSearching(true);
+    if (params.filters && params.filters !== seen.filters) {
+      try { applyFilters(fromParams(JSON.parse(params.filters))); } catch { /* a malformed link: ignored */ }
+    }
   }
   // "See all" on Home's Near You: the nearby list straight away (location is
   // already allowed there, so this asks nothing).
@@ -67,13 +97,18 @@ export default function Explore() {
 
   const cats = useQuery({ queryKey: ['categories'], queryFn: categories, staleTime: 3_600_000 });
   const covers = useCategoryCovers();
-  const browsing = Boolean(category || q);
+  const extraOn = Boolean(extra.venue || extra.place || extra.country || extra.when || extra.onSale);
+  const browsing = Boolean(category || q || extraOn);
+  const current: Filters = { name: text, category, ...extra };
+  const applied = filterCount({ ...current, name: q });
 
   const list = useInfiniteQuery({
-    queryKey: ['events', 'explore', category, q, city?.city ?? null],
+    queryKey: ['events', 'explore', category, q, city?.city ?? null, extra],
     enabled: browsing && !near,
     initialPageParam: 1,
-    queryFn: ({ pageParam }) => listEvents({ category: category ?? undefined, q: q || undefined, city: city?.city, page: pageParam, limit: PAGE }, token),
+    // The same rule as the sheet's live count (eventQueryFor), so "Show 12
+    // events" opens these 12.
+    queryFn: ({ pageParam }) => listEvents({ ...eventQueryFor({ ...current, name: q }, city?.city), page: pageParam, limit: PAGE }, token),
     getNextPageParam: (last) => (last.pagination && last.pagination.page < last.pagination.totalPages ? last.pagination.page + 1 : undefined),
   });
   const nearby = useQuery({ queryKey: ['events', 'near', near?.lat, near?.lng], enabled: Boolean(near), queryFn: () => eventsNear(near!.lat, near!.lng) });
@@ -93,14 +128,30 @@ export default function Explore() {
   const cellW = columnWidth(n, space.lg);
   const tileCols = Math.max(2, columns(170, space.md));
   const tileW = columnWidth(tileCols, space.md);
-  const clear = () => { setCategory(null); setText(''); setNear(null); };
+  const clear = () => { setCategory(null); setText(''); setNear(null); setExtra(NO_EXTRA); };
+  // "This weekend · Canada · Venue “Golden Tree”" under the chips.
+  const extraWords = [
+    extra.when ? dateLabel(extra.when) : '',
+    extra.place,
+    extra.country ? countryName(extra.country) : '',
+    extra.venue ? `Venue “${extra.venue}”` : '',
+    extra.onSale ? 'Tickets on sale' : '',
+  ].filter(Boolean).join(' · ');
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
       <Container>
         <ScreenTitle
           title="Explore"
-          right={<IconButton icon={searching ? 'close' : 'search'} size={24} label={searching ? 'Close search' : 'Search'} onPress={() => { if (searching) { setText(''); setSearching(false); } else setSearching(true); }} />}
+          right={(
+            <View style={styles.headActions}>
+              <View>
+                <IconButton icon="sliders" size={22} label={applied ? `Filters, ${applied} on` : 'Filters'} onPress={() => setSheet(true)} />
+                {applied ? <View style={styles.badge} pointerEvents="none"><Text variant="caption" weight="bold" color={colors.onAccent}>{applied}</Text></View> : null}
+              </View>
+              <IconButton icon={searching ? 'close' : 'search'} size={24} label={searching ? 'Close search' : 'Search'} onPress={() => { if (searching) { setText(''); setSearching(false); } else setSearching(true); }} />
+            </View>
+          )}
         />
         {searching ? (
           <Animated.View entering={FadeIn.duration(160)} style={styles.search}>
@@ -122,14 +173,22 @@ export default function Explore() {
       </Container>
 
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]} style={{ flexGrow: 0 }}>
-        {/* As drawn: All, then the categories; Near me follows them. */}
+        {/* All, then Near me, then the categories. Near me sat after the last
+            category until 2026-12-02 — off the screen, so the owner read it as
+            missing ("Add the near me filter here also"); it is second now. */}
         <Chip label="All" active={!near && !category} onPress={() => { setNear(null); setCategory(null); }} />
+        <Chip label="Near me" icon="locate" active={Boolean(near)} onPress={() => { void findNear(); }} />
         {(cats.data ?? []).map((c) => (
           <Chip key={c.slug} label={c.label} active={!near && category === c.slug} onPress={() => { setNear(null); setCategory(c.slug); }} />
         ))}
-        <Chip label="Near me" icon="locate" active={Boolean(near)} onPress={() => { void findNear(); }} />
       </ScrollView>
       {nearNote ? <Container><Text variant="small" color={colors.warning} style={{ marginBottom: space.sm }}>{nearNote}</Text></Container> : null}
+      {extraOn && !near ? (
+        <Container style={styles.applied}>
+          <Text variant="small" color={colors.muted} numberOfLines={2} style={{ flex: 1 }} onPress={() => setSheet(true)}>{extraWords}</Text>
+          <Text variant="small" weight="semibold" color={colors.accent} accessibilityRole="button" onPress={() => setExtra(NO_EXTRA)}>Clear</Text>
+        </Container>
+      ) : null}
 
       {!browsing && !near ? (
         <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} showsVerticalScrollIndicator={false}>
@@ -165,18 +224,23 @@ export default function Explore() {
             <Empty
               icon="search"
               title={near ? 'Nothing near you yet' : 'No events found'}
-              body={near ? 'Try choosing a city instead.' : city ? `Nothing matches in ${city.city}.` : 'Try another word or category.'}
-              action={near ? 'Choose a city' : 'Show all'}
+              body={near ? 'Try choosing a city instead.' : extraOn ? 'Nothing matches these filters. Try fewer of them.' : city ? `Nothing matches in ${city.city}.` : 'Try another word or category.'}
+              action={near ? 'Choose a city' : extraOn ? 'Clear filters' : 'Show all'}
               onAction={near ? () => router.push('/city') : clear}
             />
           }
         />
       )}
+
+      <FilterSheet visible={sheet} initial={current} onClose={() => setSheet(false)} onApply={(f) => { applyFilters(f); setSheet(false); }} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  headActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
+  badge: { position: 'absolute', top: 2, right: 2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
+  applied: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.sm },
   root: { flex: 1, backgroundColor: colors.bg },
   search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, marginBottom: space.xs, paddingHorizontal: space.lg, borderRadius: 12, backgroundColor: colors.bgSunken },
   input: { flex: 1, fontFamily: fonts.regular, fontSize: 15, color: colors.text, paddingVertical: space.sm },

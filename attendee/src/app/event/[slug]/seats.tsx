@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useMemo, useState } from 'react';
-import { AccessibilityInfo, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +14,7 @@ import { useReservation } from '@/lib/reservation';
 import { buildModel, OPEN_SEAT, type MapSeat, type MapTable } from '@/seating/model';
 import { PlacesSheet } from '@/seating/PlacesSheet';
 import { placesCount, placesPrice, sellsPlaces, setPlaces, tableTitle, type Places } from '@/seating/places';
-import { SeatList } from '@/seating/SeatList';
+import { Room3DView } from '@/seating/Room3DView';
 import { SeatMapView } from '@/seating/SeatMapView';
 import { Empty, Failed, Header, IconButton } from '@/ui/bits';
 import { Button } from '@/ui/Button';
@@ -32,17 +32,25 @@ import { colors, space } from '@/ui/theme';
  *
  * Tapping a type in the legend picks those seats out and dims the rest; the
  * map itself never moves unless the person moves it (owner, 2026-11-19).
- * A table that can be booked whole is chosen by tapping the table. The List
- * button in the header shows the same seats as a list — and it is where the
- * screen opens when a screen reader is on.
+ * A table that can be booked whole is chosen by tapping the table. There is
+ * no seat list at all, not even for screen readers (owner, 2026-12-01: the
+ * map is enough).
  *
  * OPEN SEATING (2026-11-29): a table the organizer set to open seating is
  * booked by the place. Tapping it, or any of its chairs, opens a sheet that
  * asks how many guests (PlacesSheet); no seat there is chosen or shown, and
  * the places go in the same hold as any numbered seats elsewhere.
  *
+ * 3D (owner, 2026-12-01). The header's cube button swaps the 2D map for the
+ * venue in 3D and 360° — the website's own, in a web view (Room3DView). It is
+ * the same choice: a seat tapped in 3D goes through `onSeat` / `onTable`
+ * below, and Selected Seats, the legend and Continue stay as they are. Not on
+ * the web build, which has the website itself for that.
+ *
  * Continue HOLDS the choice (POST /hold) and opens the checkout.
  */
+const CAN_3D = Platform.OS !== 'web';
+const PRIVATE_TABLE = 'This table is private. Enter its password on the event’s seat page at eventsli.com to book it.';
 export default function Seats() {
   const { slug } = useLocalSearchParams<{ slug: string }>();
   const token = useToken();
@@ -53,15 +61,9 @@ export default function Seats() {
   const [places, setPlacesState] = useState<Places>([]);
   const [sheetFor, setSheetFor] = useState<string | null>(null);
   const [focus, setFocus] = useState<string | null>(null);
-  const [mode, setMode] = useState<'map' | 'list'>('map');
+  const [view, setView] = useState<'2d' | '3d'>('2d');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => {
-    // A browser's answer is not a screen reader's (react-native-web), so the web keeps the map.
-    if (Platform.OS === 'web') return;
-    AccessibilityInfo.isScreenReaderEnabled().then((on) => { if (on) setMode('list'); }).catch(() => undefined);
-  }, []);
 
   // The event page fetched this a moment ago (prefetch); a copy up to 30 s
   // old is shown at once. A seat taken since is refused by the hold with a
@@ -133,7 +135,7 @@ export default function Seats() {
     if (!s.available && s.reason === 'private') {
       // Private tables are on the map, marked Private (2026-11-24); the password
       // that opens one is entered on the website's seat page.
-      haptic.error(); setError('This table is private. Enter its password on the event’s seat page at eventsli.com to book it.'); return;
+      haptic.error(); setError(PRIVATE_TABLE); return;
     }
     if (!s.available) { haptic.error(); setError('That seat is taken. Choose another.'); return; }
     if (picked.length + placesCount(places) >= max) { haptic.error(); setError(`Up to ${max} seats per order.`); return; }
@@ -145,7 +147,7 @@ export default function Seats() {
   const onTable = (t: MapTable) => {
     // An open table: how many places, never which seat.
     if (placesIds.has(t.id)) {
-      if (t.locked) { haptic.error(); setError('This table is private. Enter its password on the event’s seat page at eventsli.com to book it.'); return; }
+      if (t.locked) { haptic.error(); setError(PRIVATE_TABLE); return; }
       setError(null);
       haptic.select();
       setSheetFor(t.id);
@@ -157,6 +159,15 @@ export default function Seats() {
     setPicked([]);
     setPlacesState([]);
     setTable((cur) => (cur === t.id ? null : t.id));
+  };
+
+  // A chair tapped in 3D. On the 2D map a chair of an open table opens its
+  // places sheet (hitTest); the 3D room reports the chair, so it is routed
+  // the same way here.
+  const onSeat3d = (s: MapSeat) => {
+    const t = s.tableId ? data.tables.find((x) => x.id === s.tableId) : null;
+    if (t && placesIds.has(t.id)) { onTable(t); return; }
+    onSeat(s);
   };
 
   async function next() {
@@ -185,7 +196,14 @@ export default function Seats() {
     <View style={styles.root}>
       <Header
         title="Seating Map"
-        right={<IconButton icon={mode === 'map' ? 'list' : 'map'} size={22} label={mode === 'map' ? 'Show seats as a list' : 'Show the map'} onPress={() => { haptic.select(); setMode((v) => (v === 'map' ? 'list' : 'map')); }} />}
+        right={CAN_3D ? (
+          <IconButton
+            icon={view === '2d' ? 'cube' : 'map'}
+            size={22}
+            label={view === '2d' ? 'See the venue in 3D' : 'Back to the seat map'}
+            onPress={() => { haptic.select(); setError(null); setView((v) => (v === '2d' ? '3d' : '2d')); }}
+          />
+        ) : undefined}
       />
 
       <Container style={{ flex: 1 }}>
@@ -194,8 +212,21 @@ export default function Seats() {
           <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>{venue || data.event.title}</Text>
         </View>
 
-        {mode === 'map' ? (
-          <View style={{ flex: 1 }}>
+        <View style={{ flex: 1 }}>
+          {view === '3d' ? (
+            <Room3DView
+              slug={slug}
+              data={data}
+              selectedSeatIds={picked}
+              selectedTableIds={[...(table ? [table] : []), ...placesAt.keys()]}
+              focusTierId={focus}
+              onSeat={onSeat3d}
+              onTable={onTable}
+              onLocked={() => { haptic.error(); setError(PRIVATE_TABLE); }}
+              onUnavailable={() => { setView('2d'); setError('3D isn’t available on this phone right now. Choose on the map.'); }}
+              style={styles.map}
+            />
+          ) : (
             <SeatMapView
               model={model}
               currency={currency}
@@ -208,12 +239,8 @@ export default function Seats() {
               onTable={onTable}
               style={styles.map}
             />
-          </View>
-        ) : (
-          <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingVertical: space.md }}>
-            <SeatList data={data} model={model} picked={pickedSet} onSeat={onSeat} placesTableIds={placesIds} chosen={placesAt} onTable={onTable} />
-          </ScrollView>
-        )}
+          )}
+        </View>
 
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexGrow: 0 }} contentContainerStyle={styles.legend}>
           {data.tiers.map((t) => {
@@ -271,7 +298,7 @@ const styles = StyleSheet.create({
   venue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 44, marginBottom: space.xs },
   map: { flex: 1, borderRadius: 16, backgroundColor: colors.white },
   legend: { flexGrow: 1, justifyContent: 'center', gap: space.xl, paddingVertical: space.md },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 30 },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
   legendDot: { width: 13, height: 13, borderRadius: 7 },
   bar: { backgroundColor: colors.surface, paddingTop: space.lg, borderTopLeftRadius: 26, borderTopRightRadius: 26, shadowColor: '#111018', shadowOpacity: 0.1, shadowRadius: 18, shadowOffset: { width: 0, height: -4 }, elevation: 12 },
   sumRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },

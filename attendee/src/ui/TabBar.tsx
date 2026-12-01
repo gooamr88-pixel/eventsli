@@ -57,7 +57,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
             key={it.key}
             accessibilityRole="tab"
             accessibilityState={{ selected: it.focused }}
-            accessibilityLabel={it.label}
+            accessibilityLabel={it.badge ? `${it.label}, ${String(it.badge)} new` : it.label}
             onPress={it.onPress}
             style={({ pressed }) => [styles.railItem, it.focused && styles.railItemOn, pressed && !it.focused && styles.railPressed]}
           >
@@ -77,7 +77,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
           key={it.key}
           accessibilityRole="tab"
           accessibilityState={{ selected: it.focused }}
-          accessibilityLabel={it.label}
+          accessibilityLabel={it.badge ? `${it.label}, new` : it.label}
           onPress={it.onPress}
           style={styles.item}
           hitSlop={4}
@@ -86,7 +86,7 @@ export function TabBar({ state, descriptors, emitter, navigateToTab, insets }: B
             <Icon name={it.icon} size={25} color={it.focused ? colors.accent : colors.text} strokeWidth={it.focused ? 2.1 : 1.7} />
             {it.badge ? <View style={styles.dot} /> : null}
           </View>
-          <Text variant="caption" weight={it.focused ? 'bold' : 'medium'} color={it.focused ? colors.accent : colors.text} style={styles.label} numberOfLines={1}>
+          <Text variant="caption" weight={it.focused ? 'bold' : 'medium'} color={it.focused ? colors.accent : colors.text} style={styles.label} numberOfLines={1} maxFontSizeMultiplier={1.3}>
             {it.label}
           </Text>
           {/* The owner's design (2026-11-28): a red underline under the current tab. */}

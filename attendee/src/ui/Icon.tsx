@@ -8,6 +8,8 @@ import { colors } from './theme';
  * site's set), plus the few this app needs that neither had.
  */
 const APP_PATHS = {
+  // The Seating Map's "see it in 3D" button (the website's ViewSwitch glyph).
+  cube: ['M12 2l9 5v10l-9 5-9-5V7z', 'M12 22V12', 'M21 7l-9 5-9-5'],
   back: ['M19.5 12h-14', 'M11 6.5 5.5 12l5.5 5.5'],
   more: ['M5 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0', 'M11 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0', 'M17 12a1 1 0 1 0 2 0 1 1 0 1 0-2 0'],
   minus: ['M5 12h14'],

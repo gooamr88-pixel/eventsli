@@ -73,7 +73,7 @@ export function Skeleton({ width, height, round = radius.md, style }: {
 /** The shape of an event card: a cover, two lines. */
 export function CardSkeleton({ height = 180 }: { height?: number }) {
   return (
-    <View style={styles.card} accessibilityLabel="Loading">
+    <View style={styles.card} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
       <Skeleton height={height} round={radius.lg} />
       <Skeleton height={16} width="70%" />
       <Skeleton height={12} width="45%" />
@@ -84,7 +84,7 @@ export function CardSkeleton({ height = 180 }: { height?: number }) {
 /** The shape of a list row: a square, three lines. */
 export function RowSkeleton() {
   return (
-    <View style={styles.row} accessibilityLabel="Loading">
+    <View style={styles.row} accessible accessibilityRole="progressbar" accessibilityLabel="Loading">
       <Skeleton width={84} height={84} round={radius.md} />
       <View style={{ flex: 1, gap: 8 }}>
         <Skeleton height={16} width="80%" />

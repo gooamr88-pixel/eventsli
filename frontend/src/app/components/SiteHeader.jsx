@@ -46,7 +46,9 @@ import { navLinks, navCta } from '../lib/siteNav';
  * shell without adding the prefix would have produced two navigations stacked on
  * each other — the site header over the sidebar's logo — on every buyer page.
  */
-export const APP_SHELL_PREFIXES = ['/gate', '/organizer', '/admin', '/account'];
+// `/app-view` (2026-12-01): pages the phone app shows in a web view, where
+// the app's own header is the only one.
+export const APP_SHELL_PREFIXES = ['/gate', '/organizer', '/admin', '/account', '/app-view'];
 
 export function inAppShell(pathname) {
   return APP_SHELL_PREFIXES.some((p) => pathname === p || pathname?.startsWith(`${p}/`));

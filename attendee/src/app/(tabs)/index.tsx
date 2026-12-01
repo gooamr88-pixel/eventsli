@@ -9,12 +9,13 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, G, LinearGradient as SvgGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { messageFor } from '@/api/client';
-import { categories, notifications, trending } from '@/api/endpoints';
+import { categories, notifications, sponsors, trending } from '@/api/endpoints';
 import type { EventCard } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
 import { upcomingQuery } from '@/hooks/useCategoryCovers';
 import { useNearMe } from '@/hooks/useNearMe';
 import { useSaved } from '@/hooks/useSaved';
+import { NO_FILTERS, toParams, type Filters } from '@/lib/filters';
 import { eventDate } from '@/lib/format';
 import { categoriesWithEvents } from '@/lib/home';
 import { imageUrl } from '@/lib/images';
@@ -25,12 +26,14 @@ import { Empty, Failed } from '@/ui/bits';
 import { categoryLook } from '@/ui/categoryLook';
 import { openEvent } from '@/ui/EventCard';
 import { EventRail } from '@/ui/EventRail';
+import { FilterSheet } from '@/ui/FilterSheet';
 import { Icon } from '@/ui/Icon';
 import { Container, useLayout } from '@/ui/layout';
 import { MARK_FRAME, MARK_INITIAL } from '@/ui/brandPaths';
 import { Logo, Mark } from '@/ui/Logo';
 import { Pressy, Skeleton } from '@/ui/motion';
 import { SiteCard } from '@/ui/SiteCard';
+import { SponsorStrip } from '@/ui/SponsorStrip';
 import { Text } from '@/ui/Text';
 import { colors, fonts, space } from '@/ui/theme';
 
@@ -58,8 +61,9 @@ const NAVY_DEEP = '#0d1230';
  *   the pink "near you" card with its City button
  *   "Never Miss an Event!" — turning on notifications
  *
- * Under that, the events themselves (the site's cards, two across) and what
- * was looked at recently.
+ * Under that, the events themselves (the site's cards, two across, four to a
+ * page with a swipe to the next — owner, 2026-12-02), what was looked at
+ * recently, and Eventsli's own sponsors (SponsorStrip, owner 2026-12-02).
  */
 export default function Home() {
   const insets = useSafeAreaInsets();
@@ -75,6 +79,7 @@ export default function Home() {
   const where = city?.city;
   const hot = useQuery({ queryKey: ['trending'], queryFn: trending });
   const cats = useQuery({ queryKey: ['categories'], queryFn: categories, staleTime: 3_600_000 });
+  const partners = useQuery({ queryKey: ['sponsors'], queryFn: sponsors, staleTime: 3_600_000 });
   const upcoming = useQuery(upcomingQuery(where, token));
   const unread = useQuery({
     queryKey: ['notifications', 'unread'],
@@ -86,14 +91,26 @@ export default function Home() {
   const all = useMemo(() => (upcoming.data ?? []).filter((e) => !e.isPast), [upcoming.data]);
   const vip = (hot.data?.events ?? []).filter((e) => !e.isPast).slice(0, 5);
   const shownCats = categoriesWithEvents(cats.data ?? [], all);
-  const popular = all.slice(0, 8);
   const cols = tablet ? 3 : 2;
+  // POPULAR EVENTS IS A SLIDER (owner, 2026-12-02: "only 4 events then
+  // slider"): two rows of cards to a page — 4 on a phone, 6 on a tablet — and
+  // a swipe to the next page, dots under it like the hero's.
+  const perPage = cols * 2;
+  const popular = all.slice(0, perPage * 4);
   const cardW = Math.floor((inner - space.md * (cols - 1)) / cols);
   const tileW = Math.floor((inner - space.md * 3) / 4);
   const name = user?.fullName?.trim() || user?.email?.split('@')[0] || '';
 
-  const refresh = () => { void hot.refetch(); void upcoming.refetch(); void cats.refetch(); };
+  const refresh = () => { void hot.refetch(); void upcoming.refetch(); void cats.refetch(); void partners.refetch(); };
   const toExplore = (params?: Record<string, string>) => router.push({ pathname: '/(tabs)/explore', params });
+  // The filter button: the website's filters in a sheet (owner, 2026-12-02);
+  // "Show events" opens Explore with them. `n` makes the same choice twice
+  // still a new one.
+  const [filtering, setFiltering] = useState(false);
+  const showFiltered = (f: Filters) => {
+    setFiltering(false);
+    toExplore({ filters: JSON.stringify({ ...toParams(f), n: Date.now() }) });
+  };
 
   return (
     <View style={styles.root}>
@@ -125,7 +142,7 @@ export default function Home() {
               <Icon name="search" size={22} color={colors.text} strokeWidth={1.9} />
               <Text variant="body" color={colors.placeholder} style={{ fontSize: 16 }}>Search events...</Text>
             </Pressable>
-            <Pressable accessibilityRole="button" accessibilityLabel="Filters" onPress={() => toExplore()} style={styles.filter}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Filters" onPress={() => setFiltering(true)} style={styles.filter}>
               <Icon name="sliders" size={22} color={colors.text} strokeWidth={1.9} />
             </Pressable>
           </View>
@@ -187,18 +204,28 @@ export default function Home() {
             <Failed message={messageFor(upcoming.error)} onRetry={() => { void upcoming.refetch(); }} />
           ) : upcoming.isLoading ? (
             <View style={styles.grid}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} width={cardW} height={cardW + 120} round={18} />)}</View>
-          ) : popular.length ? (
-            <View style={styles.grid}>
-              {popular.map((e) => <SiteCard key={e.id} event={e} width={cardW} saved={isSaved(e.id)} onHeart={() => flip(e.id)} onPress={() => openEvent(e)} />)}
-            </View>
-          ) : (
+          ) : popular.length ? null : (
             <Empty icon="calendar" title={where ? `Nothing on in ${where} yet` : 'Nothing on yet'} body="Try another city." action="Change city" onAction={() => router.push('/city')} />
           )}
         </Container>
+        {!upcoming.isError && !upcoming.isLoading && popular.length ? (
+          <PopularPages events={popular} perPage={perPage} width={inner} gutter={gutter} cardW={cardW} isSaved={isSaved} flip={flip} />
+        ) : null}
 
         <EventRail title="Recently Viewed" events={recent.length >= 2 ? recent.map(asCard) : []} isSaved={isSaved} flip={flip} width={190}
           action="Clear" onAction={() => useRecent.getState().clear()} />
+
+        {/* ── Our Sponsors: Eventsli's own, as at the foot of the website's homepage.
+            Nothing until an admin publishes one; a failed load just leaves it out. ── */}
+        {partners.data?.length ? (
+          <View style={{ marginTop: space.xxl }}>
+            <Container><Heading title="Our Sponsors" /></Container>
+            <SponsorStrip sponsors={partners.data} gutter={gutter} />
+          </View>
+        ) : null}
       </ScrollView>
+
+      <FilterSheet visible={filtering} initial={NO_FILTERS} onClose={() => setFiltering(false)} onApply={showFiltered} />
     </View>
   );
 }
@@ -239,6 +266,49 @@ function Hero({ events, width, gutter }: { events: EventCard[]; width: number; g
       {events.length > 1 ? (
         <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {events.map((e, i) => <View key={e.id} style={[styles.dotOff, i === page && styles.dotOn]} />)}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * Popular Events, a page at a time: each page is the two-across grid of the
+ * site's cards, `perPage` of them, and a swipe moves a whole page. Dots under
+ * it say which page, as under the hero. One page: no swipe, no dots.
+ */
+function PopularPages({ events, perPage, width, gutter, cardW, isSaved, flip }: {
+  events: EventCard[]; perPage: number; width: number; gutter: number; cardW: number;
+  isSaved: (id: string) => boolean; flip: (id: string) => void;
+}) {
+  const [page, setPage] = useState(0);
+  const pages = useMemo(() => {
+    const out: EventCard[][] = [];
+    for (let i = 0; i < events.length; i += perPage) out.push(events.slice(i, i + perPage));
+    return out;
+  }, [events, perPage]);
+  const step = width + gutter;
+  return (
+    <View>
+      <FlatList
+        horizontal
+        data={pages}
+        keyExtractor={(p) => p[0].id}
+        scrollEnabled={pages.length > 1}
+        showsHorizontalScrollIndicator={false}
+        snapToInterval={step}
+        decelerationRate="fast"
+        contentContainerStyle={{ paddingHorizontal: gutter, gap: gutter }}
+        onMomentumScrollEnd={(ev) => setPage(Math.min(pages.length - 1, Math.max(0, Math.round(ev.nativeEvent.contentOffset.x / step))))}
+        renderItem={({ item }) => (
+          <View style={[styles.grid, { width }]}>
+            {item.map((e) => <SiteCard key={e.id} event={e} width={cardW} saved={isSaved(e.id)} onHeart={() => flip(e.id)} onPress={() => openEvent(e)} />)}
+          </View>
+        )}
+      />
+      {pages.length > 1 ? (
+        <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+          {pages.map((p, i) => <View key={p[0].id} style={[styles.dotOff, i === page && styles.dotOn]} />)}
         </View>
       ) : null}
     </View>
@@ -418,14 +488,14 @@ const styles = StyleSheet.create({
 
   heading: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
   headingBar: { width: 5, height: 26, borderRadius: 3, backgroundColor: colors.highlight },
-  headingAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 32 },
+  headingAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   cats: { gap: space.md },
   catBox: { borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 
   near: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: 22, overflow: 'hidden', backgroundColor: colors.coral50 },
   nearSkyline: { position: 'absolute', right: 0, bottom: 0, width: 170, height: 46, opacity: 0.55 },
   nearIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  nearBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, minHeight: 40, borderRadius: 14, borderWidth: 1.5, borderColor: colors.accent, backgroundColor: colors.white },
+  nearBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, minHeight: 44, borderRadius: 14, borderWidth: 1.5, borderColor: colors.accent, backgroundColor: colors.white },
 
   promo: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, paddingLeft: space.sm, paddingRight: space.lg, borderRadius: 26, backgroundColor: colors.white, shadowColor: '#111018', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
   promoArt: { width: 76, height: 60, alignItems: 'center', justifyContent: 'center' },

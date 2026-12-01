@@ -354,7 +354,16 @@ export default function Checkout() {
             </View>
           ) : null}
 
-          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} onPress={() => { haptic.select(); setAgreed((v) => !v); }} style={styles.agree}>
+          {/* The "Terms" link sits inside the checkbox, out of a screen reader's
+              reach as a link — so the checkbox carries "Read the terms" as an
+              action of its own (2026-12-02). */}
+          <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} onPress={() => { haptic.select(); setAgreed((v) => !v); }} style={styles.agree}
+            accessibilityLabel={`I agree to the Terms and sign this order as ${name.trim() || 'my full name'}`}
+            accessibilityActions={[{ name: 'activate' }, { name: 'terms', label: 'Read the terms' }]}
+            onAccessibilityAction={(ev) => {
+              if (ev.nativeEvent.actionName === 'activate') { haptic.select(); setAgreed((v) => !v); }
+              if (ev.nativeEvent.actionName === 'terms') void WebBrowser.openBrowserAsync(`${SITE}/terms`);
+            }}>
             <View style={[styles.box, agreed && styles.boxOn]}>{agreed ? <Icon name="tick" size={15} color={colors.white} strokeWidth={2.8} /> : null}</View>
             <Text variant="small" style={{ flex: 1 }}>
               I agree to the{' '}
@@ -425,7 +434,8 @@ function Promo({ code, reservationId, reservationToken, onQuote }: {
       <View style={styles.promoLine}>
         <Icon name="tag" size={16} color={colors.success} />
         <Text variant="small" weight="bold" color={colors.success} style={{ flex: 1 }}>{code} applied</Text>
-        <Pressable accessibilityRole="button" onPress={() => { void remove(); }} hitSlop={8} disabled={busy}>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Remove discount code ${code}`} onPress={() => { void remove(); }} hitSlop={8} disabled={busy}
+          style={{ minHeight: 44, justifyContent: 'center', paddingHorizontal: space.xs }}>
           <Text variant="small" weight="semibold" color={colors.accent}>Remove</Text>
         </Pressable>
       </View>
@@ -487,14 +497,14 @@ const styles = StyleSheet.create({
   rowKey: { width: 80 },
   pair: { flexDirection: 'row', gap: space.sm },
   hosts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
-  host: { paddingHorizontal: space.lg, minHeight: 40, borderRadius: 999, backgroundColor: colors.bgSunken, justifyContent: 'center' },
+  host: { paddingHorizontal: space.lg, minHeight: 44, borderRadius: 999, backgroundColor: colors.bgSunken, justifyContent: 'center' },
   hostOn: { backgroundColor: colors.accent },
   policy: { gap: space.sm, paddingVertical: space.md },
   policyHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   agree: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
   box: { width: 24, height: 24, borderRadius: 7, borderWidth: 1.8, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  promoLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 40 },
+  promoLine: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 44 },
   promoRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   promoInput: { flex: 1, minHeight: 44, paddingHorizontal: space.lg, borderRadius: 12, backgroundColor: colors.bgSunken, fontFamily: fonts.semibold, fontSize: 15, letterSpacing: 1, color: colors.text },
   bar: { backgroundColor: colors.surface, paddingTop: space.lg, borderTopLeftRadius: 26, borderTopRightRadius: 26, shadowColor: '#111018', shadowOpacity: 0.1, shadowRadius: 18, shadowOffset: { width: 0, height: -4 }, elevation: 12 },

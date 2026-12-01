@@ -119,6 +119,8 @@ export type OrganizerPage = {
 
 /** GET /public/event-categories → labelled */
 export type Category = { slug: string; label: string; blurb: string | null; imageUrl: string | null };
+/** One of Eventsli's own sponsors (Admin › Sponsors), as GET /public/sponsors gives it. */
+export type Sponsor = { id: string; name: string; logoUrl: string; linkUrl: string | null; blurb: string | null; size: string | null };
 
 /** GET /public/cities */
 export type City = { city: string; country: string; events: number };

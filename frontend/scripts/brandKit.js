@@ -119,15 +119,28 @@ function markSvg({ ticket, initial }, label) {
 `;
 }
 
+/**
+ * Where the card itself sits in the mark's units (markPath.js): x 0 to MW,
+ * y -98 to 19. The mark's viewBox starts ABOVE zero (y -121), so placing it
+ * by its width and height alone put the card's top 98 units × scale off the
+ * canvas: the kit's app icon showed only the bottom of the ticket until
+ * 2026-12-02. The card is centred by its own extent instead.
+ */
+const CARD_TOP = -98;
+const CARD_BOTTOM = 19;
+
 function appIconSvg() {
   const w = 1024 * 0.62;
-  const h = (w * MH) / MW;
+  const scale = w / MW;
+  const h = (CARD_BOTTOM - CARD_TOP) * scale;
+  const tx = (1024 - w) / 2;
+  const ty = (1024 - h) / 2 - CARD_TOP * scale;
   return `<?xml version="1.0" encoding="UTF-8"?>
 <!-- Eventsli — app icon (the E-ticket on near-black). Generated from the product's logo source. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
   <title>Eventsli</title>
   <rect width="1024" height="1024" fill="${INK}"/>
-  <g transform="translate(${((1024 - w) / 2).toFixed(1)} ${((1024 - h) / 2).toFixed(1)}) scale(${(w / MW).toFixed(4)})">
+  <g transform="translate(${tx.toFixed(1)} ${ty.toFixed(1)}) scale(${scale.toFixed(4)})">
     <path d="${FRAME}" fill="${YELLOW}"/>
     <path d="${INITIAL}" fill="${INK}"/>
   </g>
