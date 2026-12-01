@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TestFlight Guide</title>
+<style>
+  :root {
+    --bg: #ffffff; --surface: #f8f8f8; --text: #111018; --muted: #4a4a55; --border: #eaeaea;
+    --accent: #d61f2c; --accent-soft: #fff1f2; --yellow: #ffcc00; --ok: #166534; --ok-soft: #e7f6ec;
+    --warn: #92400e; --warn-soft: #fdf3e2; --code: #f4f4f6;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #111018; --surface: #1b1a24; --text: #f4f4f6; --muted: #c9c8d6; --border: #2c2b38;
+      --accent: #ff7b83; --accent-soft: #2a1418; --ok: #7bd99c; --ok-soft: #12261a;
+      --warn: #f5c27a; --warn-soft: #2a1f10; --code: #23222e;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 820px; margin: 0 auto; padding: 32px 16px 80px; }
+  .tag { display: inline-block; background: var(--yellow); color: #111018; font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+  h1 { font-size: 30px; line-height: 1.2; margin: 12px 0 8px; }
+  .lede { color: var(--muted); margin: 0 0 24px; }
+  nav { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 20px; margin-bottom: 28px; }
+  nav ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav a { color: var(--text); }
+  section { border-top: 1px solid var(--border); padding-top: 24px; margin-top: 28px; }
+  h2 { display: flex; align-items: center; gap: 12px; font-size: 22px; margin: 0 0 6px; }
+  h2 .n { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 16px; }
+  .who { color: var(--muted); font-size: 14px; margin: 0 0 12px; }
+  h3 { font-size: 16px; margin: 18px 0 6px; }
+  pre { background: var(--code); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; overflow-x: auto; font-size: 14px; line-height: 1.5; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.92em; }
+  p code, li code, td code { background: var(--code); padding: 1px 6px; border-radius: 6px; }
+  .note, .warn, .ok { border-radius: 12px; padding: 12px 16px; margin: 14px 0; }
+  .note { background: var(--accent-soft); }
+  .warn { background: var(--warn-soft); color: var(--warn); }
+  .ok { background: var(--ok-soft); color: var(--ok); }
+  ul.check { list-style: none; padding: 0; }
+  ul.check li { padding-left: 30px; position: relative; margin: 6px 0; }
+  ul.check li::before { content: ""; position: absolute; left: 0; top: 4px; width: 18px; height: 18px; border: 2px solid var(--muted); border-radius: 5px; }
+  table { width: 100%; border-collapse: collapse; font-size: 15px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; }
+  td:first-child { width: 48%; }
+  @media (max-width: 600px) { nav ol { columns: 1; } h1 { font-size: 25px; } td:first-child { width: auto; } }
+</style>
+</head>
+<body>
+<main>
+  <span class="tag">Eventsli app · iPhone · first TestFlight</span>
+  <h1>Putting the Eventsli app on TestFlight</h1>
+  <p class="lede">Every step from this Windows PC to an iPhone running the app through TestFlight, with each question the tools ask and what to answer. It follows what worked for the check-in app on 15 November (<code>mobile/IOS-RELEASE-LOG.md</code>).</p>
+
+  <nav aria-label="Steps">
+    <ol>
+      <li><a href="#ready">Before you start</a></li>
+      <li><a href="#folder">Open the right folder</a></li>
+      <li><a href="#build">Build for iPhone</a></li>
+      <li><a href="#upload">Upload to App Store Connect</a></li>
+      <li><a href="#clean">Remove the Apple sign-in</a></li>
+      <li><a href="#testflight">Set up TestFlight</a></li>
+      <li><a href="#install">Install and test on an iPhone</a></li>
+      <li><a href="#next">Every build after this one</a></li>
+      <li><a href="#trouble">If something goes wrong</a></li>
+    </ol>
+  </nav>
+
+  <div class="note"><strong>The two apps are separate.</strong> This guide is for <strong>Eventsli</strong>, the app people buy tickets in (<code>com.eventsli.app</code>, folder <code>attendee</code>). <strong>Eventsli Check-in</strong>, the door scanner (<code>com.eventsli.checkin</code>, folder <code>mobile</code>), is already on TestFlight and is not touched.</div>
+
+  <section id="ready">
+    <h2><span class="n">1</span>Before you start</h2>
+    <p class="who">About 10 minutes to check</p>
+    <ul class="check">
+      <li><strong>The website and server are updated</strong> (<code>deploy-eventsli</code>; see <code>docs/release-guide-2026-12-02.html</code>, steps 3–4). Otherwise the app's 3D view and Venue filter won't work on TestFlight.</li>
+      <li><strong>The work is saved to GitHub.</strong> The build uses what is in the folder, but having it saved means you know exactly what testers have.</li>
+      <li><strong>The Apple Account Holder is available for about 30 minutes</strong>, on a call, with his Mac and iPhone. This app is new to Apple, so its ID, its signing profile and its notification key have to be created once. On this individual Apple account only the Account Holder can do that.</li>
+      <li><strong>Chrome Remote Desktop</strong> is installed on this PC (remotedesktop.google.com/support), so he can type his Apple password here himself. Nobody else should see or hold it.</li>
+      <li>You know the <strong>Expo password</strong> for <code>yousef424</code>.</li>
+    </ul>
+  </section>
+
+  <section id="folder">
+    <h2><span class="n">2</span>Open the right folder and sign in to Expo</h2>
+    <p class="who">You, on this PC · 2 minutes</p>
+    <p>Open <strong>Command Prompt</strong> (or PowerShell) and type:</p>
+<pre><code>cd D:\Projects\eventsli\attendee
+npx eas-cli@latest login
+npx eas-cli@latest whoami</code></pre>
+    <p><code>whoami</code> must print <code>yousef424</code>.</p>
+    <div class="warn"><strong>Always check the prompt ends in <code>\attendee&gt;</code> before running a build.</strong> Run from <code>D:\Projects\eventsli</code>, it creates a stray project and fails. Run from <code>\mobile</code>, it builds the check-in app.</div>
+    <div class="note">The Expo project for this app is called <strong>eventsli</strong> (id <code>01590b0d…</code>). The check-in app's log calls a project with that name "empty" and says it can be deleted. <strong>Do not delete it</strong>: it is this app's project now.</div>
+  </section>
+
+  <section id="build">
+    <h2><span class="n">3</span>Build for iPhone</h2>
+    <p class="who">You start it; the Account Holder answers the Apple questions · 30–40 minutes, mostly waiting</p>
+    <p>Connect the Account Holder by remote desktop: on this PC, <strong>Get Support → Generate Code</strong> and send him the 12 digits. On his Mac, <strong>Give Support</strong>, then the code, then <strong>Connect</strong>. On this PC, click <strong>Share</strong>. Then run:</p>
+<pre><code>npx eas-cli@latest build --profile production --platform ios</code></pre>
+    <h3>What it asks, and what to answer</h3>
+    <table>
+      <tr><th>The tool shows</th><th>Answer</th></tr>
+      <tr><td><code>Incremented buildNumber …</code> / <code>Environment variables loaded …</code></td><td>Nothing to do.</td></tr>
+      <tr><td><code>Do you want to log in to your Apple account?</code></td><td><strong>yes</strong></td></tr>
+      <tr><td><code>Apple ID:</code> / <code>Password:</code></td><td>The <strong>Account Holder</strong> types them. The password stays hidden.</td></tr>
+      <tr><td><code>How do you want to validate your account?</code></td><td><strong>device</strong>, then the 6-digit code shown on his iPhone</td></tr>
+      <tr><td><code>Bundle identifier registered com.eventsli.app</code></td><td>Nothing to do. This is Apple creating the app's ID.</td></tr>
+      <tr><td><code>Reuse this distribution certificate?</code> (the one made for the check-in app, valid to 2027-11-15)</td><td><strong>yes</strong>. One certificate serves both apps.</td></tr>
+      <tr><td><code>Generate a new Apple Distribution Certificate?</code> (only if it does <em>not</em> offer to reuse one)</td><td><strong>yes</strong></td></tr>
+      <tr><td><code>Generate a new Apple Provisioning Profile?</code></td><td><strong>yes</strong></td></tr>
+      <tr><td><code>Would you like to set up Push Notifications for your project?</code></td><td><strong>yes</strong>. Ticket and event reminders need it.</td></tr>
+      <tr><td><code>Generate a new Apple Push Notifications service key?</code> (or <code>Reuse …</code> if one exists)</td><td><strong>yes</strong> (reuse is fine too)</td></tr>
+    </table>
+    <p>The tool then uploads the project and Expo builds it in the cloud. You can stop remote desktop once the Apple questions are done. When it finishes it shows <code>Build finished</code> and a link; Expo also emails you.</p>
+  </section>
+
+  <section id="upload">
+    <h2><span class="n">4</span>Upload it to App Store Connect</h2>
+    <p class="who">You · 10 minutes, plus 5–30 minutes of Apple processing</p>
+<pre><code>npx eas-cli@latest submit --platform ios --latest</code></pre>
+    <table>
+      <tr><th>The tool shows</th><th>Answer</th></tr>
+      <tr><td>Apple sign-in</td><td>It reuses the sign-in from step 3. If it asks for a password, the Account Holder types it again.</td></tr>
+      <tr><td><code>App name</code> / creating an app in App Store Connect</td><td><strong>Eventsli</strong>. If Apple says the name is taken, use <strong>Eventsli: Events &amp; Tickets</strong>; you can change it before the public release.</td></tr>
+      <tr><td><code>Language</code></td><td><strong>English (U.S.)</strong></td></tr>
+      <tr><td><code>SKU</code> (if asked)</td><td><code>eventsli-app</code></td></tr>
+      <tr><td>App Store Connect API key: use the existing <code>[Expo] EAS Submit …</code> key, or generate one</td><td><strong>Use the existing one</strong> if offered, otherwise <strong>generate</strong>. Either way, nobody needs the Apple password for later uploads.</td></tr>
+    </table>
+    <div class="ok">You should see <code>Your binary has been successfully uploaded to App Store Connect!</code> Apple emails you when it has processed the build.</div>
+    <p>Then tell Claude the new <strong>App Store Connect app id</strong>, the number in the app's web address on appstoreconnect.apple.com. Claude adds it to <code>attendee/eas.json</code> so later uploads don't ask again.</p>
+  </section>
+
+  <section id="clean">
+    <h2><span class="n">5</span>Remove the Account Holder's Apple sign-in from this PC</h2>
+    <p class="who">You · 1 minute · don't skip this</p>
+    <p>The tool saved his Apple sign-in on this PC. While it is there, this PC can act on his Apple account without a password. Delete it:</p>
+<pre><code>rmdir /s /q "%USERPROFILE%\.app-store"</code></pre>
+    <p>In PowerShell, use this instead:</p>
+<pre><code>Remove-Item -Recurse -Force "$env:USERPROFILE\.app-store"</code></pre>
+  </section>
+
+  <section id="testflight">
+    <h2><span class="n">6</span>Set up TestFlight</h2>
+    <p class="who">In App Store Connect (the Admin can do this) · 10 minutes</p>
+    <ol>
+      <li><strong>appstoreconnect.apple.com → Apps → Eventsli → TestFlight.</strong> Wait until the build no longer says <em>Processing</em>.</li>
+      <li>If it says <strong>Missing Compliance</strong>: click it, choose <strong>None of the algorithms mentioned above</strong>, then <strong>Save</strong>. It usually won't appear, because the app already declares this.</li>
+      <li><strong>Internal Testing → +</strong>, name it <code>Team</code>, then <strong>Create</strong>.</li>
+      <li>In the group: <strong>Testers → +</strong> and add the people. They must be users of this App Store Connect account (Users and Access). Up to 100 people; no Apple review needed.</li>
+      <li>In the group: <strong>Builds → +</strong>, choose the new build, then <strong>Add</strong>.</li>
+    </ol>
+    <div class="note"><strong>People outside the team</strong> (friends, organizers) go under <strong>External Testing</strong> instead. Apple reviews the first external build, which usually takes about a day, and needs a short "What to test" note. You can reuse the text from step 7.</div>
+  </section>
+
+  <section id="install">
+    <h2><span class="n">7</span>Install and test on an iPhone</h2>
+    <p class="who">Each tester · 5 minutes to install</p>
+    <ol>
+      <li>Install <strong>TestFlight</strong> from the App Store.</li>
+      <li>Open the invite email from Apple, tap <strong>View in TestFlight</strong>, then <strong>Accept → Install</strong>.</li>
+      <li>Open <strong>Eventsli</strong>. The icon should be the yellow E ticket on black.</li>
+    </ol>
+    <h3>What to test (send this to testers)</h3>
+    <ul class="check">
+      <li>Sign in, then allow notifications and location when asked.</li>
+      <li><strong>Home:</strong> top slider; "Popular Events" 4 at a time with dots; "Our Sponsors" at the bottom.</li>
+      <li><strong>Filter button on Home:</strong> pick a date and a country; the button shows "Show N events" and opens that list.</li>
+      <li><strong>Explore:</strong> "Near me" second in the row; the filter button with a number; "Clear".</li>
+      <li><strong>A seated event → Choose seats:</strong> the cube button at the top right shows 3D; tap a seat; it appears in "Selected Seats"; the map button goes back.</li>
+      <li><strong>Buy a ticket</strong> on a cheap or free test event, through to the ticket screen; add it to the calendar.</li>
+      <li><strong>Settings → Accessibility → Display &amp; Text Size → Larger Text:</strong> turn it up and check nothing important is cut off.</li>
+      <li><strong>VoiceOver</strong> (triple-click the side button if set up): swipe through Home and an event card.</li>
+      <li>On an <strong>iPad</strong>, if you have one: the app opens full screen.</li>
+    </ul>
+    <p>Testers can send feedback with screenshots from inside TestFlight: take a screenshot and tap <strong>Share Beta Feedback</strong>. It appears in App Store Connect → TestFlight → Feedback.</p>
+  </section>
+
+  <section id="next">
+    <h2><span class="n">8</span>Every build after this one</h2>
+    <p class="who">You alone · no Account Holder needed</p>
+    <p>Expo now keeps the signing files and the upload key, so later builds are two commands from <code>D:\Projects\eventsli\attendee</code>:</p>
+<pre><code>npx eas-cli@latest build --profile production --platform ios
+npx eas-cli@latest submit --platform ios --latest</code></pre>
+    <p>If it ever asks <code>Do you want to log in to your Apple account?</code>, answer <strong>no</strong> first. It should continue with the stored files. The build number goes up by itself.</p>
+    <div class="warn"><strong>Small text fixes</strong> can go out without a new build, as an over-the-air update. Ask Claude before doing that: an update must never reach phones whose app is too old for it (the 3D view is a built-in part).</div>
+  </section>
+
+  <section id="trouble">
+    <h2><span class="n">9</span>If something goes wrong</h2>
+    <table>
+      <tr><th>What you see</th><th>What to do</th></tr>
+      <tr><td><code>Cannot find 'expo-modules-autolinking'</code>, or it asks for a bundle identifier like <code>com.yousef424…</code></td><td>Wrong folder. Press Ctrl+C, then <code>cd D:\Projects\eventsli\attendee</code> and run it again. Delete any <code>app.json</code> / <code>eas.json</code> it made in <code>D:\Projects\eventsli</code>.</td></tr>
+      <tr><td><code>Invalid username and password combination</code></td><td>A typo. Answer <strong>yes</strong> to try again.</td></tr>
+      <tr><td><code>You are not allowed to perform this operation</code> while creating the ID or profile</td><td>Someone other than the Account Holder signed in. Only he can create these on this account.</td></tr>
+      <tr><td>An agreement message (<code>PLA</code>, "agreement has been updated")</td><td>The Account Holder opens App Store Connect → <strong>Business</strong> and accepts the new terms, then run the command again.</td></tr>
+      <tr><td>The build fails on Expo</td><td>Open the build page from the link, copy the red error lines and give them to Claude.</td></tr>
+      <tr><td>Apple emails "ITMS-…" after uploading</td><td>Forward the email text to Claude. Usually a missing permission sentence; one line to fix.</td></tr>
+      <tr><td>The build is stuck in "Processing" for over an hour</td><td>Normal now and then. Wait. If it is still stuck after 24 hours, upload a new build.</td></tr>
+      <tr><td>In the app, 3D says "isn't available on this phone right now"</td><td>The website has not been updated yet; run <code>deploy-eventsli</code>.</td></tr>
+      <tr><td>Notifications never arrive</td><td>Check the build answered <strong>yes</strong> to Push Notifications, and the tester allowed them. Then tell Claude.</td></tr>
+    </table>
+  </section>
+</main>
+</body>
+</html>

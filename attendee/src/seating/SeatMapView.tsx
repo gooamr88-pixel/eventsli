@@ -247,9 +247,14 @@ export function SeatMapView({
   const tableTier = useMemo(() => new Map(model.tables.map((t) => [t.table.id, t.table.tierId ?? null])), [model]);
   // Square seats (the organizer's map look, 2026-11-28).
   const square = model.look?.seatShape === 'square';
+  // AN OPEN TABLE IS A PLAIN TABLE (owner, 2026-12-02): no chairs drawn round
+  // it and no words on it. Its chairs still take a tap, which opens the table.
+  const openTables = useMemo(() => new Set(model.tables
+    .filter((t) => t.table.placesOpen === true && t.body.kind !== 'none').map((t) => t.table.id)), [model]);
   const seatLayer = useMemo(() => {
     const groups = new Map<string, string[]>();
     for (const p of model.seats) {
+      if (openTables.has(p.tableId)) continue;
       const s = p.seat;
       const open = Boolean(s?.available);
       const ownType = model.byTier && s?.tierId && s.tierId !== (tableTier.get(p.tableId) ?? null) ? model.palette.get(s.tierId) : null;
@@ -267,7 +272,7 @@ export function SeatMapView({
       const [fill, opacity] = key.split('|');
       return <Path key={key} d={parts.join('')} fill={fill} fillOpacity={Number(opacity)} />;
     });
-  }, [model, seatPaint, tableTier, focusTiers, hideTaken, square]);
+  }, [model, seatPaint, tableTier, focusTiers, hideTaken, square, openTables]);
 
   const chosenLayer = useMemo(() => {
     const ring: string[] = [];
@@ -276,6 +281,7 @@ export function SeatMapView({
     // COLOUR RULES); a chosen seat in a row is filled coral as before.
     const chair: string[] = [];
     for (const p of model.seats) {
+      if (openTables.has(p.tableId)) continue;
       const chosen = (selectedTableId !== null && p.tableId === selectedTableId) || Boolean(p.seat && selectedSeatIds?.has(p.seat.id));
       if (!chosen) continue;
       ring.push(circlePath(p.x, p.y, p.r * 1.6));
@@ -289,7 +295,7 @@ export function SeatMapView({
         {chair.length ? <Path d={chair.join('')} fill={mapStyle.CHAIR} stroke={colors.accent} strokeWidth={3} /> : null}
       </>
     );
-  }, [model, selectedSeatIds, selectedTableId, square]);
+  }, [model, selectedSeatIds, selectedTableId, square, openTables]);
 
   const pxPerUnit = view && size.w ? size.w / view.width : 0;
   const inView = (x: number, y: number, pad: number) => Boolean(view)
@@ -319,7 +325,7 @@ export function SeatMapView({
   const numbers = useMemo(() => {
     if (!view || SEAT_RADIUS * pxPerUnit < 9) return null;
     const pad = SEAT_RADIUS * 2;
-    const visible = model.seats.filter((p) => p.number !== '' && inView(p.x, p.y, pad));
+    const visible = model.seats.filter((p) => p.number !== '' && !openTables.has(p.tableId) && inView(p.x, p.y, pad));
     if (visible.length > 400) return null;
     return visible
       .map((p, i) => {
@@ -332,7 +338,7 @@ export function SeatMapView({
         );
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, view, pxPerUnit, selectedSeatIds, selectedTableId]);
+  }, [model, view, pxPerUnit, selectedSeatIds, selectedTableId, openTables]);
 
   return (
     <View
@@ -439,8 +445,9 @@ const TableLabel = memo(function TableLabel({ t, bookable, places = false, curre
   const roomy = body.width >= 44 && body.height >= 36;
   const left = t.table.placesLeft;
   const price = t.table.locked && roomy ? 'Private'
-    // Open seating: how many places are left, not a price (2026-11-29).
-    : places && roomy && typeof left === 'number' ? (left > 0 ? `${left} left` : 'Full')
+    // Places at a table: how many are left, not a price (2026-11-29). An open
+    // table says nothing but its name (owner, 2026-12-02).
+    : places && !t.table.placesOpen && roomy && typeof left === 'number' ? (left > 0 ? `${left} left` : 'Full')
       : bookable && t.table.priceCents !== null && roomy
         ? (t.table.priceCents === 0 ? 'Free' : money(t.table.priceCents, currency)) : null;
   const ink = t.paint.label || '#111018';

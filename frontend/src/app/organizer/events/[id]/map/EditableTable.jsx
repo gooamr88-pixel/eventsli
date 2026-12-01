@@ -100,7 +100,9 @@ const EditableTable = React.memo(function EditableTable({
 
       <TableBodyShape body={body} fill={fill} stroke={stroke} strokeWidth={strokeWidth} opacity={unavailable ? 0.45 : 1} />
 
-      {layout.map((point, index) => {
+      {/* An open table (2026-12-02) is drawn as buyers see it: the table and
+          its name, no chairs and no words. */}
+      {!(table.placesOpen && hasBody) && layout.map((point, index) => {
         // Seats that have SOLD are drawn in the sold ink, and this is the
         // one thing on the editor's canvas that is not about layout: it is
         // why a table refuses to be deleted. Finding that out from a red
@@ -151,10 +153,6 @@ const EditableTable = React.memo(function EditableTable({
           {/* Said on the table, as the buyer's map says it. */}
           {unavailable && body.width >= 44 && body.height >= 36 && (
             <tspan x={0} dy={13} style={{ fontSize: 9.5, fontWeight: 700 }}>Unavailable</tspan>
-          )}
-          {/* Open seating (2026-11-29): places, not seats — as buyers will see it. */}
-          {!unavailable && table.placesOpen && body.width >= 44 && body.height >= 36 && (
-            <tspan x={0} dy={13} style={{ fontSize: 9.5, fontWeight: 700 }}>Open seating</tspan>
           )}
         </text>
       )}

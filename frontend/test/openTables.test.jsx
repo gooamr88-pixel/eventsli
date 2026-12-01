@@ -130,6 +130,10 @@ describe('the map', () => {
     expect(onSelectTable).toHaveBeenCalled();
     expect(onSelectSeat).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /^Seat / })).toBeNull();
+    // A plain table (owner, 2026-12-02): no chairs drawn and no words on it
+    // but its name — the count is for screen readers and the card only.
+    expect(screen.queryByText('6 left')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Premium Table 9.*seat/i })).toBeNull();
   });
 });
 

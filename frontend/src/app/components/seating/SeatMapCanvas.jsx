@@ -393,7 +393,10 @@ function Table({
     ? (isTableSelected ? `Table ${table.label}, chosen for your party. Press to change`
       : `Choose table ${table.label}, ${freePlaces} ${freePlaces === 1 ? 'place' : 'places'} left`)
     : null;
-  const placesLine = placesMode && !locked && roomy ? (freePlaces > 0 ? `${freePlaces} left` : 'Full') : null;
+  // AN OPEN TABLE IS A PLAIN TABLE (owner, 2026-12-02): no chairs and no words
+  // on it — just the table and its name. The card it opens says the rest.
+  const openTable = table.placesOpen === true && hasBody;
+  const placesLine = placesMode && !openTable && !locked && roomy ? (freePlaces > 0 ? `${freePlaces} left` : 'Full') : null;
   // Written under the name when the table can be booked whole and is big
   // enough to hold a second line (a high-top is not).
   const wholePrice = wholeTableAvailable && currency && table.priceCents !== null && table.priceCents !== undefined
@@ -438,7 +441,7 @@ function Table({
         />
       )}
 
-      {layout.map((point, index) => {
+      {!openTable && layout.map((point, index) => {
         const seat = seats[index];
         // A table whose seat rows have not loaded, or a seat count that changed
         // under a cached map. Drawing the empty position keeps the table's
