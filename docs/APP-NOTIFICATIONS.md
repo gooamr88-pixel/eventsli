@@ -1,67 +1,107 @@
 # App notifications sent by hand
 
-Built 2026-12-02 (owner: "from where can I send notifications manually to
-users?" → admin + organizer). Before this, the Eventsli app only received
-automatic notifications (tickets ready, a ticket transferred, the reminder
-before an event, an event cancelled or moved, welcome).
+Built 2026-12-02. First round: "from where can I send notifications manually
+to users?" → admin + organizer. Second round, same day: "too basic" →
+results, test send, the offers opt-in, templates and tap actions, and more
+audiences. Before this the Eventsli app only got automatic notifications
+(tickets ready, a ticket transferred, the reminder before an event, an event
+cancelled or moved, welcome).
 
 ## Where
 
-| Who | Page | Can reach |
+| Who | Page |
+|---|---|
+| Eventsli admin | **Admin › Messaging › App notifications** (`/admin/notifications`) |
+| Organizer | **Organizer › Your account › App notifications** (`/organizer/notifications`) |
+
+## Two kinds — and Apple's rule
+
+| Kind | Goes to | Who can be in the audience |
 |---|---|---|
-| Eventsli admin | **Admin › Messaging › App notifications** (`/admin/notifications`) | everyone with the app · an event's ticket holders · people who saved an event · both · ticket holders of events in a city |
-| Organizer | **Organizer › Your account › App notifications** (`/organizer/notifications`) | ticket holders of one of **their** events · everyone who bought tickets from them |
+| **Event update**: doors, times, entry, a change | everyone in the audience | the people of **one event**: its ticket holders (and, admin, its savers) |
+| **News & offers**: promotions, new events | only people who said **yes to news & offers in the app**, **at most one a day each** across every sender | any audience below |
 
-Organizers can send **3 per rolling 24 hours** (`ORGANIZER_DAILY_LIMIT` in
-`backend/services/appBroadcasts.js`). Cancelled ones and ones that failed on
-our side don't count. The limit is checked again after saving, so two sends at
-the same moment can't make a fourth. Admins have no limit; every admin send
-and cancel is written to the audit log (`app_notification.send` /
-`.cancel`).
+Apple's App Review Guideline 4.5.4: push for promotion only with the person's
+explicit yes in the app, and a way to turn it off. The yes is
+`profiles.offers_push_opt_in` (with the time it was given), set by:
 
-## How a send works
+- **Settings › News & offers** in the app (on/off any time), and
+- a card at the top of the app's **Notifications** screen ("Yes, turn on"),
+  shown until they say yes.
 
-1. Write a **title** (≤ 65 characters) and a **message** (≤ 240).
-2. Choose **who gets it**. The page counts them before sending: "240 people ·
-   180 with the app on their phone".
-3. Optionally choose an **event a tap opens**. For event audiences it is that
-   event; otherwise a tap opens the app's notifications.
-4. **Send now**, or **schedule** up to 30 days ahead. A time that has already
-   passed is refused, never sent at once. A scheduled one can be cancelled
-   until it goes out.
-5. Each person gets an **inbox row** in the app (kind `broadcast`) and a
-   **push** on every phone they are signed in on. It is written once per
-   person, even if two runs race (`dedupe_key = broadcast:<id>`, and the row
-   is claimed `scheduled → sending` before sending).
-6. The history shows status, how many people it reached and how many phones
-   (only pushes Expo accepted). If the inbox could not be written (the
-   migration missing, notifications switched off on the server), it says
-   **Failed**, never "Sent · 0 reached".
+Notices about a person's own tickets need no yes.
 
-People without the app on a phone still get the inbox row; they see it when
-they next open the app.
+## Audiences
+
+| Admin | Organizer (their own events only) |
+|---|---|
+| Ticket holders of an event | Ticket holders of one event |
+| People who saved an event | Your upcoming ticket holders |
+| Ticket holders and savers of an event | People who came before (past events) |
+| Everyone with upcoming tickets | People who saved your events |
+| Ticket holders of a category | Everyone who bought from you |
+| Ticket holders in a city | |
+| Everyone with the app | |
+
+Before sending, the page counts: "240 people · 180 on a phone now", or for
+offers "150 of 240 said yes to news & offers · 120 on a phone now".
+
+## Composing
+
+- **Templates**: update (Doors open, See you tomorrow, Change of plans,
+  Entry & parking) and offer (Last tickets, New event, Early bird, This
+  weekend). They fill in the chosen event's name, day, time and venue, in the
+  event's own time zone, and stay editable.
+- **Title** ≤ 65 characters, **message** ≤ 240, with a lock-screen preview.
+- **When someone taps it**: open an event, My Tickets, the organizer's page
+  (an organizer: their own; an admin: the chosen event's organizer), a web
+  link (admin only, https only), or the app's notifications.
+- **Send me a test**: to the sender's own phones (signed in to the app with
+  the same account). Marked "Test ·", not counted, not capped.
+- **Send now**, or **schedule** up to 30 days ahead. A time already gone is
+  refused. A scheduled one can be cancelled until it goes out.
+
+## Limits
+
+- Organizers: **3 per rolling 24 hours**. Cancelled ones and ones that failed
+  on our side don't count. The limit is re-checked after saving, so two sends
+  at once can't make a fourth.
+- Every person: at most **one news & offers notification a day**, from all
+  senders together.
+- Admin sends and cancels are written to the audit log.
+
+## Results (history)
+
+For each sent notification: **Got it** (inbox rows written), **Phones** (pushes
+Expo accepted), **Opened** (tapped on the lock screen or in the inbox; the app
+reports it, `user_notifications.opened_at`) and **Open rate**. Offers also show
+how many were **skipped** (no yes, or already had one today). A send whose inbox
+could not be written shows **Failed**, never "Sent · 0".
 
 ## Code
 
 | Part | File |
 |---|---|
-| Table `app_broadcasts`; inbox kind `broadcast` | `supabase/migrations/20261228090000_app_broadcasts.sql` |
-| Audiences, checks, send, schedule, limit | `backend/services/appBroadcasts.js` |
-| Delivery (inbox + push, with `eventSlug` in the push data) | `backend/services/attendeeNotifications.js` → `deliver()` |
-| API | `backend/controllers/appBroadcastController.js`; `routes/admin/appNotificationRoutes.js` (`/api/v1/admin/app-notifications`); `routes/organizerAppNotificationRoutes.js` (`/api/v1/organizer/app-notifications`) |
-| Scheduled sends | `backend/services/scheduler.js` job `app-broadcasts`, every minute |
-| Website page (both scopes) | `frontend/src/app/components/appNotifications/` |
-| App: tap opens the event | `attendee/src/lib/push.ts` (`eventSlug`); inbox icon in `src/app/notifications.tsx` |
+| Database (one migration) | `supabase/migrations/20261228090000_app_broadcasts.sql`: `app_broadcasts`; `user_notifications.broadcast_id`, `.opened_at`, kinds `broadcast` and `offer`; `profiles.offers_push_opt_in(_at)` |
+| Rules, sending, results, test | `backend/services/appBroadcasts.js` |
+| Audiences, opt-in, daily cap | `backend/services/appBroadcastAudiences.js` |
+| Delivery (inbox + push) | `backend/services/attendeeNotifications.js` → `deliver()` |
+| API | `backend/controllers/appBroadcastController.js`; `routes/admin/appNotificationRoutes.js`; `routes/organizerAppNotificationRoutes.js`; shared rules `routes/appNotificationRules.js` |
+| The app's side | `GET/PUT /me/notification-settings`, `POST /me/notifications/:id/opened`, inbox `action` (`controllers/meController.js`) |
+| Scheduled sends | scheduler job `app-broadcasts`, every minute |
+| Website | `frontend/src/app/components/appNotifications/` (console, event picker, tap actions, history, templates) |
+| App | `attendee/src/lib/notificationActions.ts` (one tap rule for lock screen and inbox), `src/app/settings.tsx` (News & offers), `src/app/notifications.tsx` (opt-in card) |
 | Tests | `backend/test/appBroadcasts.test.js` |
 
 ## Going live
 
 1. **Apply the migration** `20261228090000_app_broadcasts.sql` in Supabase
-   **before** deploying the server. Without it the pages fail to load, and the
-   inbox refuses the new kind.
-2. Deploy: `deploy-eventsli` on the server.
-3. The app needs **no new build** to receive these. A tap that opens the
-   event (rather than the inbox) needs this round's app code, so it comes with
-   the next app update.
-4. Try it: Admin › App notifications → "Ticket holders of an event" → an
-   event you hold a ticket for → send to yourself.
+   **before** deploying the server. The app's notifications list reads the new
+   columns, so without it that list fails.
+2. Deploy: commit, push, `deploy-eventsli`.
+3. The app's part (News & offers setting, tap actions, "opened") is ordinary
+   app code: it ships with the next app update. Until then old app versions
+   still receive and show every notification; their taps open the
+   notifications screen, and opens are not counted.
+4. Try it: sign in to the app on your phone → Admin › App notifications →
+   write one → **Send me a test**.

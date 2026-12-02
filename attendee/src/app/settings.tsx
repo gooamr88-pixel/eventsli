@@ -1,3 +1,4 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Application from 'expo-application';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
@@ -6,7 +7,7 @@ import { useEffect, useState } from 'react';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { messageFor } from '@/api/client';
-import { resendTickets } from '@/api/endpoints';
+import { notificationSettings, resendTickets, saveNotificationSettings } from '@/api/endpoints';
 import { useSession } from '@/auth/session';
 import { countryName } from '@/lib/format';
 import { registerForPush } from '@/lib/push';
@@ -35,6 +36,40 @@ const SITE = 'https://eventsli.com';
  * only (the owner's decision for 1.0), so Language says so and is not a
  * picker, and Appearance is left out rather than offering one choice.
  */
+/**
+ * NEWS & OFFERS (2026-12-02). Notifications about the person's own tickets
+ * need no yes; promotions do (Apple's App Review Guideline 4.5.4): off until
+ * they turn this on, and off again whenever they like. The words under the
+ * switch are the consent they are giving.
+ */
+function OffersRow({ token }: { token: string }) {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ['notification-settings'], queryFn: () => notificationSettings(token), staleTime: 60_000 });
+  const save = useMutation({
+    mutationFn: (offers: boolean) => saveNotificationSettings(token, offers),
+    onSuccess: (r) => { qc.setQueryData(['notification-settings'], (old: object | undefined) => ({ ...(old || {}), offers: r.offers })); },
+  });
+  const on = save.isPending ? Boolean(save.variables) : Boolean(q.data?.offers);
+  return (
+    <ListRow
+      icon="gift"
+      label="News & offers"
+      sub="New events and offers from Eventsli and organizers. Turn off any time."
+      right={(
+        <Switch
+          value={on}
+          disabled={q.isLoading || save.isPending}
+          onValueChange={(v) => { haptic.select(); save.mutate(v); }}
+          trackColor={{ true: colors.night, false: colors.borderStrong }}
+          thumbColor={colors.white}
+          accessibilityLabel="News and offers notifications"
+          accessibilityHint="New events, offers and news from Eventsli and organizers"
+        />
+      )}
+    />
+  );
+}
+
 export default function Settings() {
   const account = useSession((s) => s.account);
   const city = useSession((s) => s.city);
@@ -84,6 +119,7 @@ export default function Settings() {
                 />
               )}
             />
+            {account ? <OffersRow token={account.token} /> : null}
             <ListRow icon="pin" label="Location" detail={city ? `${city.city}, ${countryName(city.country)}` : 'Everywhere'} onPress={() => router.push('/city')} />
             <ListRow icon="globe" label="Language" detail="English" />
             <ListRow icon="mail" label="Resend my tickets" onPress={() => setResendOpen(true)} />

@@ -263,16 +263,24 @@ export type Order = {
   tickets: Ticket[];
 };
 
+export type NotificationAction = {
+  type: 'inbox' | 'event' | 'tickets' | 'organizer' | 'url';
+  organizerSlug?: string;
+  url?: string;
+};
+
 /** GET /me/notifications (meController.shapeNotification) */
 export type AppNotification = {
   id: string;
-  kind: 'tickets_issued' | 'ticket_received' | 'event_reminder' | 'event_cancelled' | 'event_moved' | 'welcome' | 'broadcast';
+  kind: 'tickets_issued' | 'ticket_received' | 'event_reminder' | 'event_cancelled' | 'event_moved' | 'welcome' | 'broadcast' | 'offer';
   title: string;
   body: string;
   eventId: string | null;
   eventSlug: string | null;
   coverUrl: string | null;
   orderId: string | null;
+  /** What a tap on a hand-written one does (2026-12-02); null for automatic notices. */
+  action?: NotificationAction | null;
   read: boolean;
   createdAt: string;
 };

@@ -118,6 +118,22 @@ async function unsaveEvent(req, res, next) {
 
 // ─── Notifications ─────────────────────────────────────────────────────────
 
+/**
+ * What a tap on a hand-written notification does (2026-12-02): the action
+ * saved with it (services/appBroadcasts.js), resolved to what the app needs.
+ * Null for every automatic notice, which the app routes by its kind.
+ */
+function shapeAction(n) {
+  const b = Array.isArray(n.app_broadcasts) ? n.app_broadcasts[0] : n.app_broadcasts;
+  const a = b?.action;
+  if (!a?.type) return null;
+  return {
+    type: a.type,
+    ...(a.organizerSlug ? { organizerSlug: a.organizerSlug } : {}),
+    ...(a.url ? { url: a.url } : {}),
+  };
+}
+
 function shapeNotification(n) {
   const event = Array.isArray(n.events) ? n.events[0] : n.events;
   return {
@@ -131,6 +147,7 @@ function shapeNotification(n) {
     eventSlug: event?.status === 'published' ? event.slug : null,
     coverUrl: event?.status === 'published' ? event.cover_url || null : null,
     orderId: n.order_id,
+    action: shapeAction(n),
     read: Boolean(n.read_at),
     createdAt: n.created_at,
   };
@@ -149,7 +166,7 @@ async function notifications(req, res, next) {
     const p = parsePagination(req, { sortable: ['created_at'], defaultSort: 'created_at' });
     const [{ data, count, error }, unread] = await Promise.all([
       supabase.from('user_notifications')
-        .select('id, kind, title, body, event_id, order_id, read_at, created_at, events ( slug, status, cover_url )',
+        .select('id, kind, title, body, event_id, order_id, read_at, created_at, events ( slug, status, cover_url ), app_broadcasts ( action )',
           { count: 'exact' })
         .eq('user_id', req.user.id)
         .order('created_at', { ascending: false })
@@ -175,6 +192,51 @@ async function markRead(req, res, next) {
     const { error } = await q;
     if (error) throw new Error(error.message);
     return sendOk(res, { unread: await unreadCount(req.user.id) });
+  } catch (err) { return next(err); }
+}
+
+/**
+ * POST /me/notifications/:id/opened — the person tapped it. Also marks it
+ * read. Only the person's own, and only the first tap counts.
+ */
+async function markOpened(req, res, next) {
+  try {
+    const now = new Date().toISOString();
+    const { error } = await supabase.from('user_notifications')
+      .update({ opened_at: now }).eq('user_id', req.user.id).eq('id', req.params.id).is('opened_at', null);
+    if (error) throw new Error(error.message);
+    await supabase.from('user_notifications')
+      .update({ read_at: now }).eq('user_id', req.user.id).eq('id', req.params.id).is('read_at', null);
+    return sendOk(res, { opened: true });
+  } catch (err) { return next(err); }
+}
+
+// ─── News & offers ─────────────────────────────────────────────────────────
+
+/**
+ * GET/PUT /me/notification-settings — whether this person wants NEWS & OFFERS
+ * notifications (2026-12-02). Off until they say yes in the app (Apple's
+ * App Review Guideline 4.5.4); updates about their own tickets need no yes.
+ */
+async function notificationSettings(req, res, next) {
+  try {
+    const { data, error } = await supabase.from('profiles')
+      .select('offers_push_opt_in, offers_push_opt_in_at').eq('id', req.user.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    return sendOk(res, { offers: Boolean(data?.offers_push_opt_in), offersSince: data?.offers_push_opt_in_at || null });
+  } catch (err) { return next(err); }
+}
+
+async function saveNotificationSettings(req, res, next) {
+  try {
+    const offers = req.body.offers === true;
+    const { error } = await supabase.from('profiles').update({
+      offers_push_opt_in: offers,
+      // When they said yes — the record of consent. Cleared when they say no.
+      offers_push_opt_in_at: offers ? new Date().toISOString() : null,
+    }).eq('id', req.user.id);
+    if (error) throw new Error(error.message);
+    return sendOk(res, { offers });
   } catch (err) { return next(err); }
 }
 
@@ -220,6 +282,9 @@ module.exports = {
   unsaveEvent,
   notifications,
   markRead,
+  markOpened,
+  notificationSettings,
+  saveNotificationSettings,
   registerDevice,
   removeDevice,
   shapeNotification,

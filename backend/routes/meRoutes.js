@@ -35,6 +35,19 @@ router.post(
   c.markRead,
 );
 
+// A tap on a notification, on the lock screen or in the inbox (2026-12-02):
+// counted as "opened" in Admin/Organizer › App notifications.
+router.post('/notifications/:id/opened', param('id').isUUID(), validate, c.markOpened);
+
+// News & offers notifications: the person's own yes (Apple 4.5.4, 2026-12-02).
+router.get('/notification-settings', c.notificationSettings);
+router.put(
+  '/notification-settings',
+  body('offers').isBoolean({ strict: true }).withMessage('Say yes or no to news and offers.'),
+  validate,
+  c.saveNotificationSettings,
+);
+
 // ─── Push devices ──────────────────────────────────────────────────────────
 // The same shape the database CHECK holds (push_devices.token), so a bad
 // token is a 400 with words here rather than a constraint error there.

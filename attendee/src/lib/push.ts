@@ -2,11 +2,11 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
-import { router } from 'expo-router';
 import { Platform } from 'react-native';
 
 import { registerPushDevice } from '../api/endpoints';
 import { useSession } from '../auth/session';
+import { openTap } from './notificationActions';
 import { queryClient } from './queryClient';
 
 /**
@@ -63,23 +63,23 @@ export async function registerForPush(sessionToken: string): Promise<string | nu
   }
 }
 
-type PushData = { kind?: string; eventId?: string | null; orderId?: string | null; eventSlug?: string | null };
+type PushData = {
+  notificationId?: string; kind?: string; eventId?: string | null; orderId?: string | null;
+  // A hand-written notification's tap (2026-12-02, backend appBroadcasts.pushExtra).
+  action?: string; eventSlug?: string | null; organizerSlug?: string | null; url?: string | null;
+};
 
 /**
- * Where a tapped notification goes. A hand-written one (kind 'broadcast',
- * 2026-12-02) carries its event's slug and opens the event; without one, the
- * inbox. Others open My Tickets or the inbox, which opens events by slug.
+ * Where a tapped notification goes — lib/notificationActions.ts, the same
+ * rule as the inbox. Ticket notices open the tickets; a hand-written one does
+ * what its sender chose; anything else opens the inbox. The tap is reported
+ * as "opened".
  */
 function open(data: PushData) {
-  if (data.kind === 'tickets_issued' || data.kind === 'ticket_received' || data.kind === 'event_reminder') {
-    router.push('/(tabs)/tickets');
-    return;
-  }
-  if (data.eventSlug) {
-    router.push({ pathname: '/event/[slug]', params: { slug: data.eventSlug } });
-    return;
-  }
-  router.push('/notifications');
+  openTap({
+    notificationId: data.notificationId, kind: data.kind, action: data.action, eventSlug: data.eventSlug,
+    organizerSlug: data.organizerSlug, url: data.url, orderId: null,
+  }, 'inbox');
 }
 
 /**

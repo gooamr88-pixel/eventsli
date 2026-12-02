@@ -137,6 +137,8 @@ async function deliver(items, { extra = null } = {}) {
         event_id: n.eventId || null,
         order_id: n.orderId || null,
         dedupe_key: n.dedupeKey,
+        // Which hand-written notification it came from (results; appBroadcasts.js).
+        ...(n.broadcastId ? { broadcast_id: n.broadcastId } : {}),
       }));
       // eslint-disable-next-line no-await-in-loop
       const { data, error } = await supabase.from('user_notifications')

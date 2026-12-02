@@ -170,6 +170,17 @@ export const notifications = (token: string, page = 1) =>
 export const markNotificationsRead = (token: string, body: { ids: string[] } | { all: true }) =>
   api<{ unread: number }>('/me/notifications/read', { method: 'POST', body, token });
 
+/** A tap on a notification (lock screen or inbox) — counted as "opened" for its sender. */
+export const markNotificationOpened = (token: string, id: string) =>
+  api<{ opened: boolean }>(`/me/notifications/${id}/opened`, { method: 'POST', token });
+
+/** News & offers notifications: off until the person says yes (Apple 4.5.4, 2026-12-02). */
+export const notificationSettings = (token: string) =>
+  api<{ offers: boolean; offersSince: string | null }>('/me/notification-settings', { token });
+
+export const saveNotificationSettings = (token: string, offers: boolean) =>
+  api<{ offers: boolean }>('/me/notification-settings', { method: 'PUT', body: { offers }, token });
+
 export const registerPushDevice = (token: string, pushToken: string, platform: 'ios' | 'android') =>
   api<unknown>('/me/push-devices', { method: 'POST', body: { token: pushToken, platform }, token });
 
