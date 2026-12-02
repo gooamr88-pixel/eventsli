@@ -110,7 +110,22 @@ function messageFor(kind, ctx = {}) {
  * @returns {Promise<number>} how many were new
  */
 async function record(items) {
-  if (!enabled() || !items?.length) return 0;
+  return (await deliver(items)).created;
+}
+
+/**
+ * `record`, saying how far it got: inbox rows written and push messages Expo
+ * accepted (one per phone). `extra` is added to every push's `data` — a hand-
+ * written notification carries its event's slug, so a tap opens the event
+ * (services/appBroadcasts.js). Never throws: when nothing could be written,
+ * `failed` says why, so a caller that reports a count can report a failure
+ * instead of "0 reached".
+ *
+ * @returns {Promise<{created:number, pushed:number, failed?:string}>}
+ */
+async function deliver(items, { extra = null } = {}) {
+  if (!items?.length) return { created: 0, pushed: 0 };
+  if (!enabled()) return { created: 0, pushed: 0, failed: 'App notifications are turned off on the server (ATTENDEE_NOTIFICATIONS_ENABLED).' };
   let created = [];
   try {
     for (let i = 0; i < items.length; i += 500) {
@@ -132,10 +147,10 @@ async function record(items) {
     }
   } catch (err) {
     logger.error({ err: err.message, count: items.length }, 'app notifications not recorded');
-    return created.length;
+    return { created: created.length, pushed: 0, failed: 'The notifications could not be saved.' };
   }
-  await push(created).catch((err) => logger.error({ err: err.message }, 'app push failed'));
-  return created.length;
+  const pushed = await push(created, extra).catch((err) => { logger.error({ err: err.message }, 'app push failed'); return 0; });
+  return { created: created.length, pushed };
 }
 
 // ─── Push ──────────────────────────────────────────────────────────────────
@@ -154,7 +169,7 @@ async function liveTokens(userIds) {
 }
 
 /** One Expo message per (row, device). `data` is what a tap opens — ids only. */
-function buildMessages(rows, devices) {
+function buildMessages(rows, devices, extra = null) {
   const byUser = new Map();
   for (const d of devices) byUser.set(d.user_id, [...(byUser.get(d.user_id) || []), d.token]);
   const messages = [];
@@ -165,7 +180,7 @@ function buildMessages(rows, devices) {
         title: row.title,
         body: row.body,
         sound: 'default',
-        data: { notificationId: row.id, kind: row.kind, eventId: row.event_id || null, orderId: row.order_id || null },
+        data: { notificationId: row.id, kind: row.kind, eventId: row.event_id || null, orderId: row.order_id || null, ...(extra || {}) },
       });
     }
   }
@@ -207,17 +222,19 @@ async function sendBatch(messages) {
   }
 }
 
-async function push(rows) {
+async function push(rows, extra = null) {
   if (!pushEnabled() || !rows?.length) return 0;
   const devices = await liveTokens(rows.map((r) => r.user_id));
-  const messages = buildMessages(rows, devices);
+  const messages = buildMessages(rows, devices, extra);
   let sent = 0;
   for (let i = 0; i < messages.length; i += PUSH_BATCH) {
     const batch = messages.slice(i, i + PUSH_BATCH);
     try {
       // eslint-disable-next-line no-await-in-loop
       const tickets = await sendBatch(batch);
-      sent += batch.length;
+      // Expo answers per message; only the ones it accepted count as sent
+      // (a 200 can still carry DeviceNotRegistered for some phones).
+      sent += (tickets || []).filter((t) => t?.status === 'ok').length;
       const dead = deadTokens(batch, tickets);
       if (dead.length) {
         // eslint-disable-next-line no-await-in-loop
@@ -388,6 +405,11 @@ module.exports = {
   eventReminders,
   welcome,
   record,
+  deliver,
+  // Who hears about an event — services/appBroadcasts.js uses the same rules.
+  ticketHolders,
+  savers,
+  accountsByEmail,
   // Pure, for tests.
   messageFor,
   buildMessages,

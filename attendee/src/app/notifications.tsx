@@ -25,6 +25,8 @@ const ICON: Record<AppNotification['kind'], IconName> = {
   event_cancelled: 'alert',
   event_moved: 'calendar',
   welcome: 'sparkle',
+  // Written by hand by Eventsli or an organizer (2026-12-02).
+  broadcast: 'bell',
 };
 
 /**

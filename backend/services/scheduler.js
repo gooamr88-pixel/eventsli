@@ -196,6 +196,10 @@ const JOBS = [
   // The attendee app's "coming up" reminders (2026-11-24): once per event per
   // ticket holder, keyed, so the ten-minute cadence never repeats one.
   { name: 'app-reminders', everyMs: 10 * 60_000, run: () => withLeaderLock('app-reminders', () => require('./attendeeNotifications').eventReminders(), 600), immediate: false },
+  // App notifications written by hand and scheduled for later (2026-12-02,
+  // services/appBroadcasts.js). Each is claimed before it is sent, so two
+  // runs never send one twice.
+  { name: 'app-broadcasts', everyMs: 60_000, run: () => withLeaderLock('app-broadcasts', () => require('./appBroadcasts').sendDue(), 300), immediate: false },
   { name: 'scan-retention', everyMs: 24 * 3_600_000, run: () => require('./scanRetention').scheduled(withLeaderLock), immediate: false },
   // Daily. Archives each log a super admin gave a rule to in Admin › Logs
   // (services/logService.js, 2026-11-29). No rule, nothing happens.

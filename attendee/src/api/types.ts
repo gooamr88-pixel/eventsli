@@ -266,7 +266,7 @@ export type Order = {
 /** GET /me/notifications (meController.shapeNotification) */
 export type AppNotification = {
   id: string;
-  kind: 'tickets_issued' | 'ticket_received' | 'event_reminder' | 'event_cancelled' | 'event_moved' | 'welcome';
+  kind: 'tickets_issued' | 'ticket_received' | 'event_reminder' | 'event_cancelled' | 'event_moved' | 'welcome' | 'broadcast';
   title: string;
   body: string;
   eventId: string | null;

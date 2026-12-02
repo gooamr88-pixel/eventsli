@@ -113,6 +113,8 @@ export function organizerNavGroups({
       { key: 'payments', label: 'Payments', icon: 'bank', href: '/organizer/payments' },
       // Text campaigns to buyers who opted in to THIS organizer (organizer/sms).
       { key: 'sms', label: 'Text messages', icon: 'chat', href: '/organizer/sms' },
+      // Notifications to their ticket holders in the Eventsli app (2026-12-02).
+      { key: 'app-notifications', label: 'App notifications', icon: 'bell', href: '/organizer/notifications' },
       { key: 'profile', label: 'Organization', icon: 'user', href: '/organizer/profile' },
     ],
   };

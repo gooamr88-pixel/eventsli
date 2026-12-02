@@ -55,6 +55,8 @@ export function adminNavGroups() {
       id: 'messaging',
       label: 'Messaging',
       items: [
+        // Notifications to the Eventsli app, written by hand (2026-12-02).
+        { key: 'app-notifications', label: 'App notifications', icon: 'bell', href: '/admin/notifications' },
         { key: 'sms', label: 'SMS overview', icon: 'chat', href: '/admin/sms', exact: true },
         { key: 'sms-countries', label: 'SMS countries', icon: 'globe', href: '/admin/sms/countries' },
         { key: 'sms-campaigns', label: 'SMS campaigns', icon: 'send', href: '/admin/sms/campaigns' },

@@ -27,5 +27,7 @@ router.use(require('./demoRoutes'));
 router.use(require('./vipRoutes'));
 // Every platform log: download, archive, delete (2026-11-29).
 router.use(require('./logRoutes'));
+// App notifications written by hand (2026-12-02).
+router.use(require('./appNotificationRoutes'));
 
 module.exports = router;

@@ -27,7 +27,9 @@ Owner-facing guides written alongside this log:
 | EAS project | `@yousef424/eventsli`, id `01590b0d-fad0-44f7-9cdc-52113f9dd68b` | `app.json` → `extra.eas.projectId` |
 | App Store Connect app id | **`6841296016`** | https://appstoreconnect.apple.com/apps/6841296016 ; in `eas.json` → `submit.production.ios.ascAppId` since 2026-12-02 |
 | Apple team | individual account, team id `RS8ZS37M47`; Account Holder **Fadi Auchi**; the Eventsli developer (Yousef Amr) has the Admin role | App Store Connect → Users and Access |
-| Distribution certificate | the one made for the check-in app (expires 2027-11-15), unless the build made a new one: check with `eas credentials -p ios` | stored by Expo |
+| Distribution certificate | serial `6AE719707CE1C149F5D24F7BBD0EDCCC`, the one made for the check-in app, shared; **expires 2027-11-15** | stored by Expo |
+| Provisioning profile | Developer Portal id `FAL9N6SPHU`, active, **expires 2027-11-15** | stored by Expo |
+| Push key (APNs) | Developer Portal id `2553TZDXJT` (does not expire) | stored by Expo |
 | App Store Connect API key | `[Expo] EAS Submit -iNYLyp5Qx` (Developer Portal id `6SDBJ437CJ`, role ADMIN). Made for the check-in app; one key serves every app on the account. | stored by Expo; **do not revoke** |
 | Over-the-air updates | `runtimeVersion.policy: appVersion`, channel `production` | `app.json`, `eas.json` |
 
@@ -77,11 +79,9 @@ npx eas-cli@latest build --profile production --platform ios
   bundle ID `com.eventsli.app`, and set up signing.
 - **Result: build finished.** Artifact:
   https://expo.dev/artifacts/eas/iUKq19gd1FC4eExbaAWaNPifmavi__8nnXb4RYfd3mE.ipa
-- **Still to confirm:** whether push notifications were set up (an APNs key)
-  during this build. Check with `npx eas-cli@latest credentials -p ios` →
-  production → look for "Push Notifications Key". If none, run that menu's
-  "Push Notifications: Manage your Apple Push Notifications Key" → set up,
-  before relying on ticket reminders.
+- Push notifications: the build also set up the Apple push key `2553TZDXJT`
+  (confirmed 2026-12-02 with `npx eas-cli@latest credentials -p ios` →
+  production, answering **no** to the Apple login).
 
 ### 3.1 Push notifications: what the code already does (checked 2026-12-02)
 
@@ -94,7 +94,7 @@ The code is complete on both sides; only the Apple push key on Expo is unconfirm
 | Inbox row + push, each sent once | `backend/services/attendeeNotifications.js` (Expo push API, batches of 100, dead tokens removed) | ✅ code; `test/attendeeApp.test.js` 14/14 pass |
 | What triggers one | tickets ready (every paid order, via `sendTicketEmail`: card, offline, manual, free), ticket transferred to you, reminder before the event (scheduler, every 10 min), event cancelled, event moved, welcome | ✅ code |
 | Server switches | `ATTENDEE_PUSH_ENABLED` (default on), `EXPO_ACCESS_TOKEN` (only if Expo "enhanced push security" is turned on) | in `backend/.env` |
-| **Apple push key (APNs) on Expo** | `npx eas-cli@latest credentials -p ios` → production → "Push Notifications Key" | ❓ **to confirm**; without it nothing reaches an iPhone |
+| **Apple push key (APNs) on Expo** | `npx eas-cli@latest credentials -p ios` → production → "Push Key" | ✅ confirmed 2026-12-02: key **`2553TZDXJT`**, team `RS8ZS37M47`, added during the first build |
 
 ---
 
@@ -146,9 +146,30 @@ and without an `ascAppId` EAS does not use the key at all.
    Connect: Manage your API Key** → **Use an existing API Key** → that key
    (answer **no** to an Apple login), then submit again.
 
-**Status 2026-12-02:** step 4 handed to the owner; result not yet recorded.
-→ Record here: the submission id, the build number, and the date it appeared
-in TestFlight.
+**Status 2026-12-02: ✅ uploaded with the API key, no password.**
+
+```
+Using App Store Connect API Key from EAS credentials service.
+√ App Store Connect API Key already set up.
+Using Api Key ID: 6SDBJ437CJ ([Expo] EAS Submit -iNYLyp5Qx)
+ASC App ID: 6841296016
+√ Submitted your app to Apple App Store Connect!
+```
+
+| | |
+|---|---|
+| Version / build | **1.0.0 (5)** (EAS raised the build number from 4 to 5) |
+| EAS build | `6087d9b4-19a6-4911-864d-46e18b58884a` (12/2/2026, 12:41 AM) |
+| EAS submission | `0b2d8f0f-08b7-4457-ad5f-ba133409e025`: https://expo.dev/accounts/yousef424/projects/eventsli/submissions/0b2d8f0f-08b7-4457-ad5f-ba133409e025 |
+| In App Store Connect | https://appstoreconnect.apple.com/apps/6841296016/testflight/ios |
+| Built from | `main` at `03cb98f` (this round's code was committed and pushed as `2532f1c` + `03cb98f`) |
+
+The build was run with **"Do you want to log in to your Apple account? → no"**:
+it used the signing files already stored on Expo (*"Using remote iOS
+credentials"*), so builds no longer need the Account Holder.
+
+→ Still to record: the date the build shows as ready in TestFlight (Apple's
+"has completed processing" email).
 
 ### 4.1 Remove the Apple session from this PC
 
@@ -185,8 +206,9 @@ In App Store Connect → Eventsli → TestFlight (the Admin can do all of it):
 | Age-rating questions (new: location sharing, dating) | Admin | App Information → Age Rating. The app uses approximate location for "near you". |
 | China mainland AIGC / security declarations | — | Only if distributing in China mainland; otherwise exclude China in Pricing and Availability. |
 | Store page, screenshots, privacy answers, review account | Admin | Follow the check-in app's `mobile/store/*.md` as a pattern. |
-| Website + server deployed with this round's changes | Developer | `deploy-eventsli`; otherwise 3D and the Venue filter don't work in the app. |
-| Push notification key confirmed | Developer | §3 above. |
+| ~~Website + server deployed with this round's changes~~ | Developer | ✅ 2026-12-02: `deploy-eventsli` (api 200, web 200). Checked live: `/app-view/room/adel-ogla-houston` answers 200; `/api/v1/public/events?venue=Golden` returns only "A Golden Tree Banquet". |
+| ~~Push notification key confirmed~~ | Developer | ✅ 2026-12-02: `2553TZDXJT`. |
+| **Renew certificate + profile before 2027-11-15** | Developer | Both apps share the certificate. EAS can renew them with the API key; plan it in October 2027. |
 
 ---
 
@@ -214,4 +236,7 @@ settings, needs a new build, and before release, a higher `version`.
 | Date | What | By |
 |---|---|---|
 | 2026-12-02 | First production iOS build; bundle ID registered | Developer + Account Holder |
-| 2026-12-02 | Submit asked for a password; found existing App Store Connect app 6841296016; `ascAppId` added to `eas.json`; upload with API key handed over | Developer + Claude |
+| 2026-12-02 | Submit asked for a password; found existing App Store Connect app 6841296016; `ascAppId` added to `eas.json` | Developer + Claude |
+| 2026-12-02 | Code pushed to `main` (`2532f1c`, `03cb98f`); server deployed with `deploy-eventsli`; 3D page and venue filter confirmed live | Developer |
+| 2026-12-02 | Build 1.0.0 (5) made without Apple login (stored credentials); uploaded with the API key, submission `0b2d8f0f…` | Developer |
+| 2026-12-02 | Credentials checked: push key `2553TZDXJT`, API key `6SDBJ437CJ`, certificate and profile `FAL9N6SPHU` valid to 2027-11-15 | Developer + Claude |

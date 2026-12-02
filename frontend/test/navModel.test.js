@@ -58,7 +58,8 @@ describe('organizer destinations', () => {
     // 'sms': the organizer's text campaigns (organizer/sms), an account-level destination.
     // 'templates': event templates (organizer/templates, 2026-11-19), account-level too.
     // 'vip': VIP Services (organizer/vip, 2026-11-28), account-level too.
-    expect(keys).toEqual(['dashboard', 'events', 'templates', 'vip', 'payments', 'sms', 'profile']);
+    // 'app-notifications': notifications to their ticket holders in the app (organizer/notifications, 2026-12-02).
+    expect(keys).toEqual(['dashboard', 'events', 'templates', 'vip', 'payments', 'sms', 'app-notifications', 'profile']);
     expect(groups.find((g) => g.id === 'event').note).toMatch(/open an event/i);
   });
 

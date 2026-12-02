@@ -233,6 +233,8 @@ app.use('/api/v1', require('./routes/healthRoutes'));
 app.use('/api/v1/auth', require('./routes/authRoutes'));
 // Organizer SMS campaigns: mounted before the organizer router so its paths win.
 app.use('/api/v1/organizer/sms', require('./routes/organizerSmsRoutes'));
+// App notifications an organizer writes to their own buyers (2026-12-02).
+app.use('/api/v1/organizer/app-notifications', require('./routes/organizerAppNotificationRoutes'));
 // VIP Services with WhatsApp (2026-11-28): the organizer's requests, and
 // Meta's signed webhook — routes/vipRoutes.js.
 const vipRoutes = require('./routes/vipRoutes');

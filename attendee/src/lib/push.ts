@@ -63,12 +63,20 @@ export async function registerForPush(sessionToken: string): Promise<string | nu
   }
 }
 
-type PushData = { kind?: string; eventId?: string | null; orderId?: string | null };
+type PushData = { kind?: string; eventId?: string | null; orderId?: string | null; eventSlug?: string | null };
 
-/** Where a tapped notification goes. Events are opened by id through the inbox's slug. */
+/**
+ * Where a tapped notification goes. A hand-written one (kind 'broadcast',
+ * 2026-12-02) carries its event's slug and opens the event; without one, the
+ * inbox. Others open My Tickets or the inbox, which opens events by slug.
+ */
 function open(data: PushData) {
   if (data.kind === 'tickets_issued' || data.kind === 'ticket_received' || data.kind === 'event_reminder') {
     router.push('/(tabs)/tickets');
+    return;
+  }
+  if (data.eventSlug) {
+    router.push({ pathname: '/event/[slug]', params: { slug: data.eventSlug } });
     return;
   }
   router.push('/notifications');
