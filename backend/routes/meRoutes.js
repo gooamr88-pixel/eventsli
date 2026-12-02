@@ -43,7 +43,9 @@ router.post('/notifications/:id/opened', param('id').isUUID(), validate, c.markO
 router.get('/notification-settings', c.notificationSettings);
 router.put(
   '/notification-settings',
-  body('offers').isBoolean({ strict: true }).withMessage('Say yes or no to news and offers.'),
+  // A real JSON true or false — never the string "true", which the old check
+  // let through and the controller then read as no (review, 2026-12-02).
+  body('offers').custom((v) => typeof v === 'boolean').withMessage('Say yes or no to news and offers.'),
   validate,
   c.saveNotificationSettings,
 );

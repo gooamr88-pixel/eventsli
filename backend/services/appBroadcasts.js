@@ -1,4 +1,3 @@
-const crypto = require('node:crypto');
 const { supabase } = require('../config/supabase');
 const logger = require('../utils/logger');
 const notify = require('./attendeeNotifications');
@@ -47,6 +46,11 @@ const ACTIONS = {
 };
 /** Results are counted for this many of the newest sent notifications. */
 const RESULTS_FOR = 30;
+/** A send left "sending" this long was cut off (a restart) and is resumed. */
+const RESUME_AFTER_MS = 30 * 60_000;
+const MAX_ATTEMPTS = 3;
+/** An event update may still go out this long after its event ended (lost property, thanks). */
+const UPDATE_GRACE_MS = 48 * 3_600_000;
 
 function fail(status, error, message) {
   const err = new Error(message);
@@ -61,9 +65,19 @@ function fail(status, error, message) {
 async function loadEvent(eventId) {
   if (!eventId) return null;
   const { data, error } = await supabase.from('events')
-    .select('id, slug, title, starts_at, city, status, organizer_id').eq('id', eventId).maybeSingle();
+    .select('id, slug, title, starts_at, ends_at, city, status, organizer_id').eq('id', eventId).maybeSingle();
   if (error) throw new Error(error.message);
   return data;
+}
+
+/**
+ * Over for event updates: ended (or, without an end, started) more than
+ * UPDATE_GRACE_MS ago. An "update" about it after that is a promotion to its
+ * past buyers, which needs their yes to news & offers (Apple 4.5.4).
+ */
+function eventOver(ev, now = new Date()) {
+  const end = new Date(ev.ends_at || ev.starts_at || 0).getTime();
+  return end < now.getTime() - UPDATE_GRACE_MS;
 }
 
 async function loadOrganizer(organizerId) {
@@ -90,6 +104,9 @@ async function checkAudience(scope, { audience, kind }) {
     event = await loadEvent(audience.eventId);
     if (!event) throw fail(400, 'VALIDATION_ERROR', 'Choose the event.');
     ownEvent(scope, event);
+    if (kind === 'update' && eventOver(event)) {
+      throw fail(400, 'VALIDATION_ERROR', 'This event is over, so this is no longer an event update. Send it as news & offers: it then reaches only people who said yes to them.');
+    }
     out.eventId = event.id;
   }
   if (type === 'city') {
@@ -265,46 +282,102 @@ async function test(scope, input, userId) {
   if (!phones.size) {
     throw fail(409, 'CONFLICT', 'Sign in to the Eventsli app on your phone first, with this same account, and allow notifications.');
   }
-  const { pushed, failed } = await notify.deliver([{
-    userId, kind: 'broadcast', eventId: tapEvent?.id || null,
-    dedupeKey: `test:${crypto.randomUUID()}`, title: `Test · ${words.title}`, body: words.body,
-  }], { extra: pushExtra(action) });
-  if (failed) throw fail(409, 'CONFLICT', 'The test could not be sent just now. Try again in a minute.');
+  // Pushed only — no inbox row, so a test never clutters the sender's own
+  // notifications (review, 2026-12-02). Its tap has no notification to mark.
+  const live = await liveAction(action, tapEvent?.id || null);
+  const pushed = await notify.pushOnly([{
+    id: null, user_id: userId, kind: kind === 'offer' ? 'offer' : 'broadcast',
+    title: `Test · ${words.title}`.slice(0, 120), body: words.body, event_id: null, order_id: null,
+  }], pushExtra(live));
+  if (!pushed) throw fail(409, 'CONFLICT', 'The test could not be delivered to your phone just now. Check notifications are allowed for Eventsli, then try again.');
   return { phones: pushed };
 }
 
 /**
- * Send one notification. Claims it first (scheduled → sending), so the
- * scheduler and a "send now" can never both send it. Never throws.
+ * Claim a notification for sending. A normal claim takes it from
+ * 'scheduled'; a RESUME takes one left 'sending' for RESUME_AFTER_MS (the
+ * server restarted mid-send). Either way only one process wins: the update
+ * is conditional on the status and the attempt count it read. After
+ * MAX_ATTEMPTS it is marked failed instead (review, 2026-12-02).
  */
-async function send(id) {
-  const { data: row, error } = await supabase.from('app_broadcasts')
-    .update({ status: 'sending' }).eq('id', id).eq('status', 'scheduled').select('*').maybeSingle();
-  if (error || !row) return null;
+async function claim(id, { resume = false, now = new Date() } = {}) {
+  const { data: cur, error } = await supabase.from('app_broadcasts')
+    .select('id, status, attempts, claimed_at').eq('id', id).maybeSingle();
+  if (error || !cur) return null;
+  const attempts = Number(cur.attempts) || 0;
+  if (resume) {
+    const stale = cur.status === 'sending' && (!cur.claimed_at || new Date(cur.claimed_at).getTime() < now.getTime() - RESUME_AFTER_MS);
+    if (!stale) return null;
+    if (attempts >= MAX_ATTEMPTS) {
+      await supabase.from('app_broadcasts').update({ status: 'failed', error: 'Sending was interrupted too many times.' })
+        .eq('id', id).eq('status', 'sending').eq('attempts', attempts);
+      return null;
+    }
+  } else if (cur.status !== 'scheduled') {
+    return null;
+  }
+  const { data: row } = await supabase.from('app_broadcasts')
+    .update({ status: 'sending', claimed_at: now.toISOString(), attempts: attempts + 1 })
+    .eq('id', id).eq('status', cur.status).eq('attempts', attempts).select('*').maybeSingle();
+  return row || null;
+}
+
+/** "2026-12-02": the day an offer counts against (UTC), from when it was due. */
+const offerDay = (row) => new Date(row.scheduled_at || row.created_at || Date.now()).toISOString().slice(0, 10);
+
+/**
+ * Send one notification (or finish one that was cut off). Never throws.
+ *
+ *   · An EVENT UPDATE whose event is over by the time it goes out is refused
+ *     ("failed"): late, it is no longer an update (review, 2026-12-02).
+ *   · What a tap opens is checked NOW: an event that is no longer published
+ *     opens the app's notifications instead of a page that is gone.
+ *   · An OFFER is written under the person's "offer-day" key, so two offers
+ *     the same day can never both reach one person, even sent at the same
+ *     moment — the database refuses the second (review, 2026-12-02).
+ *   · The counts are read back from the inbox, so a resumed send reports the
+ *     whole send, not only its second half.
+ */
+async function send(id, { resume = false } = {}) {
+  const row = await claim(id, { resume });
+  if (!row) return null;
   try {
     const kind = row.kind === 'offer' ? 'offer' : 'update';
+    if (kind === 'update' && row.audience?.eventId) {
+      const ev = await loadEvent(row.audience.eventId);
+      if (!ev || eventOver(ev)) {
+        await supabase.from('app_broadcasts').update({ status: 'failed', error: 'The event was over before it could go out.' }).eq('id', row.id);
+        return null;
+      }
+    }
+    const action = await liveAction(row.action || { type: 'inbox' }, row.event_id);
     const { all, eligible } = await recipients(row.audience, kind, row.organizer_id);
-    const action = row.action || { type: 'inbox' };
     const items = [...eligible].map((userId) => ({
       userId,
       kind: kind === 'offer' ? 'offer' : 'broadcast',
-      eventId: row.event_id || null,
+      eventId: action.type === 'event' ? row.event_id || null : null,
       broadcastId: row.id,
-      dedupeKey: `broadcast:${row.id}`,
+      dedupeKey: kind === 'offer' ? `offer-day:${offerDay(row)}` : `broadcast:${row.id}`,
       title: row.title,
       body: row.body,
     }));
     const { created, pushed, failed } = await notify.deliver(items, { extra: pushExtra(action) });
-    const counts = { audience_size: all.size, recipients: created, skipped: all.size - eligible.size, pushed };
+    const reached = await countReached(row.id, created);
+    const counts = {
+      audience_size: all.size,
+      recipients: reached,
+      skipped: Math.max(0, all.size - reached),
+      pushed: (Number(row.pushed) || 0) + pushed,
+    };
     // `deliver` never throws, so a refused inbox write (or notifications
     // switched off) comes back as a reason — never "Sent · 0 reached" (review).
     if (failed && items.length) {
-      logger.error({ broadcast: row.id, reason: failed, recipients: created }, 'app broadcast failed');
+      logger.error({ broadcast: row.id, reason: failed, recipients: reached }, 'app broadcast failed');
       await supabase.from('app_broadcasts').update({ status: 'failed', ...counts, error: String(failed).slice(0, 500) }).eq('id', row.id);
       return null;
     }
     await supabase.from('app_broadcasts').update({ status: 'sent', sent_at: new Date().toISOString(), ...counts }).eq('id', row.id);
-    logger.info({ broadcast: row.id, ...counts }, 'app broadcast sent');
+    logger.info({ broadcast: row.id, resumed: resume, ...counts }, 'app broadcast sent');
     return { created, pushed };
   } catch (err) {
     logger.error({ err: err.message, broadcast: row.id }, 'app broadcast failed');
@@ -313,7 +386,25 @@ async function send(id) {
   }
 }
 
-/** The scheduler's job: every notification whose time has come. */
+/** What a tap does, checked at send time: an unpublished event opens the inbox. */
+async function liveAction(action, eventId) {
+  if (action.type !== 'event') return action;
+  const ev = await loadEvent(action.eventId || eventId);
+  if (!ev || ev.status !== 'published' || !ev.slug) return { type: 'inbox' };
+  return { ...action, eventSlug: ev.slug };
+}
+
+/** People this notification reached: its inbox rows (all attempts together). */
+async function countReached(id, fallback) {
+  const { count, error } = await supabase.from('user_notifications')
+    .select('id', { count: 'exact', head: true }).eq('broadcast_id', id);
+  return error || !Number.isFinite(count) ? fallback : count;
+}
+
+/**
+ * The scheduler's job: every notification whose time has come, then any send
+ * that a restart cut off more than RESUME_AFTER_MS ago.
+ */
 async function sendDue(now = new Date()) {
   const { data, error } = await supabase.from('app_broadcasts')
     .select('id').eq('status', 'scheduled').lte('scheduled_at', now.toISOString())
@@ -323,6 +414,14 @@ async function sendDue(now = new Date()) {
   for (const b of data || []) {
     // eslint-disable-next-line no-await-in-loop
     if (await send(b.id)) sent += 1;
+  }
+  const { data: stuck, error: stuckError } = await supabase.from('app_broadcasts')
+    .select('id').eq('status', 'sending').lt('claimed_at', new Date(now.getTime() - RESUME_AFTER_MS).toISOString())
+    .order('claimed_at').limit(5);
+  if (stuckError) throw new Error(stuckError.message);
+  for (const b of stuck || []) {
+    // eslint-disable-next-line no-await-in-loop
+    if (await send(b.id, { resume: true })) sent += 1;
   }
   return sent;
 }

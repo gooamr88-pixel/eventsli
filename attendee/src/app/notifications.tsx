@@ -45,6 +45,8 @@ function OffersCard({ token }: { token: string }) {
     onSuccess: (r) => { qc.setQueryData(['notification-settings'], (old: object | undefined) => ({ ...(old || {}), offers: r.offers })); },
   });
   if (q.isLoading || q.isError || q.data?.offers) return null;
+  // A failed yes is said on the card itself (review, 2026-12-02).
+  const failedNote = save.isError ? `${messageFor(save.error)} Try again.` : null;
   return (
     <View style={styles.offers}>
       <View style={styles.offersIcon}><Icon name="gift" size={22} color={colors.accent} /></View>
@@ -52,6 +54,7 @@ function OffersCard({ token }: { token: string }) {
         <Text variant="label" weight="bold">Hear about new events and offers?</Text>
         <Text variant="small" color={colors.muted}>Get notifications about new events and offers from Eventsli and organizers. Turn off any time in Settings.</Text>
         <Button label="Yes, turn on" size="sm" onPress={() => save.mutate()} busy={save.isPending} style={{ alignSelf: 'flex-start' }} />
+        {failedNote ? <Text variant="small" color={colors.danger} accessibilityLiveRegion="polite">{failedNote}</Text> : null}
       </View>
     </View>
   );

@@ -119,7 +119,7 @@ test('the push carries what a tap does', () => {
 const lastDay = (n) => Array.from({ length: n }, (_, i) => ({ id: `old${i}`, created_at: `2026-12-02T0${i}:00:00Z` }));
 
 test('an organizer gets three a day; the fourth is refused and nothing is saved', async () => {
-  handlers.events = () => ({ data: { id: EVENT, slug: 'x', title: 'X', organizer_id: ORG }, error: null });
+  handlers.events = () => ({ data: { id: EVENT, slug: 'x', title: 'X', organizer_id: ORG, starts_at: '2099-01-01T20:00:00Z' }, error: null });
   handlers.app_broadcasts = (op) => (did(op, 'insert').length ? { data: { id: 'new' }, error: null } : { data: lastDay(svc.ORGANIZER_DAILY_LIMIT), error: null });
   await refused(svc.create(organizer, { title: 'Hi', body: 'There', audience: { type: 'event_holders', eventId: EVENT } }, 'u1'), 'RATE_LIMITED');
   assert.ok(!calls.some((op) => op.table === 'app_broadcasts' && did(op, 'insert').length), 'no row inserted');
@@ -133,7 +133,7 @@ test('failed and cancelled notifications do not use up the day', async () => {
 });
 
 test('two sends at once cannot make a fourth: the one placed after the limit is cancelled before it goes out', async () => {
-  handlers.events = () => ({ data: { id: EVENT, slug: 'x', title: 'X', organizer_id: ORG }, error: null });
+  handlers.events = () => ({ data: { id: EVENT, slug: 'x', title: 'X', organizer_id: ORG, starts_at: '2099-01-01T20:00:00Z' }, error: null });
   let reads = 0;
   handlers.app_broadcasts = (op) => {
     if (did(op, 'insert').length) return { data: { id: 'mine', created_at: '2026-12-02T10:00:00Z' }, error: null };
@@ -151,141 +151,207 @@ test('two sends at once cannot make a fourth: the one placed after the limit is 
   assert.deepEqual(did(cancelledMine, 'eq'), [['id', 'mine'], ['status', 'scheduled']]);
 });
 
+// ─── Sending ───────────────────────────────────────────────────────────────
+
+const FUTURE = '2099-01-01T20:00:00Z';
+const LIVE_EVENT = { id: EVENT, slug: 'adel-ogla-houston', title: 'Adel Ogla', organizer_id: ORG, status: 'published', starts_at: FUTURE, ends_at: null };
+
+/**
+ * The broadcast's table for a send: the read before the claim says it is
+ * `status`; the conditional claim hands back `row`; everything else is null.
+ */
+function broadcastTable(row, { status = 'scheduled', attempts = 0, claimedAt = null } = {}) {
+  return (op) => {
+    const upd = did(op, 'update')[0]?.[0];
+    if (!upd && did(op, 'select').length) return { data: { id: row.id, status, attempts, claimed_at: claimedAt }, error: null };
+    if (upd?.status === 'sending') return { data: { ...row, status: 'sending' }, error: null };
+    return { data: null, error: null };
+  };
+}
+const inboxTable = (reached) => (op) => (did(op, 'upsert').length
+  ? { data: did(op, 'upsert')[0][0].map((r, i) => ({ id: `n${i}`, ...r })), error: null }
+  : { data: null, count: reached, error: null });
+const updatesTo = (table) => calls.filter((op) => op.table === table).map((op) => did(op, 'update')[0]?.[0]).filter(Boolean);
+async function withExpo(answer, fn) {
+  const sent = [];
+  const realFetch = global.fetch;
+  global.fetch = async (url, init) => {
+    const batch = JSON.parse(init.body);
+    sent.push(...batch);
+    return { ok: true, json: async () => ({ data: answer(batch) }) };
+  };
+  try { return { out: await fn(), sent }; } finally { global.fetch = realFetch; }
+}
+
 test('a refused inbox write marks the notification Failed, never "Sent · 0 reached"', async () => {
-  const BROADCAST = { id: 'b2', status: 'sending', title: 'T', body: 'B', event_id: null, organizer_id: null, audience: { type: 'event_holders', eventId: EVENT } };
-  handlers.app_broadcasts = (op) => (did(op, 'update')[0]?.[0]?.status === 'sending' ? { data: BROADCAST, error: null } : { data: null, error: null });
+  const B = { id: 'b2', kind: 'update', title: 'T', body: 'B', event_id: null, organizer_id: null, audience: { type: 'event_holders', eventId: EVENT }, action: { type: 'inbox' } };
+  handlers.app_broadcasts = broadcastTable(B);
+  handlers.events = () => ({ data: LIVE_EVENT, error: null });
   handlers.orders = () => ({ data: [{ id: 'o1', user_id: 'u1' }], count: 1, error: null });
   handlers.profiles = () => ({ data: [], error: null });
-  handlers.user_notifications = () => ({ data: null, error: { message: 'violates check constraint "user_notifications_kind_known"' } });
+  handlers.user_notifications = (op) => (did(op, 'upsert').length
+    ? { data: null, error: { message: 'violates check constraint "user_notifications_kind_known"' } }
+    : { data: null, count: 0, error: null });
   assert.equal(await svc.send('b2'), null);
-  const updates = calls.filter((op) => op.table === 'app_broadcasts').map((op) => did(op, 'update')[0]?.[0]).filter(Boolean);
+  const updates = updatesTo('app_broadcasts');
   assert.ok(updates.some((u) => u.status === 'failed'), 'marked failed');
   assert.ok(!updates.some((u) => u.status === 'sent'), 'never marked sent');
 });
 
 test('only pushes Expo accepted count as phones reached', async () => {
-  const BROADCAST = { id: 'b3', status: 'sending', title: 'T', body: 'B', event_id: null, organizer_id: null, audience: { type: 'event_holders', eventId: EVENT } };
-  handlers.app_broadcasts = (op) => (did(op, 'update')[0]?.[0]?.status === 'sending' ? { data: BROADCAST, error: null } : { data: null, error: null });
+  const B = { id: 'b3', kind: 'update', title: 'T', body: 'B', event_id: null, organizer_id: null, audience: { type: 'event_holders', eventId: EVENT }, action: { type: 'inbox' } };
+  handlers.app_broadcasts = broadcastTable(B);
+  handlers.events = () => ({ data: LIVE_EVENT, error: null });
   handlers.orders = () => ({ data: [{ id: 'o1', user_id: 'u1' }, { id: 'o2', user_id: 'u2' }], count: 2, error: null });
   handlers.profiles = () => ({ data: [], error: null });
-  handlers.user_notifications = (op) => ({ data: did(op, 'upsert')[0][0].map((r, i) => ({ id: `n${i}`, ...r })), error: null });
+  handlers.user_notifications = inboxTable(2);
   handlers.push_devices = () => ({ data: [{ token: 'ExponentPushToken[aaaaaaaaaaaa]', user_id: 'u1' }, { token: 'ExponentPushToken[bbbbbbbbbbbb]', user_id: 'u2' }], error: null });
-  const realFetch = global.fetch;
-  global.fetch = async () => ({ ok: true, json: async () => ({ data: [{ status: 'ok' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }] }) });
-  try {
-    assert.deepEqual(await svc.send('b3'), { created: 2, pushed: 1 });
-  } finally {
-    global.fetch = realFetch;
-  }
+  const { out } = await withExpo(() => [{ status: 'ok' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }], () => svc.send('b3'));
+  assert.deepEqual(out, { created: 2, pushed: 1 });
 });
 
 test('a send is claimed once, written once per person, and pushed with the event’s slug', async () => {
-  const BROADCAST = {
-    id: 'b1', status: 'sending', kind: 'update', title: 'Doors at 8', body: 'See you', event_id: EVENT, organizer_id: ORG,
-    audience: { type: 'event_holders', eventId: EVENT }, action: { type: 'event', eventId: EVENT, eventSlug: 'adel-ogla-houston' },
+  const B = {
+    id: 'b1', kind: 'update', title: 'Doors at 8', body: 'See you', event_id: EVENT, organizer_id: ORG,
+    audience: { type: 'event_holders', eventId: EVENT }, action: { type: 'event', eventId: EVENT, eventSlug: 'old-slug' },
   };
-  handlers.app_broadcasts = (op) => {
-    // The claim: scheduled → sending, only if still scheduled.
-    if (did(op, 'update')[0]?.[0]?.status === 'sending') return { data: BROADCAST, error: null };
-    return { data: null, error: null };
-  };
-  handlers.events = () => ({ data: { id: EVENT, slug: 'adel-ogla-houston', title: 'Adel Ogla', organizer_id: ORG }, error: null });
+  handlers.app_broadcasts = broadcastTable(B);
+  handlers.events = () => ({ data: LIVE_EVENT, error: null });
   handlers.orders = () => ({ data: [{ id: 'o1', user_id: 'u1' }, { id: 'o2', user_id: 'u2' }, { id: 'o3', user_id: 'u1' }], count: 3, error: null });
   handlers.profiles = () => ({ data: [], error: null });
-  handlers.user_notifications = (op) => {
-    const rows = did(op, 'upsert')[0][0];
-    return { data: rows.map((r, i) => ({ id: `n${i}`, ...r })), error: null };
-  };
+  handlers.user_notifications = inboxTable(2);
   handlers.push_devices = () => ({ data: [{ token: 'ExponentPushToken[aaaaaaaaaaaa]', user_id: 'u1' }], error: null });
-
-  const sent = [];
-  const realFetch = global.fetch;
-  global.fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return { ok: true, json: async () => ({ data: [{ status: 'ok' }] }) }; };
-  try {
-    const out = await svc.send('b1');
-    assert.deepEqual(out, { created: 2, pushed: 1 });
-  } finally {
-    global.fetch = realFetch;
-  }
+  const { out, sent } = await withExpo((batch) => batch.map(() => ({ status: 'ok' })), () => svc.send('b1'));
+  assert.deepEqual(out, { created: 2, pushed: 1 });
 
   const claim = calls.find((op) => op.table === 'app_broadcasts' && did(op, 'update')[0]?.[0]?.status === 'sending');
-  assert.deepEqual(did(claim, 'eq'), [['id', 'b1'], ['status', 'scheduled']], 'only a still-scheduled row is claimed');
+  assert.deepEqual(did(claim, 'eq'), [['id', 'b1'], ['status', 'scheduled'], ['attempts', 0]], 'only the row as it was read is claimed');
+  assert.equal(did(claim, 'update')[0][0].attempts, 1);
 
-  const written = calls.find((op) => op.table === 'user_notifications');
-  const rows = did(written, 'upsert')[0][0];
+  const rows = did(calls.find((op) => op.table === 'user_notifications' && did(op, 'upsert').length), 'upsert')[0][0];
   assert.equal(rows.length, 2, 'u1 bought twice and is written once');
   assert.ok(rows.every((r) => r.kind === 'broadcast' && r.dedupe_key === 'broadcast:b1' && r.event_id === EVENT && r.broadcast_id === 'b1'));
 
   assert.equal(sent.length, 1);
-  assert.equal(sent[0][0].data.eventSlug, 'adel-ogla-houston', 'a tap opens the event');
-  assert.equal(sent[0][0].data.action, 'event');
-  assert.equal(sent[0][0].title, 'Doors at 8');
-
-  const done = calls.filter((op) => op.table === 'app_broadcasts').map((op) => did(op, 'update')[0]?.[0]).find((u) => u?.status === 'sent');
-  assert.equal(done.recipients, 2);
-  assert.equal(done.pushed, 1);
+  assert.equal(sent[0].data.eventSlug, 'adel-ogla-houston', 'the slug is read at send time, not when written');
+  assert.equal(sent[0].data.action, 'event');
+  const done = updatesTo('app_broadcasts').find((u) => u.status === 'sent');
+  assert.deepEqual([done.recipients, done.pushed], [2, 1]);
 });
 
 test('a broadcast already claimed (or cancelled) is not sent again', async () => {
-  handlers.app_broadcasts = () => ({ data: null, error: null });
+  handlers.app_broadcasts = broadcastTable({ id: 'b1' }, { status: 'sending', claimedAt: new Date().toISOString() });
+  assert.equal(await svc.send('b1'), null);
+  handlers.app_broadcasts = broadcastTable({ id: 'b1' }, { status: 'cancelled' });
   assert.equal(await svc.send('b1'), null);
   assert.ok(!calls.some((op) => op.table === 'user_notifications'));
+  assert.ok(!updatesTo('app_broadcasts').length, 'nothing claimed');
 });
 
-test('news & offers reach only people who said yes, and at most one a day each', async () => {
-  const BROADCAST = {
-    id: 'b4', status: 'sending', kind: 'offer', title: 'Last tickets', body: 'Hurry', event_id: null, organizer_id: null,
-    audience: { type: 'all_app' }, action: { type: 'inbox' },
+test('a tap on an event that is no longer published opens the app’s notifications instead', async () => {
+  const B = { id: 'b5', kind: 'offer', title: 'T', body: 'B', event_id: EVENT, organizer_id: null, audience: { type: 'all_app' }, action: { type: 'event', eventId: EVENT, eventSlug: 'gone' } };
+  handlers.app_broadcasts = broadcastTable(B);
+  handlers.events = () => ({ data: { ...LIVE_EVENT, status: 'cancelled' }, error: null });
+  handlers.push_devices = (op) => ({ data: [{ token: 'ExponentPushToken[aaaaaaaaaaa1]', user_id: 'u1' }], count: did(op, 'in').length ? undefined : 1, error: null });
+  handlers.profiles = () => ({ data: [{ id: 'u1' }], error: null });
+  handlers.user_notifications = (op) => (did(op, 'upsert').length
+    ? { data: did(op, 'upsert')[0][0].map((r, i) => ({ id: `n${i}`, ...r })), error: null }
+    : { data: [], count: 1, error: null });
+  const { sent } = await withExpo((batch) => batch.map(() => ({ status: 'ok' })), () => svc.send('b5'));
+  assert.equal(sent[0].data.action, 'inbox');
+  assert.equal(sent[0].data.eventSlug, undefined);
+});
+
+test('an event update is refused once its event is over — it would be a promotion to past buyers', async () => {
+  const over = { ...LIVE_EVENT, starts_at: '2020-01-01T20:00:00Z', ends_at: '2020-01-01T23:00:00Z' };
+  handlers.events = () => ({ data: over, error: null });
+  await refused(svc.preview(organizer, { kind: 'update', audience: { type: 'event_holders', eventId: EVENT } }), 'VALIDATION_ERROR');
+  await refused(svc.create(admin, { kind: 'update', title: 'Hi', body: 'There', audience: { type: 'event_holders', eventId: EVENT } }, 'u1'), 'VALIDATION_ERROR');
+  // As news & offers it is allowed — and then only reaches people who said yes.
+  handlers.orders = () => ({ data: [], count: 0, error: null });
+  handlers.profiles = () => ({ data: [], error: null });
+  handlers.user_notifications = () => ({ data: [], error: null });
+  handlers.push_devices = () => ({ data: [], error: null });
+  assert.deepEqual(await svc.preview(organizer, { kind: 'offer', audience: { type: 'event_holders', eventId: EVENT } }), { people: 0, eligible: 0, withApp: 0 });
+
+  // Scheduled while it was on, sent after it ended: marked failed, nobody written.
+  calls.length = 0;
+  const B = { id: 'b6', kind: 'update', title: 'T', body: 'B', event_id: null, organizer_id: ORG, audience: { type: 'event_holders', eventId: EVENT }, action: { type: 'inbox' } };
+  handlers.app_broadcasts = broadcastTable(B);
+  assert.equal(await svc.send('b6'), null);
+  assert.ok(updatesTo('app_broadcasts').some((u) => u.status === 'failed' && /over/.test(u.error)));
+  assert.ok(!calls.some((op) => op.table === 'user_notifications' && did(op, 'upsert').length));
+});
+
+test('a send cut off by a restart is resumed after 30 minutes, and given up after three tries', async () => {
+  const B = { id: 'b7', kind: 'update', title: 'T', body: 'B', event_id: null, organizer_id: null, audience: { type: 'event_holders', eventId: EVENT }, action: { type: 'inbox' }, pushed: 40 };
+  const longAgo = new Date(Date.now() - 45 * 60_000).toISOString();
+  handlers.app_broadcasts = (op) => {
+    const upd = did(op, 'update')[0]?.[0];
+    if (!upd && did(op, 'lt').length) return { data: [{ id: 'b7' }], error: null }; // the stuck list
+    if (!upd && did(op, 'lte').length) return { data: [], error: null };         // nothing due
+    return broadcastTable(B, { status: 'sending', attempts: 1, claimedAt: longAgo })(op);
   };
-  handlers.app_broadcasts = (op) => (did(op, 'update')[0]?.[0]?.status === 'sending' ? { data: BROADCAST, error: null } : { data: null, error: null });
-  // Everyone with the app: u1, u2, u3.
+  handlers.events = () => ({ data: LIVE_EVENT, error: null });
+  handlers.orders = () => ({ data: [{ id: 'o1', user_id: 'u1' }, { id: 'o2', user_id: 'u2' }], count: 2, error: null });
+  handlers.profiles = () => ({ data: [], error: null });
+  // u1 was reached before the restart: the upsert writes only u2, the inbox holds 2.
+  handlers.user_notifications = (op) => (did(op, 'upsert').length
+    ? { data: [{ id: 'n2', user_id: 'u2', kind: 'broadcast', title: 'T', body: 'B' }], error: null }
+    : { data: null, count: 2, error: null });
+  handlers.push_devices = () => ({ data: [{ token: 'ExponentPushToken[bbbbbbbbbbbb]', user_id: 'u2' }], error: null });
+  const { out, sent } = await withExpo((batch) => batch.map(() => ({ status: 'ok' })), () => svc.sendDue());
+  assert.equal(out, 1, 'resumed and finished');
+  assert.equal(sent.length, 1, 'only the person not reached yet is pushed');
+  const claim = updatesTo('app_broadcasts').find((u) => u.status === 'sending');
+  assert.equal(claim.attempts, 2);
+  const done = updatesTo('app_broadcasts').find((u) => u.status === 'sent');
+  assert.deepEqual([done.recipients, done.pushed], [2, 41], 'counts cover the whole send');
+
+  // A third interruption: no more tries.
+  calls.length = 0;
+  handlers.app_broadcasts = broadcastTable(B, { status: 'sending', attempts: 3, claimedAt: longAgo });
+  assert.equal(await svc.send('b7', { resume: true }), null);
+  assert.ok(updatesTo('app_broadcasts').some((u) => u.status === 'failed'));
+});
+
+test('news & offers reach only people who said yes, and the database allows one a day each', async () => {
+  const B = { id: 'b4', kind: 'offer', title: 'Last tickets', body: 'Hurry', event_id: null, organizer_id: null, audience: { type: 'all_app' }, action: { type: 'inbox' }, scheduled_at: '2026-12-02T18:00:00Z' };
+  handlers.app_broadcasts = broadcastTable(B);
   handlers.push_devices = (op) => {
     const all = [{ token: 'ExponentPushToken[aaaaaaaaaaa1]', user_id: 'u1' }, { token: 'ExponentPushToken[aaaaaaaaaaa2]', user_id: 'u2' }, { token: 'ExponentPushToken[aaaaaaaaaaa3]', user_id: 'u3' }];
     const only = did(op, 'in')[0]?.[1];
     return { data: only ? all.filter((d) => only.includes(d.user_id)) : all, count: only ? undefined : all.length, error: null };
   };
-  // u1 and u2 said yes; u3 did not.
-  handlers.profiles = () => ({ data: [{ id: 'u1' }, { id: 'u2' }], error: null });
-  // u2 already had an offer today.
-  handlers.user_notifications = (op) => (did(op, 'upsert').length
-    ? { data: did(op, 'upsert')[0][0].map((r, i) => ({ id: `n${i}`, ...r })), error: null }
-    : { data: [{ user_id: 'u2' }], error: null });
-  const realFetch = global.fetch;
-  global.fetch = async (url, init) => ({ ok: true, json: async () => ({ data: JSON.parse(init.body).map(() => ({ status: 'ok' })) }) });
-  try {
-    assert.deepEqual(await svc.send('b4'), { created: 1, pushed: 1 });
-  } finally {
-    global.fetch = realFetch;
-  }
+  handlers.profiles = () => ({ data: [{ id: 'u1' }, { id: 'u2' }], error: null }); // u3 never said yes
+  handlers.user_notifications = (op) => {
+    if (did(op, 'upsert').length) return { data: did(op, 'upsert')[0][0].map((r, i) => ({ id: `n${i}`, ...r })), error: null };
+    if (did(op, 'eq').some(([c]) => c === 'kind')) return { data: [{ user_id: 'u2' }], error: null }; // u2 had one today
+    return { data: null, count: 1, error: null };
+  };
+  const { out } = await withExpo((batch) => batch.map(() => ({ status: 'ok' })), () => svc.send('b4'));
+  assert.deepEqual(out, { created: 1, pushed: 1 });
   const yes = calls.find((op) => op.table === 'profiles');
   assert.deepEqual(did(yes, 'eq'), [['offers_push_opt_in', true]], 'only people who said yes');
   const rows = did(calls.find((op) => op.table === 'user_notifications' && did(op, 'upsert').length), 'upsert')[0][0];
-  assert.deepEqual(rows.map((r) => [r.user_id, r.kind]), [['u1', 'offer']]);
-  const done = calls.filter((op) => op.table === 'app_broadcasts').map((op) => did(op, 'update')[0]?.[0]).find((u) => u?.status === 'sent');
+  assert.deepEqual(rows.map((r) => [r.user_id, r.kind, r.dedupe_key]), [['u1', 'offer', 'offer-day:2026-12-02']],
+    'keyed by day: a second offer the same day is refused by the database, even sent at the same moment');
+  const done = updatesTo('app_broadcasts').find((u) => u.status === 'sent');
   assert.deepEqual([done.audience_size, done.recipients, done.skipped], [3, 1, 2]);
 });
 
-test('"send me a test" reaches only the sender’s own phones, and says so when there are none', async () => {
+test('"send me a test" reaches only the sender’s own phones, writes no inbox row, and says so when there are none', async () => {
   handlers.push_devices = () => ({ data: [], error: null });
   await refused(svc.test(admin, { title: 'Hi', body: 'There' }, 'me'), 'CONFLICT');
 
   handlers.push_devices = () => ({ data: [{ token: 'ExponentPushToken[mmmmmmmmmmmm]', user_id: 'me' }], error: null });
-  handlers.user_notifications = (op) => ({ data: did(op, 'upsert')[0][0].map((r, i) => ({ id: `t${i}`, ...r })), error: null });
-  const sent = [];
-  const realFetch = global.fetch;
-  global.fetch = async (url, init) => { sent.push(...JSON.parse(init.body)); return { ok: true, json: async () => ({ data: [{ status: 'ok' }] }) }; };
-  try {
-    assert.deepEqual(await svc.test(admin, { title: 'Hi', body: 'There', action: { type: 'tickets' } }, 'me'), { phones: 1 });
-  } finally {
-    global.fetch = realFetch;
-  }
-  const rows = did(calls.find((op) => op.table === 'user_notifications'), 'upsert')[0][0];
-  assert.equal(rows.length, 1);
-  assert.equal(rows[0].user_id, 'me');
-  assert.match(rows[0].dedupe_key, /^test:/);
-  assert.equal(rows[0].broadcast_id, undefined, 'not counted in any results');
+  const { out, sent } = await withExpo(() => [{ status: 'ok' }], () => svc.test(admin, { title: 'Hi', body: 'There', action: { type: 'tickets' } }, 'me'));
+  assert.deepEqual(out, { phones: 1 });
+  assert.ok(!calls.some((op) => op.table === 'user_notifications'), 'nothing in the sender’s inbox');
+  assert.equal(sent.length, 1);
   assert.equal(sent[0].title, 'Test · Hi');
   assert.equal(sent[0].data.action, 'tickets');
+  assert.equal(sent[0].data.notificationId, null);
 });
 
 test('opened: the person’s own notification, first tap only; offers: yes and no are saved with when', async () => {

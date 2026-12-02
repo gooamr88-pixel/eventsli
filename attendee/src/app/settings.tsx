@@ -48,6 +48,8 @@ function OffersRow({ token }: { token: string }) {
   const save = useMutation({
     mutationFn: (offers: boolean) => saveNotificationSettings(token, offers),
     onSuccess: (r) => { qc.setQueryData(['notification-settings'], (old: object | undefined) => ({ ...(old || {}), offers: r.offers })); },
+    // Said, never a silent flip back (review, 2026-12-02).
+    onError: (err) => { haptic.error(); Alert.alert('Not saved', `${messageFor(err)} Your choice was not changed.`); },
   });
   const on = save.isPending ? Boolean(save.variables) : Boolean(q.data?.offers);
   return (

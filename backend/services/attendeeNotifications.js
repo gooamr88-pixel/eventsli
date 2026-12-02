@@ -408,6 +408,8 @@ module.exports = {
   welcome,
   record,
   deliver,
+  // Push without an inbox row: "Send me a test" (services/appBroadcasts.js).
+  pushOnly: (rows, extra) => push(rows, extra).catch((err) => { logger.warn({ err: err.message }, 'test push failed'); return 0; }),
   // Who hears about an event — services/appBroadcasts.js uses the same rules.
   ticketHolders,
   savers,

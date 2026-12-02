@@ -236,3 +236,13 @@ test('a database failure is logged, never thrown into the sale', async () => {
   handlers.orders = () => { throw new Error('boom'); };
   assert.equal(await notify.ticketsIssued('o1'), 0);
 });
+
+test('news & offers opt-in: only a real true or false is accepted, never the string "true"', async () => {
+  handlers = { profiles: () => ({ data: null, error: null }) };
+  const asString = await call('PUT', '/notification-settings', { offers: 'true' });
+  assert.equal(asString.status, 400);
+  assert.equal(asString.json.error, 'VALIDATION_ERROR');
+  const asBool = await call('PUT', '/notification-settings', { offers: true });
+  assert.equal(asBool.status, 200);
+  assert.deepEqual(asBool.json.data, { offers: true });
+});

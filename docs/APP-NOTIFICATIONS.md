@@ -18,7 +18,7 @@ cancelled or moved, welcome).
 
 | Kind | Goes to | Who can be in the audience |
 |---|---|---|
-| **Event update**: doors, times, entry, a change | everyone in the audience | the people of **one event**: its ticket holders (and, admin, its savers) |
+| **Event update**: doors, times, entry, a change | everyone in the audience | the people of **one event**: its ticket holders (and, admin, its savers). Only while the event is on, or up to 48 hours after it ends. After that, an "update" would be a promotion to past buyers, so it must be news & offers. Checked when it's written and again when it goes out. |
 | **News & offers**: promotions, new events | only people who said **yes to news & offers in the app**, **at most one a day each** across every sender | any audience below |
 
 Apple's App Review Guideline 4.5.4: push for promotion only with the person's
@@ -57,7 +57,10 @@ offers "150 of 240 said yes to news & offers · 120 on a phone now".
   (an organizer: their own; an admin: the chosen event's organizer), a web
   link (admin only, https only), or the app's notifications.
 - **Send me a test**: to the sender's own phones (signed in to the app with
-  the same account). Marked "Test ·", not counted, not capped.
+  the same account). Marked "Test ·", pushed only: no inbox row, not counted,
+  not capped.
+- What a tap opens is checked when it goes out: an event no longer published
+  opens the app's notifications instead.
 - **Send now**, or **schedule** up to 30 days ahead. A time already gone is
   refused. A scheduled one can be cancelled until it goes out.
 
@@ -67,7 +70,12 @@ offers "150 of 240 said yes to news & offers · 120 on a phone now".
   on our side don't count. The limit is re-checked after saving, so two sends
   at once can't make a fourth.
 - Every person: at most **one news & offers notification a day**, from all
-  senders together.
+  senders together. The database enforces it (one `offer-day:<date>` inbox
+  key per person per day), so two offers sent at the same moment can't both
+  reach someone.
+- **A send cut off by a restart** (for example a deploy mid-send) is resumed
+  by the scheduler after 30 minutes. Nobody already reached gets it twice, and
+  it is marked failed after three tries.
 - Admin sends and cancels are written to the audit log.
 
 ## Results (history)
@@ -95,9 +103,11 @@ could not be written shows **Failed**, never "Sent · 0".
 
 ## Going live
 
-1. **Apply the migration** `20261228090000_app_broadcasts.sql` in Supabase
-   **before** deploying the server. The app's notifications list reads the new
-   columns, so without it that list fails.
+1. **Apply the migrations** in Supabase **before** deploying the server, in
+   order: `20261228090000_app_broadcasts.sql`, then
+   `20261229090000_app_broadcasts_resume.sql` (resuming cut-off sends). The
+   app's notifications list reads the new columns, so without them that list
+   fails.
 2. Deploy: commit, push, `deploy-eventsli`.
 3. The app's part (News & offers setting, tap actions, "opened") is ordinary
    app code: it ships with the next app update. Until then old app versions
