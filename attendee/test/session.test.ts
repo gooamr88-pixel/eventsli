@@ -11,15 +11,16 @@ jest.mock('expo-file-system/legacy', () => ({
   documentDirectory: 'file:///docs/', readAsStringAsync: jest.fn(), writeAsStringAsync: jest.fn(async () => undefined),
   deleteAsync: jest.fn(async () => undefined),
 }));
+jest.mock('../src/lib/dialog', () => ({ showDialog: jest.fn() }));
 
 import * as FileSystem from 'expo-file-system/legacy';
 import * as SecureStore from 'expo-secure-store';
-import { Alert } from 'react-native';
 
 import { request } from '../src/api/client';
 import { useSession } from '../src/auth/session';
 import { queryClient } from '../src/lib/queryClient';
 import { pack } from '../src/lib/ticketCache';
+import { showDialog } from '../src/lib/dialog';
 
 const fs = FileSystem as jest.Mocked<typeof FileSystem>;
 const store = SecureStore as jest.Mocked<typeof SecureStore>;
@@ -36,7 +37,6 @@ beforeEach(() => {
   jest.clearAllMocks();
   queryClient.clear();
   useSession.setState({ account: null, pushToken: null, hydrated: false });
-  jest.spyOn(Alert, 'alert').mockImplementation(() => undefined);
 });
 afterEach(() => { global.fetch = realFetch; queryClient.clear(); });
 
@@ -51,7 +51,8 @@ it('signs the phone out when the server refuses the current session', async () =
   expect(useSession.getState().account).toBeNull();
   expect(queryClient.getQueryData(['tickets'])).toBeUndefined();
   expect(fs.deleteAsync).toHaveBeenCalled();
-  expect(Alert.alert).toHaveBeenCalledWith('You were signed out', expect.any(String));
+  // The app's own dialog, not Android's system alert (2026-12-02).
+  expect(showDialog).toHaveBeenCalledWith(expect.objectContaining({ title: 'You were signed out' }));
 });
 
 it('ignores a 401 for a token that is no longer the current one', async () => {
@@ -62,7 +63,7 @@ it('ignores a 401 for a token that is no longer the current one', async () => {
   await new Promise((r) => setTimeout(r, 0));
 
   expect(useSession.getState().account?.token).toBe('NEW');
-  expect(Alert.alert).not.toHaveBeenCalled();
+  expect(showDialog).not.toHaveBeenCalled();
 });
 
 it('seeds My Tickets at launch from the copy saved for this account', async () => {

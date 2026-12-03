@@ -209,6 +209,7 @@ function Overview({ event, refresh }) {
           <dl className="es-deflist">
             <Row term="Tickets per order" value={event.rules.maxTicketsPerOrder} />
             <Row term="Transfers" value={event.rules.allowTicketTransfer ? 'Allowed, once' : 'Off'} />
+            <Row term="Resend tickets" value={event.rules.allowTicketResend !== false ? 'Buyers can' : 'Off — you send them'} />
             <Row term="Purchase mode" value={readable(event.purchaseMode)} />
           </dl>
         </Panel>

@@ -1,12 +1,13 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from 'react';
 import { Pressable, StyleSheet, View, type ViewStyle } from 'react-native';
 import { GestureDetector, usePanGesture, usePinchGesture, useSimultaneousGestures, useTapGesture } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
-import Svg, { Ellipse, G, Path, Rect, Text as SvgText } from 'react-native-svg';
+import Svg, { Circle, Ellipse, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { money } from '@/lib/format';
 import { Icon } from '@/ui/Icon';
+import { Text } from '@/ui/Text';
 import { colors, fonts, radius, shadow } from '@/ui/theme';
 
 import { clampView, fitView, hitTest, keepView, OPEN_SEAT, SEAT_RADIUS, type Box, type MapModel, type MapSeat, type MapTable, type PlacedTable } from './model';
@@ -253,10 +254,19 @@ export function SeatMapView({
     .filter((t) => t.table.placesOpen === true && t.body.kind !== 'none').map((t) => t.table.id)), [model]);
   const seatLayer = useMemo(() => {
     const groups = new Map<string, string[]>();
+    // SOLD IS NOT UNAVAILABLE (owner, 2026-12-03): a seat the organizer took
+    // off sale is an empty outline with a cross, where a sold one is faded.
+    const offRing: string[] = [];
+    const offCross: string[] = [];
     for (const p of model.seats) {
       if (openTables.has(p.tableId)) continue;
       const s = p.seat;
       const open = Boolean(s?.available);
+      if (!open && s && mapStyle.seatLook(s) === 'unavailable') {
+        offRing.push(seatPath(p, square));
+        offCross.push(crossPath(p.x, p.y, p.r * 0.5));
+        continue;
+      }
       const ownType = model.byTier && s?.tierId && s.tierId !== (tableTier.get(p.tableId) ?? null) ? model.palette.get(s.tierId) : null;
       const fill = p.atTable ? mapStyle.CHAIR
         : !open ? TAKEN
@@ -268,10 +278,18 @@ export function SeatMapView({
       const d = seatPath(p, square);
       if (list) list.push(d); else groups.set(key, [d]);
     }
-    return [...groups.entries()].map(([key, parts]) => {
+    const layer = [...groups.entries()].map(([key, parts]) => {
       const [fill, opacity] = key.split('|');
       return <Path key={key} d={parts.join('')} fill={fill} fillOpacity={Number(opacity)} />;
     });
+    if (offRing.length) {
+      const off = hideTaken ? 0.12 : 0.9;
+      layer.push(
+        <Path key="off" d={offRing.join('') + offCross.join('')} fill="none" stroke={mapStyle.UNAVAILABLE_INK}
+          strokeWidth={1.5} strokeLinecap="round" strokeOpacity={off} />,
+      );
+    }
+    return layer;
   }, [model, seatPaint, tableTier, focusTiers, hideTaken, square, openTables]);
 
   const chosenLayer = useMemo(() => {
@@ -306,9 +324,33 @@ export function SeatMapView({
   // unreadable specks that cost more to lay out than everything else.
   const labels = useMemo(() => {
     if (!view) return null;
-    const names = model.tables
-      .filter((t) => t.body.kind !== 'none' && t.labelSize * t.scale * pxPerUnit >= 8 && inView(t.x, t.y, 60))
-      .map((t) => <TableLabel key={`${t.table.id}-l`} t={t} bookable={canPickTables && t.table.canBookWhole} places={Boolean(placesTableIds?.has(t.table.id))} currency={currency} />);
+    /*
+     * TABLE NUMBERS FROM FAR (owner, 2026-12-03: "Tables numbers not appear
+     * from far"). A name that would be drawn under LABEL_MIN_PT on screen is
+     * held at that size instead, on a white pill so it reads over chairs and
+     * colours. Held names never pile up: one that would overlap a name
+     * already placed is left off, and a table too small to see carries none.
+     */
+    const placed: Box[] = [];
+    const names: ReactElement[] = [];
+    for (const t of model.tables) {
+      if (t.body.kind === 'none' || !inView(t.x, t.y, 60)) continue;
+      const k = quantise(t.scale * pxPerUnit); // screen points per table unit
+      if (Math.min(t.body.width, t.body.height) * k < LABEL_MIN_TABLE_PT) continue;
+      const held = t.labelSize * k < LABEL_MIN_PT;
+      const font = held ? LABEL_MIN_PT / k : t.labelSize;
+      if (held) {
+        const w = pillWidth(t.table.label, font) * k;
+        const h = font * 1.5 * k;
+        const box = { x: (t.x - view.x) * pxPerUnit - w / 2, y: (t.y - view.y) * pxPerUnit - h / 2, width: w, height: h };
+        if (placed.some((b) => overlaps(b, box))) continue;
+        placed.push(box);
+      }
+      names.push(
+        <TableLabel key={`${t.table.id}-l`} t={t} bookable={canPickTables && t.table.canBookWhole} places={Boolean(placesTableIds?.has(t.table.id))} currency={currency}
+          font={font} held={held} />,
+      );
+    }
     // Each row's letter at both ends (the map look's "Row letters",
     // 2026-11-28), by the same rule: readable, and on screen.
     const letters = model.look?.rowLabels
@@ -325,7 +367,9 @@ export function SeatMapView({
   const numbers = useMemo(() => {
     if (!view || SEAT_RADIUS * pxPerUnit < 9) return null;
     const pad = SEAT_RADIUS * 2;
-    const visible = model.seats.filter((p) => p.number !== '' && !openTables.has(p.tableId) && inView(p.x, p.y, pad));
+    // A crossed (unavailable) seat shows its cross, not its number.
+    const visible = model.seats.filter((p) => p.number !== '' && !openTables.has(p.tableId) && inView(p.x, p.y, pad)
+      && !(p.seat && !p.seat.available && mapStyle.seatLook(p.seat) === 'unavailable'));
     if (visible.length > 400) return null;
     return visible
       .map((p, i) => {
@@ -389,6 +433,50 @@ export function SeatMapView({
 }
 
 /** A circle as path commands, one decimal — many of them make one <Path>. */
+/**
+ * SOLD IS NOT UNAVAILABLE (owner, 2026-12-03): the key to the two ways the
+ * map draws a seat nobody can choose, as the map draws them. Each line only
+ * when the map has such a seat, so an event with neither shows no key.
+ */
+export function SeatStateKey({ seats }: { seats: { available: boolean; reason?: string }[] }) {
+  let sold = false;
+  let off = false;
+  for (const s of seats) {
+    if (s.available) continue;
+    const look = mapStyle.seatLook(s);
+    if (look === 'sold') sold = true;
+    else if (look === 'unavailable') off = true;
+    if (sold && off) break;
+  }
+  if (!sold && !off) return null;
+  return (
+    <View style={styles.key} accessibilityRole="text" accessibilityLabel={[sold && 'Faded seats are sold', off && 'crossed seats are unavailable'].filter(Boolean).join(', ')}>
+      {sold ? (
+        <View style={styles.keyItem}>
+          <Svg width={14} height={14} viewBox="-7 -7 14 14" accessible={false}>
+            <Circle r={6} fill={mapStyle.CHAIR} fillOpacity={mapStyle.CHAIR_FADED_OPACITY} />
+          </Svg>
+          <Text variant="small" color={colors.muted}>Sold</Text>
+        </View>
+      ) : null}
+      {off ? (
+        <View style={styles.keyItem}>
+          <Svg width={14} height={14} viewBox="-7 -7 14 14" accessible={false}>
+            <Path d={circlePath(0, 0, 5.75) + crossPath(0, 0, 3)} fill="none" stroke={mapStyle.UNAVAILABLE_INK} strokeWidth={1.5} strokeLinecap="round" />
+          </Svg>
+          <Text variant="small" color={colors.muted}>Unavailable</Text>
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+/** A small X centred on (x, y), arms reaching `r` from the centre. */
+function crossPath(x: number, y: number, r: number): string {
+  const f = (n: number) => Math.round(n * 10) / 10;
+  return `M${f(x - r)} ${f(y - r)}L${f(x + r)} ${f(y + r)}M${f(x + r)} ${f(y - r)}L${f(x - r)} ${f(y + r)}`;
+}
+
 function circlePath(x: number, y: number, r: number): string {
   const f = (n: number) => Math.round(n * 10) / 10;
   return `M${f(x - r)} ${f(y)}a${f(r)} ${f(r)} 0 1 0 ${f(2 * r)} 0a${f(r)} ${f(r)} 0 1 0 ${f(-2 * r)} 0Z`;
@@ -439,10 +527,34 @@ const TableBody = memo(function TableBody({ t, selected, bookable }: { t: Placed
 });
 
 /** The table's name, upright however the table is turned, and its whole-table price when it can be booked whole. */
-const TableLabel = memo(function TableLabel({ t, bookable, places = false, currency }: { t: PlacedTable; bookable: boolean; places?: boolean; currency: string }) {
+/** The smallest a table's name is drawn on screen, in points. */
+const LABEL_MIN_PT = 11;
+/** A table drawn smaller than this on screen carries no name at all. */
+const LABEL_MIN_TABLE_PT = 12;
+
+/** Points per unit, in steps of about 9%, so a held name is not redrawn on every frame of a zoom. */
+function quantise(k: number): number {
+  if (!(k > 0)) return k;
+  return 2 ** (Math.round(Math.log2(k) * 8) / 8);
+}
+
+/** The width of a name's pill, in the table's own units (Inter bold, about 0.62 em a character). */
+function pillWidth(label: string, font: number): number {
+  return String(label).length * 0.62 * font + font * 0.9;
+}
+
+function overlaps(a: Box, b: Box): boolean {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+}
+
+const TableLabel = memo(function TableLabel({ t, bookable, places = false, currency, font, held = false }: {
+  t: PlacedTable; bookable: boolean; places?: boolean; currency: string; font?: number; held?: boolean;
+}) {
   const { body } = t;
   if (body.kind === 'none') return null;
-  const roomy = body.width >= 44 && body.height >= 36;
+  const size = font ?? t.labelSize;
+  // A held name is the whole label: no price line under it, too small to read.
+  const roomy = !held && body.width >= 44 && body.height >= 36;
   const left = t.table.placesLeft;
   const price = t.table.locked && roomy ? 'Private'
     // Places at a table: how many are left, not a price (2026-11-29). An open
@@ -454,7 +566,11 @@ const TableLabel = memo(function TableLabel({ t, bookable, places = false, curre
   return (
     <G transform={`translate(${t.x} ${t.y}) rotate(${t.rotation}) scale(${t.scale})`}>
       <G transform={`translate(0 ${body.labelY || 0}) rotate(${-t.rotation})`}>
-        <SvgText y={price ? -1 : 4} textAnchor="middle" fontSize={t.labelSize} fontFamily={fonts.bold} fill={ink}>{t.table.label}</SvgText>
+        {held ? (
+          <Rect x={-pillWidth(t.table.label, size) / 2} y={-size * 0.75} width={pillWidth(t.table.label, size)} height={size * 1.5}
+            rx={size * 0.75} fill="#ffffff" fillOpacity={0.94} stroke="#111018" strokeOpacity={0.14} strokeWidth={size * 0.06} />
+        ) : null}
+        <SvgText y={held ? size * 0.36 : price ? -1 : 4} textAnchor="middle" fontSize={size} fontFamily={fonts.bold} fill={held ? '#111018' : ink}>{t.table.label}</SvgText>
         {price ? <SvgText y={12} textAnchor="middle" fontSize={9} fontFamily={fonts.bold} fill={colors.accent}>{price}</SvgText> : null}
       </G>
     </G>
@@ -485,6 +601,8 @@ const RowLetters = memo(function RowLetters({ t, ink }: { t: PlacedTable; ink: s
 
 const styles = StyleSheet.create({
   box: { overflow: 'hidden', borderRadius: radius.lg },
+  key: { flexDirection: 'row', justifyContent: 'center', gap: 20, paddingBottom: 8 },
+  keyItem: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   controls: { position: 'absolute', right: 10, bottom: 10, alignItems: 'center', gap: 8 },
   zoom: { backgroundColor: colors.surface, borderRadius: 12, overflow: 'hidden' },
   zoomRule: { height: 1, marginHorizontal: 8, backgroundColor: colors.border },

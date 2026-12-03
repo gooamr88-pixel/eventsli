@@ -15,8 +15,8 @@ import { buildModel, OPEN_SEAT, type MapSeat, type MapTable } from '@/seating/mo
 import { PlacesSheet } from '@/seating/PlacesSheet';
 import { placesCount, placesPrice, sellsPlaces, setPlaces, tableTitle, type Places } from '@/seating/places';
 import { Room3DView } from '@/seating/Room3DView';
-import { SeatMapView } from '@/seating/SeatMapView';
-import { Empty, Failed, Header, IconButton } from '@/ui/bits';
+import { SeatMapView, SeatStateKey } from '@/seating/SeatMapView';
+import { Empty, Failed, Header } from '@/ui/bits';
 import { Button } from '@/ui/Button';
 import { Icon } from '@/ui/Icon';
 import { Container } from '@/ui/layout';
@@ -194,17 +194,7 @@ export default function Seats() {
 
   return (
     <View style={styles.root}>
-      <Header
-        title="Seating Map"
-        right={CAN_3D ? (
-          <IconButton
-            icon={view === '2d' ? 'cube' : 'map'}
-            size={22}
-            label={view === '2d' ? 'See the venue in 3D' : 'Back to the seat map'}
-            onPress={() => { haptic.select(); setError(null); setView((v) => (v === '2d' ? '3d' : '2d')); }}
-          />
-        ) : undefined}
-      />
+      <Header title="Seating Map" />
 
       <Container style={{ flex: 1 }}>
         {/* The venue as a quiet line, not a second title (2026-12-02). */}
@@ -212,6 +202,25 @@ export default function Seats() {
           <Icon name="pin" size={15} color={colors.accent} />
           <Text variant="small" weight="semibold" color={colors.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{venue || data.event.title}</Text>
         </View>
+
+        {/* 2D or 3D, as two labelled tabs (2026-12-03, owner: "I can't know
+            from where I can go to 3D" — it was a lone cube icon in the corner). */}
+        {CAN_3D ? (
+          <View style={styles.views} accessibilityRole="tablist">
+            {([['2d', 'Seat map', 'map'], ['3d', '3D view', 'cube']] as const).map(([v, label, icon]) => {
+              const on = view === v;
+              return (
+                <Pressable key={v} accessibilityRole="tab" accessibilityState={{ selected: on }}
+                  accessibilityLabel={v === '3d' ? 'See the venue in 3D' : 'Seat map'}
+                  onPress={() => { if (!on) { haptic.select(); setError(null); setView(v); } }}
+                  style={[styles.viewTab, on && styles.viewTabOn]}>
+                  <Icon name={icon} size={17} color={on ? colors.white : colors.text} strokeWidth={2} />
+                  <Text variant="small" weight="bold" color={on ? colors.white : colors.text}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
 
         <View style={{ flex: 1 }}>
           {view === '3d' ? (
@@ -257,6 +266,9 @@ export default function Seats() {
             );
           })}
         </ScrollView>
+        {/* Sold is not unavailable (owner, 2026-12-03). The 3D view carries
+            its own key, in its own chair colours. */}
+        {view === '2d' ? <SeatStateKey seats={data.seats} /> : null}
       </Container>
 
       <View style={[styles.bar, { paddingBottom: insets.bottom + space.md }]}>
@@ -303,6 +315,9 @@ export default function Seats() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   venue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 32, marginBottom: space.sm },
+  views: { flexDirection: 'row', gap: 4, padding: 4, marginBottom: space.md, borderRadius: 999, backgroundColor: colors.bgSunken },
+  viewTab: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 44, borderRadius: 999 },
+  viewTabOn: { backgroundColor: colors.night },
   // Framed, on the organizer's own floor colour (SeatMapView paints it).
   map: { flex: 1, borderRadius: 20, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
   legend: { flexGrow: 1, justifyContent: 'center', gap: space.sm, paddingVertical: space.md },

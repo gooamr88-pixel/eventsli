@@ -341,8 +341,9 @@ async function publicMap(req, res, next) {
           // sold out, looked free and were refused at the hold — and the refusal
           // reloaded a map that showed the same seats free again.
           available: reason === null,
-          // Why not, in buyer terms. Held and sold collapse to `taken`: which
-          // one is our business; to a buyer both mean "not yours".
+          // Why not, in buyer terms: `sold`, `unavailable` (the organizer
+          // blocked it), `taken` (held in someone's checkout), `not_on_sale`,
+          // `sold_out` or `private`. The map draws sold and unavailable apart.
           ...(reason ? { reason } : {}),
         };
       }),

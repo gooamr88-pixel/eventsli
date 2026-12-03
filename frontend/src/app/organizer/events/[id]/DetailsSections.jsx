@@ -385,6 +385,9 @@ export function QuickSettings({ f }) {
       <div className="es-qset">
         <Switch icon="refresh" label="Allow ticket transfers" detail="Once per ticket. The old QR code stops working."
           checked={form.allowTicketTransfer} onChange={(v) => setForm((x) => ({ ...x, allowTicketTransfer: v }))} />
+        {/* The app's Resend page and "email my tickets again" obey this (2026-12-03). */}
+        <Switch icon="mail" label="Let buyers resend their tickets" detail="Buyers can have their tickets emailed again, to the address they booked with. Turn off if you send tickets yourself."
+          checked={form.allowTicketResend} onChange={(v) => setForm((x) => ({ ...x, allowTicketResend: v }))} />
         {/* Who each ticket is for (2026-11-19): asked at checkout on orders of two or more. */}
         <div className="es-qset__row">
           <NavIcon name="users" size={20} />

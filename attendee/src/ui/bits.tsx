@@ -292,14 +292,17 @@ export function ListGroup({ children, title, style }: { children: ReactNode; tit
 }
 
 /** "◯  Account Information          Yousef Amr  ›" — an outline icon, the label, a detail, a chevron. */
-export function ListRow({ icon, label, detail, sub, onPress, right, danger = false, chevron = true }: {
+export function ListRow({ icon, label, detail, sub, onPress, right, danger = false, chevron = true, tint }: {
   icon: IconName; label: string; detail?: string; sub?: string; onPress?: () => void; right?: ReactNode; danger?: boolean; chevron?: boolean;
+  /** A coloured tile for the icon instead of the grey one (Settings, 2026-12-04). */
+  tint?: { bg: string; fg: string };
 }) {
   const ink = danger ? colors.accent : colors.text;
+  const tile = tint ?? (danger ? { bg: colors.coral50, fg: colors.accent } : { bg: colors.bgSunken, fg: colors.text });
   const body = (
     <>
       {/* The tinted square, as the event page's facts (2026-12-02). */}
-      <View style={[styles.rowIcon, danger && { backgroundColor: colors.coral50 }]}><Icon name={icon} size={20} color={danger ? colors.accent : colors.text} strokeWidth={1.9} /></View>
+      <View style={[styles.rowIcon, { backgroundColor: tile.bg }]}><Icon name={icon} size={20} color={tile.fg} strokeWidth={1.9} /></View>
       <View style={{ flex: 1 }}>
         <Text variant="label" weight="semibold" color={ink} numberOfLines={2} style={styles.rowLabel}>{label}</Text>
         {sub ? <Text variant="caption" color={colors.muted} numberOfLines={2}>{sub}</Text> : null}

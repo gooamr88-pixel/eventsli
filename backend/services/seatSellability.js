@@ -55,6 +55,11 @@ function sellableSeats(seats, tiers, now = new Date()) {
   };
 
   const reasonFor = (s) => {
+    // SOLD IS NOT UNAVAILABLE (owner, 2026-12-03). A buyer sees the difference:
+    // a sold seat was bought; a blocked one the organizer took off sale. A held
+    // seat is in someone's checkout: drawn like sold, named only `taken`.
+    if (s.status === 'sold') return 'sold';
+    if (s.status === 'blocked') return 'unavailable';
     if (s.status !== 'available') return 'taken';
     if (priceOf(s) === null) return 'not_on_sale';
     const t = s.tier_id ? tier.get(s.tier_id) : null;

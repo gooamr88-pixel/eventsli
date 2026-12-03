@@ -2,6 +2,7 @@ const express = require('express');
 const { body, param } = require('express-validator');
 const validate = require('../middleware/validate');
 const { requireAuth } = require('../middleware/auth');
+const { makeLimiter } = require('../middleware/rateLimit');
 const { sendOk, sendFail, ERROR_STATUS } = require('../utils/responseEnvelope');
 const c = require('../controllers/ticketController');
 const tickets = require('../services/ticketService');
@@ -85,6 +86,25 @@ router.post(
       return next(err);
     }
   },
+);
+
+/**
+ * The app's Resend page (2026-12-03): one of the buyer's own orders emailed
+ * again, to the order's address — unless the event's organizer turned that
+ * off. Per account, so a shared office address does not lock others out.
+ */
+router.post(
+  '/:orderId/resend',
+  makeLimiter({
+    windowMs: 60 * 60 * 1000,
+    max: 10,
+    name: 'order-resend',
+    keyGenerator: (req) => `user:${req.user.id}`,
+    message: 'You have sent your tickets several times this hour. Please wait a little and try again.',
+  }),
+  param('orderId').isUUID().withMessage('That order does not exist.'),
+  validate,
+  c.resendOrder,
 );
 
 module.exports = router;

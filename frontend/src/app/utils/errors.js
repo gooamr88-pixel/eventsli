@@ -56,6 +56,30 @@ export const ERRORS = Object.freeze(Object.fromEntries([
   E('CODE_EXPIRED', 'That code has expired',
     'Codes last ten minutes. Send yourself a new one and use that instead.'),
 
+  // ── Deleting your account (2026-12-04) ────────────────────────────────────
+  E('WRONG_PASSWORD', 'That password is not right',
+    'Type your current password again, or email yourself a code instead.'),
+  E('NO_PASSWORD', 'This account has no password',
+    'It signs in with Google. Email yourself a code to confirm it is you.'),
+  E('CODE_COOLDOWN', 'A code is already on its way',
+    'Check your inbox and spam folder. You can ask for another in a minute.', 'waiting'),
+  E('EMAIL_NOT_SENT', 'We could not send the code',
+    'Try again in a moment. Nothing about your account has changed.', 'retry'),
+  E('VERIFICATION_REQUIRED', 'Confirm it is you again',
+    'Confirmations last ten minutes. Enter your password or a new emailed code.'),
+  E('HAS_UPCOMING_TICKETS', 'You have tickets for upcoming events',
+    'They stay valid after deletion. Tick the box to go ahead, or keep your account.'),
+  E('STAFF_ACCOUNT', 'This is an Eventsli team account',
+    'Ask another admin to remove it. Team accounts cannot be deleted from here.', 'fatal'),
+  E('ORGANIZER_ACCOUNT', 'This account runs an organizer profile',
+    'It has sales and payouts attached. Contact support to close it.', 'fatal'),
+  E('PARTNER_OWNER', 'You own a sponsor or vendor company',
+    'Hand it to another team member, or contact support, before deleting your account.', 'fatal'),
+  E('ACCOUNT_GONE', 'This account was already deleted',
+    'There is nothing left to delete. Sign in with another account to continue.', 'fatal'),
+  E('ACCOUNT_DELETED', 'This account was deleted',
+    'Its owner or support deleted it, so there is nothing left to change here.', 'fatal'),
+
   // ── Eventsli AI ───────────────────────────────────────────────────────────
   // None of these used one of the organizer's daily drafts, and each says so
   // where it matters — that is the first thing somebody on a limit wonders.

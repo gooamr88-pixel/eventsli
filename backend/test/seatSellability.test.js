@@ -19,9 +19,11 @@ test('an available, priced seat of a type on sale can be bought', () => {
   assert.equal(s.priceOf(seat()), 5000);
 });
 
-test('held, sold and blocked seats are all just "taken" to a buyer', () => {
+test('a sold seat says sold, a blocked one unavailable, a held one only taken', () => {
   const s = sellableSeats([], [tier()], now);
-  for (const status of ['held', 'sold', 'blocked']) assert.equal(s.reasonFor(seat({ status })), 'taken');
+  assert.equal(s.reasonFor(seat({ status: 'sold' })), 'sold');
+  assert.equal(s.reasonFor(seat({ status: 'blocked' })), 'unavailable');
+  assert.equal(s.reasonFor(seat({ status: 'held' })), 'taken');
 });
 
 test('a seat with no override and no ticket type is not on sale — zero is a price, nothing is not', () => {

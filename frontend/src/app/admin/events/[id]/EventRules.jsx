@@ -26,6 +26,7 @@ export default function EventRules({ event, onSaved }) {
   const [form, setForm] = useState({
     maxTicketsPerOrder: String(event.rules.maxTicketsPerOrder),
     allowTicketTransfer: event.rules.allowTicketTransfer,
+    allowTicketResend: event.rules.allowTicketResend !== false,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -37,12 +38,14 @@ export default function EventRules({ event, onSaved }) {
     setForm({
       maxTicketsPerOrder: String(event.rules.maxTicketsPerOrder),
       allowTicketTransfer: event.rules.allowTicketTransfer,
+      allowTicketResend: event.rules.allowTicketResend !== false,
     });
   }
 
   const finished = ['cancelled', 'completed'].includes(event.status);
   const changed = Number(form.maxTicketsPerOrder) !== event.rules.maxTicketsPerOrder
-    || form.allowTicketTransfer !== event.rules.allowTicketTransfer;
+    || form.allowTicketTransfer !== event.rules.allowTicketTransfer
+    || form.allowTicketResend !== (event.rules.allowTicketResend !== false);
 
   async function save(e) {
     e.preventDefault();
@@ -60,6 +63,7 @@ export default function EventRules({ event, onSaved }) {
       await patch(`/events/${event.id}`, {
         maxTicketsPerOrder: Number(form.maxTicketsPerOrder),
         allowTicketTransfer: form.allowTicketTransfer,
+        allowTicketResend: form.allowTicketResend,
         reason: answer.reason,
       }, { noRedirect: true });
       toast.success('Purchase rules saved.');
@@ -96,6 +100,15 @@ export default function EventRules({ event, onSaved }) {
               onChange={(e) => setForm((f) => ({ ...f, allowTicketTransfer: e.target.checked }))}
             />
             Buyers may transfer a ticket, once
+          </label>
+          <label className="fx-row text-sm text-ink">
+            <input
+              type="checkbox"
+              className="size-5 accent-[var(--es-accent)]"
+              checked={form.allowTicketResend}
+              onChange={(e) => setForm((f) => ({ ...f, allowTicketResend: e.target.checked }))}
+            />
+            Buyers may have their tickets emailed again
           </label>
           <FormError error={error} />
           <div>

@@ -69,5 +69,59 @@ router.delete(
   c.removeDevice,
 );
 
+// ─── Delete my account (Apple 5.1.1(v), 2026-12-04) ────────────────────────
+// controllers/accountDeletionController.js; migration 20270102090000.
+const deletion = require('../controllers/accountDeletionController');
+const { confirmed, CONFIRM_WORD } = require('../utils/accountDeletion');
+const { makeLimiter } = require('../middleware/rateLimit');
+
+// Per ACCOUNT, not per IP: these guard a password and a 6-digit code, and the
+// caller is already signed in. The code also has its own 5-try limit in the
+// database (verify_account_deletion_code).
+const deletionVerifyLimiter = makeLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  name: 'account-deletion-verify',
+  keyGenerator: (req) => `user:${req.user?.id}`,
+  message: 'Too many tries. Wait a few minutes and try again.',
+});
+const deletionCodeLimiter = makeLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  name: 'account-deletion-code',
+  keyGenerator: (req) => `user:${req.user?.id}`,
+  message: 'Too many codes asked for. Wait a while and try again.',
+});
+
+router.get('/account-deletion', deletion.check);
+router.post('/account-deletion/code', deletionCodeLimiter, deletion.sendCode);
+router.post(
+  '/account-deletion/verify',
+  deletionVerifyLimiter,
+  // Exactly one proof: the password, or the emailed code.
+  body().custom((value) => {
+    const pw = typeof value?.password === 'string' && value.password.length > 0;
+    const code = typeof value?.code === 'string' && value.code.trim().length > 0;
+    if (pw === code) throw new Error('Send your password or the emailed code.');
+    return true;
+  }),
+  body('password').optional().isString().isLength({ max: 1024 }),
+  body('code').optional().isString().isLength({ max: 20 }),
+  validate,
+  deletion.verifyOwnership,
+);
+router.delete(
+  '/',
+  body('confirm').custom((v) => confirmed(v)).withMessage(`Type ${CONFIRM_WORD} to confirm.`),
+  // A real JSON boolean, like the notification settings: the string "true"
+  // is not someone agreeing to lose their account with tickets on it.
+  body('keepTickets').optional().custom((v) => typeof v === 'boolean').withMessage('Say yes or no.'),
+  // The proof from /account-deletion/verify; checked in the controller.
+  body('verificationToken').isString().isLength({ min: 20, max: 2048 })
+    .withMessage('Confirm it is you first, with your password or an emailed code.'),
+  validate,
+  deletion.remove,
+);
+
 module.exports = router;
 module.exports.EXPO_TOKEN = EXPO_TOKEN;

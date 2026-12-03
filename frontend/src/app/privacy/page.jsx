@@ -22,6 +22,12 @@
  * section, the Expo and Sentry rows, the 14-day app session, the 90-day
  * check-in log and the 14-day server log must change when that file does.
  *
+ * 2026-12-04: account deletion became self-service (app Settings, website
+ * Sign-in & security; backend utils/accountDeletion.js, migration
+ * 20270102090000). The "Your account" retention row is what
+ * delete_user_account does; change both together. docs/ACCOUNT-DELETION.md
+ * has the retention reasons.
+ *
  * ⚠ Accurate, but NOT reviewed by a lawyer. PIPEDA, Quebec's Law 25 and the US
  * state laws the platform sells into should be checked by one before launch —
  * the cross-border and retention sections especially.
@@ -34,7 +40,7 @@ export const metadata = {
   description: 'What Eventsli collects, why, who it is shared with, where it is stored, and the choices you have.',
 };
 
-const UPDATED = '17 November 2026';
+const UPDATED = '4 December 2026';
 
 const SUMMARY = [
   'We collect what it takes to sell, deliver and check tickets, and to run an organizer account. Nothing for advertising.',
@@ -115,7 +121,7 @@ const SHARED = [
 
 const RETENTION = [
   ['Orders, tickets, invoices and payments', 'As long as tax and accounting law requires. In Canada that is generally six years.'],
-  ['Your account', 'Until you ask us to close it. Then we delete your sign-ins and door access and remove your name, email and phone from your profile. Orders, tickets and invoices that tax law requires us to keep are kept for that period, then deleted. Copies in our backups are deleted when the backups expire, within 8 days.'],
+  ['Your account', 'Until you delete it — in the app (Settings, then Delete account) or on the website (Account, then Sign-in & security) — or ask us to. We first check it is you, with your password or a code sent to your email. Then we sign you out everywhere and end your door access; remove your name, email, phone and password from your profile; delete your saved events, notifications and push notification settings; and withdraw your text message consents. Orders, tickets, invoices and payments are kept, with the name, email and phone you gave at checkout: the organizer of the event needs them to let ticket holders in and to contact them about it, and tax law requires us to keep them for that period, then they are deleted. Tickets you bought stay valid. Copies in our backups are deleted when the backups expire, within 8 days. If your account is suspended and you cannot sign in, email us from the address on it and we will delete it for you.'],
   ['Sign-in sessions', 'On the website, each lasts at most 24 hours; in the Eventsli Check-in app, at most 14 days. Expired sessions are deleted automatically.'],
   ['Check-in records', 'Which ticket was scanned, when and at which door: the detailed log is deleted 90 days after the event, unless it is needed for an unresolved dispute or a legal claim. That a ticket was used stays with the order record.'],
   ['Email codes and reset links', 'Useless after 10 and 60 minutes. They are deleted with the account.'],

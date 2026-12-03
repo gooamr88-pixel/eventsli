@@ -211,7 +211,12 @@ export function Legend() {
           the key shows their states, as the map draws them. */}
       <Swatch color="#111018">Available</Swatch>
       <Swatch color="#111018" extra={{ boxShadow: '0 0 0 2px var(--es-surface), 0 0 0 3.5px var(--es-accent)' }}>Selected</Swatch>
-      <Swatch color="#111018" extra={{ opacity: 0.28 }}>Taken</Swatch>
+      {/* Sold is not unavailable (owner, 2026-12-03). */}
+      <Swatch color="#111018" extra={{ opacity: 0.28 }}>Sold</Swatch>
+      <li className="fx-row gap-2">
+        <span className="inline-block size-3.5 rounded-full es-maplegend__dot--off" />
+        Unavailable
+      </li>
     </ul>
   );
 }

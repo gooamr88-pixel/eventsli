@@ -22,6 +22,7 @@ import { lockPhonesToPortrait } from '@/lib/orientation';
 import { listenForPush, openLaunchNotification, registerForPush } from '@/lib/push';
 import { queryClient } from '@/lib/queryClient';
 import { Button } from '@/ui/Button';
+import { DialogHost } from '@/ui/Dialog';
 import { LaunchSplash } from '@/ui/LaunchSplash';
 import { Logo } from '@/ui/Logo';
 import { Text } from '@/ui/Text';
@@ -112,8 +113,11 @@ export default function RootLayout() {
             <Stack.Screen name="organizer/[slug]" />
             <Stack.Screen name="notifications" />
             <Stack.Screen name="settings" />
+            <Stack.Screen name="resend" />
             <Stack.Screen name="city" options={{ presentation: 'modal' }} />
           </Stack>
+          {/* The app's own dialog, for every confirm and notice (ui/Dialog.tsx). */}
+          <DialogHost />
           {splash ? <LaunchSplash onDone={endSplash} hold={renderDemoMode() === 'splash'} /> : null}
         </SafeAreaProvider>
       </QueryClientProvider>

@@ -1,5 +1,6 @@
 import { api, request } from './client';
 import type {
+  AccountDeletionCheck,
   AppNotification, AppSession, Breakdown, Category, CheckoutResult, City, EventCard, EventDetail,
   Hold, NearAnswer, Order, OrganizerPage, Quote, SeatMap, Sponsor,
 } from './types';
@@ -152,6 +153,13 @@ export const transferTicket = (token: string, ticketId: string, toEmail: string)
 export const resendTickets = (email: string) =>
   api<unknown>('/public/tickets/resend', { method: 'POST', body: { email } });
 
+/**
+ * One of my own orders emailed again (2026-12-03), to the order's address.
+ * Refused with RESEND_DISABLED when the event's organizer turned it off.
+ */
+export const resendOrder = (token: string, orderId: string) =>
+  api<{ sent: boolean; to: string | null }>(`/tickets/${orderId}/resend`, { method: 'POST', token });
+
 export const savedEvents = (token: string, page = 1) =>
   request<EventCard[]>('/me/saved-events', { token, query: { page, limit: 50 } });
 
@@ -186,3 +194,32 @@ export const registerPushDevice = (token: string, pushToken: string, platform: '
 
 export const removePushDevice = (token: string, pushToken: string) =>
   api<unknown>('/me/push-devices', { method: 'DELETE', body: { token: pushToken }, token });
+
+// ─── Delete my account (Apple 5.1.1(v), 2026-12-04) ─────────────────────────
+
+/** What deleting would do: blockers, upcoming tickets, and what goes and stays. */
+export const accountDeletionCheck = (token: string) =>
+  api<AccountDeletionCheck>('/me/account-deletion', { token });
+
+/** Emails a 6-digit code to the account's address (any account; the only way for a Google-only one). */
+export const sendDeletionCode = (token: string) =>
+  api<{ sent: boolean; to: string | null }>('/me/account-deletion/code', { method: 'POST', token });
+
+/**
+ * Proves it is you: the password, or the emailed code. Answers a 10-minute
+ * token for THIS session, which DELETE /me requires — a signed-in session
+ * alone cannot delete the account.
+ */
+export const verifyDeletion = (token: string, proof: { password: string } | { code: string }) =>
+  api<{ verificationToken: string; expiresInMinutes: number }>('/me/account-deletion/verify', { method: 'POST', body: proof, token });
+
+/**
+ * Deletes the account. `keepTickets` is the person's yes to going ahead with
+ * tickets for upcoming events (they stay valid); without it the server
+ * refuses with HAS_UPCOMING_TICKETS and the numbers in `meta.check`.
+ * `verificationToken` comes from verifyDeletion, for this session.
+ */
+export const deleteAccount = (token: string, verificationToken: string, keepTickets: boolean) =>
+  api<{ deleted: boolean; signedOut: boolean; ordersKept: number; upcomingTickets: number }>('/me', {
+    method: 'DELETE', body: { confirm: 'DELETE', keepTickets, verificationToken }, token,
+  });

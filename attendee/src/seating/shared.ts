@@ -60,6 +60,10 @@ export const mapStyle = mapStyleJs as unknown as {
   /** Every chair at a table is this black (THE MAP'S COLOUR RULES). */
   CHAIR: string;
   CHAIR_FADED_OPACITY: number;
+  /** Sold is not unavailable (owner, 2026-12-03): how a seat is drawn, from its `reason`. */
+  seatLook(seat: { available?: boolean; reason?: string } | null | undefined): 'available' | 'sold' | 'unavailable' | 'private';
+  /** The outline and cross of an unavailable seat. */
+  UNAVAILABLE_INK: string;
 };
 
 export const venueZones = venueZonesJs as unknown as {

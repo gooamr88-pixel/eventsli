@@ -2,7 +2,7 @@ import { describe, test, expect, vi, beforeEach } from 'vitest';
 import { render, screen, renderHook, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SeatMapCanvas from '../src/app/components/seating/SeatMapCanvas';
-import { tablePaint, CHAIR } from '../src/app/components/seating/mapStyle';
+import { tablePaint, seatLook, SEAT_3D, CHAIR, UNAVAILABLE_INK } from '../src/app/components/seating/mapStyle';
 import { tableTint, studioColours } from '../src/app/components/venue/venueModel';
 import TablePanel from '../src/app/organizer/events/[id]/map/TablePanel';
 import SelectionPanel from '../src/app/organizer/events/[id]/map/SelectionPanel';
@@ -84,6 +84,47 @@ describe('the buyer map — chairs and tables', () => {
     const [open, taken] = dots(container);
     expect(taken.getAttribute('fill')).toBe(CHAIR);
     expect(Number(taken.getAttribute('opacity'))).toBeLessThan(Number(open.getAttribute('opacity')));
+  });
+
+  // Owner, 2026-12-03: sold is sold, what the organizer blocked is unavailable.
+  test('a sold seat is faded; one the organizer blocked is a crossed outline', () => {
+    const seats = seatsFor('t1', [true, false, false, true]);
+    seats[1].reason = 'sold';
+    seats[2].reason = 'unavailable';
+    const { container } = render(<SeatMapCanvas tables={[table({ canBookWhole: false })]} seats={seats} />);
+    const [, sold, blocked] = dots(container);
+    expect(sold.getAttribute('fill')).toBe(CHAIR);
+    expect(blocked.getAttribute('fill')).toBe('none');
+    expect(blocked.getAttribute('stroke')).toBe(UNAVAILABLE_INK);
+    // Exactly one cross, on the blocked seat; each seat's title says which.
+    expect(container.querySelectorAll(`path[stroke="${UNAVAILABLE_INK}"]`)).toHaveLength(1);
+    const titles = [...container.querySelectorAll('title')].map((t) => t.textContent);
+    expect(titles.some((t) => t.endsWith('seat 2 · sold'))).toBe(true);
+    expect(titles.some((t) => t.endsWith('seat 3 · unavailable'))).toBe(true);
+  });
+
+  test('in 3D, sold and unavailable chairs are two clearly different colours in both moods', () => {
+    for (const mood of ['light', 'dark']) expect(SEAT_3D.sold[mood]).not.toBe(SEAT_3D.unavailable[mood]);
+  });
+
+  test('seatLook: sold, held and sold-out read as sold; blocked and off-sale as unavailable', () => {
+    expect(seatLook({ available: true })).toBe('available');
+    for (const reason of ['sold', 'taken', 'sold_out', undefined]) expect(seatLook({ available: false, reason })).toBe('sold');
+    for (const reason of ['unavailable', 'not_on_sale']) expect(seatLook({ available: false, reason })).toBe('unavailable');
+    expect(seatLook({ available: false, reason: 'private' })).toBe('private');
+  });
+
+  test('a table whose seats were all sold says Sold out; one the organizer blocked says Unavailable', () => {
+    const sold = seatsFor('t1', [false, false, false, false]).map((s) => ({ ...s, reason: 'sold' }));
+    const off = seatsFor('t2', [false, false, false, false]).map((s) => ({ ...s, reason: 'unavailable' }));
+    render(
+      <SeatMapCanvas
+        tables={[table({ canBookWhole: false }), table({ id: 't2', label: 'A2', canBookWhole: false, position: { x: 20, y: 20, rotation: 0 } })]}
+        seats={[...sold, ...off]}
+      />,
+    );
+    expect(screen.getByText('Sold out')).toBeTruthy();
+    expect(screen.getByText('Unavailable')).toBeTruthy();
   });
 
   test('the table body takes its assigned colour', () => {

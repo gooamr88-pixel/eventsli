@@ -55,6 +55,20 @@ const ERROR_STATUS = {
   INVALID_CODE: 400,
   CODE_EXPIRED: 410,
 
+  // Deleting your own account (2026-12-04): proving it is you first, then
+  // the refusals from delete_user_account (utils/accountDeletion.js).
+  WRONG_PASSWORD: 400,            // not 401: a 401 signs the app out
+  NO_PASSWORD: 400,               // a Google-only account: use the emailed code
+  CODE_COOLDOWN: 429,
+  EMAIL_NOT_SENT: 503,
+  VERIFICATION_REQUIRED: 403,
+  HAS_UPCOMING_TICKETS: 409,
+  STAFF_ACCOUNT: 409,
+  ORGANIZER_ACCOUNT: 409,
+  PARTNER_OWNER: 409,
+  ACCOUNT_GONE: 404,
+  ACCOUNT_DELETED: 409,           // admin: a deleted account has nothing left to change
+
   // events
   EVENT_NOT_FOUND: 404,
   EVENT_NOT_PUBLISHED: 403,

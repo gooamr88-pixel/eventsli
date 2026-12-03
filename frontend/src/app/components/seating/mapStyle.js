@@ -241,8 +241,38 @@ export function lookFont(look) {
 export const CHAIR = '#111018';
 /** The light edge round every chair, so black reads on a dark floor too. */
 export const CHAIR_EDGE = '#ffffff';
-/** How faded an unavailable (or still locked) chair is drawn. */
+/** The outline and cross of an unavailable seat: a mid grey that reads on a
+ * light floor and a dark one alike. */
+export const UNAVAILABLE_INK = '#8b8b97';
+/**
+ * A chair nobody can choose, in the 3D room, where there is no cross to draw:
+ * SOLD is a mid grey, UNAVAILABLE (blocked by the organizer) a near-white
+ * "covered" chair, so the two read apart in both moods (owner, 2026-12-03).
+ */
+export const SEAT_3D = {
+  sold: { light: '#a9a8b3', dark: '#3d3c48' },
+  unavailable: { light: '#f4f3f7', dark: '#a3a2b0' },
+};
+/** How faded a sold (or still locked) chair is drawn. */
 export const CHAIR_FADED_OPACITY = 0.28;
+
+/**
+ * SOLD IS NOT UNAVAILABLE (owner, 2026-12-03). How a seat a buyer cannot
+ * choose is drawn, from the API's `reason`:
+ *   'sold'        — bought, or held in a checkout, or its type sold out:
+ *                   the seat faded, as before.
+ *   'unavailable' — the organizer took it off sale, or it is not on sale:
+ *                   an empty outline with a cross through it.
+ *   'private'     — at a locked table: faded, the table says Private.
+ * An older API that says only `taken` is drawn as sold.
+ */
+export function seatLook(seat) {
+  if (!seat || seat.available) return 'available';
+  const reason = seat.reason || 'taken';
+  if (reason === 'private') return 'private';
+  if (reason === 'unavailable' || reason === 'not_on_sale') return 'unavailable';
+  return 'sold';
+}
 
 /**
  * What a table is painted in: its own style first, then `fallback.fill` (its

@@ -182,3 +182,15 @@ export function listedTime(iso: string | null | undefined, timeZone?: string | n
   const t = eventTime(iso, timeZone);
   return t === '12:00 AM' ? '' : t;
 }
+
+/** Whole calendar days from today to the event's day, both on the event's own clock. */
+export function daysUntil(startsAt: string, timeZone: string | null | undefined, now: number): number {
+  const day = (t: number) => {
+    try {
+      return new Date(t).toLocaleDateString('en-CA', { timeZone: timeZone || undefined }); // YYYY-MM-DD
+    } catch {
+      return new Date(t).toISOString().slice(0, 10);
+    }
+  };
+  return Math.round((Date.parse(day(Date.parse(startsAt))) - Date.parse(day(now))) / 86_400_000);
+}

@@ -18,7 +18,8 @@ const router = express.Router();
 router.get(
   '/users',
   query('role').optional().isIn(['attendee', 'organizer', 'admin', 'super_admin']),
-  query('blocked').optional().isIn(['true', 'false']),
+  // 'deleted': accounts their owners (or support) deleted — see accountDeletion.
+  query('blocked').optional().isIn(['true', 'false', 'deleted']),
   validate,
   c.list,
 );
@@ -61,6 +62,19 @@ router.post(
 // ─── Organizers ─────────────────────────────────────────────────────────────
 // Banning stops them selling; it does not stop them signing in. See the
 // controller for why those are deliberately two different things.
+// Support deletes an account for someone who cannot (suspended), 2026-12-04.
+// The reason is required and kept in admin_audit; DELETE must be typed.
+router.post(
+  '/users/:userId/delete-account',
+  param('userId').isUUID(),
+  body('reason').isString().trim().isLength({ min: 10, max: 1000 })
+    .withMessage('Record who asked and how you confirmed it was them.'),
+  body('confirm').custom((v) => typeof v === 'string' && v.trim().toUpperCase() === 'DELETE')
+    .withMessage('Type DELETE to confirm.'),
+  validate,
+  c.deleteAccount,
+);
+
 router.post(
   '/organizers/:organizerId/ban',
   param('organizerId').isUUID(),

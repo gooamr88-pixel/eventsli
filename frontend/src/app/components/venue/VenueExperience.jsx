@@ -17,7 +17,7 @@ import {
   readStudio, liveSections, sectionIndex, seatName, tierPalette, tableTint,
 } from './venueModel';
 import { buildSceneModel, eyeFor, stageEye, bestSeat } from './sceneModel';
-import { readLook, withTableStyles, tablePaint, CHAIR } from '../seating/mapStyle';
+import { readLook, withTableStyles, tablePaint, seatLook, SEAT_3D, CHAIR } from '../seating/mapStyle';
 import { LockBadge } from '../seating/SeatMapCanvas';
 import { isTablePlaces } from '../../lib/purchaseModes';
 import ShowtimeBar from './stage/ShowtimeBar';
@@ -220,15 +220,20 @@ export default function VenueExperience({
   /**
    * A chair's colour in 3D and 360°, by THE MAP'S COLOUR RULES (mapStyle.js):
    * a chair at a table is black; a seat in a row takes its row's colour. The
-   * selected seat is the accent here — 3D has no ring to draw — and a seat
-   * nobody can choose is grey, as before.
+   * selected seat is the accent here — 3D has no ring to draw. A seat nobody
+   * can choose is grey when sold and near-white when the organizer blocked
+   * it (SEAT_3D; owner, 2026-12-03: sold is not unavailable).
    */
   const colorFor = useCallback((entry) => {
     const s = entry.seat;
     if (!s) return dark ? '#3d3c48' : '#bdbdc5';
     if (selectedSeatIds.has(s.id)) return '#ff414b';
     if (paint) return paint(s);
-    if (!s.available) return hideTaken ? (dark ? '#1f1e28' : '#dcdce1') : (dark ? '#3d3c48' : '#bdbdc5');
+    if (!s.available) {
+      if (hideTaken) return dark ? '#1f1e28' : '#dcdce1';
+      const tone = SEAT_3D[seatLook(s) === 'unavailable' ? 'unavailable' : 'sold'];
+      return dark ? tone.dark : tone.light;
+    }
     if (focusTiers && !focusTiers.has(s.tierId)) return dark ? '#34333f' : '#d4d4da';
     if (entry.atTable) return CHAIR;
     // A seat with a ticket type of its own takes that type's colour first,
@@ -343,12 +348,13 @@ export default function VenueExperience({
     const taken = !chosen && (!s || !s.available);
     return {
       id: p.entry.id, yaw: p.yaw, pitch: p.pitch, distance: p.distance,
-      state: chosen ? 'chosen' : taken ? 'taken' : 'open',
+      // 'off' = blocked by the organizer, drawn crossed; 'taken' = sold.
+      state: chosen ? 'chosen' : taken ? (s && seatLook(s) === 'unavailable' ? 'off' : 'taken') : 'open',
       color: !chosen && !taken ? info.color : null,
       dim: !chosen && !taken && focusTiers && !focusTiers.has(s.tierId),
       active: p.entry.id === active?.id,
       disabled: Boolean(action.disabled || !action.onPress),
-      label: `${info.name}${info.price ? `, ${info.price}` : ''}${taken ? ', unavailable' : ''}`,
+      label: `${info.name}${info.price ? `, ${info.price}` : ''}${taken ? (s && seatLook(s) === 'sold' ? ', sold' : ', unavailable') : ''}`,
     };
   }) : null;
   const entryById = (id) => placed.find((p) => p.entry.id === id)?.entry;
@@ -575,6 +581,7 @@ export default function VenueExperience({
           accessible={zones.some((z) => z.kind === 'accessible')}
           locked={tables.some((t) => t.locked)}
           categories={categories.filter((c) => c.color && tables.some((t) => t.categoryId === c.id))}
+          chairs3d={view === '3d' ? (dark ? 'dark' : 'light') : null}
         />
       )}
 
@@ -589,12 +596,25 @@ export default function VenueExperience({
  * mean; the table colours are the ticket categories beside the map and, when
  * the organizer uses them, the table categories listed here.
  */
-function MapLegend({ accessible, locked = false, categories = [] }) {
+function MapLegend({ accessible, locked = false, categories = [], chairs3d = null }) {
   return (
     <ul className="es-maplegend" aria-label="Map key">
       <li><span className="es-maplegend__dot es-maplegend__dot--selected" aria-hidden="true" />Selected</li>
       <li><span className="es-maplegend__dot es-maplegend__dot--open" aria-hidden="true" />Available</li>
-      <li><span className="es-maplegend__dot es-maplegend__dot--taken" aria-hidden="true" />Unavailable</li>
+      {/* Sold is not unavailable (owner, 2026-12-03): faded = bought,
+          crossed outline = the organizer took it off sale. */}
+      {/* In 3D there is no cross: the key shows the two chair colours. */}
+      {chairs3d ? (
+        <>
+          <li><span className="es-maplegend__dot es-maplegend__dot--chair3d" style={{ background: SEAT_3D.sold[chairs3d] }} aria-hidden="true" />Sold</li>
+          <li><span className="es-maplegend__dot es-maplegend__dot--chair3d" style={{ background: SEAT_3D.unavailable[chairs3d] }} aria-hidden="true" />Unavailable</li>
+        </>
+      ) : (
+        <>
+          <li><span className="es-maplegend__dot es-maplegend__dot--taken" aria-hidden="true" />Sold</li>
+          <li><span className="es-maplegend__dot es-maplegend__dot--off" aria-hidden="true" />Unavailable</li>
+        </>
+      )}
       {locked && (
         <li>
           <svg className="es-maplegend__lock" viewBox="-10 -10 20 20" aria-hidden="true"><LockBadge /></svg>

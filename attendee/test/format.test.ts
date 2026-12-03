@@ -1,6 +1,6 @@
 import type { Order } from '../src/api/types';
 import { isUpcoming } from '../src/hooks/useTickets';
-import { countdown, eventHours, eventLongDay, eventTime, eventSpanText, minorDigits, money, price } from '../src/lib/format';
+import { countdown, daysUntil, eventHours, eventLongDay, eventTime, eventSpanText, minorDigits, money, price } from '../src/lib/format';
 
 /**
  * Money is an integer in the currency's MINOR unit. Dividing everything by 100
@@ -87,5 +87,19 @@ describe('the event page hours line', () => {
   });
   test('the long day', () => {
     expect(eventLongDay('2026-12-12T03:00:00Z', tz)).toBe('Friday, Dec 11, 2026');
+  });
+});
+
+describe('the next-event pass day words', () => {
+  const ny = 'America/New_York';
+  const now = Date.parse('2026-12-03T18:15:00Z'); // 1:15 PM in New York, Dec 3
+  test('midnight Dec 4 in New York is tomorrow, not "today"', () => {
+    expect(daysUntil('2026-12-04T05:00:00Z', ny, now)).toBe(1);
+  });
+  test('the same evening is today', () => {
+    expect(daysUntil('2026-12-04T01:00:00Z', ny, now)).toBe(0);
+  });
+  test('next week counts calendar days', () => {
+    expect(daysUntil('2026-12-11T05:00:00Z', ny, now)).toBe(8);
   });
 });

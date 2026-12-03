@@ -1,7 +1,7 @@
 import * as SecureStore from 'expo-secure-store';
 import { create } from 'zustand';
 
-import { Alert } from 'react-native';
+import { showDialog } from '../lib/dialog';
 
 import { onAuthLost } from '../api/client';
 import { renderDemoSession } from '../dev/renderDemo';
@@ -179,7 +179,7 @@ onAuthLost((token) => {
   const { account } = useSession.getState();
   if (!account || account.token !== token || signingOut) return;
   void useSession.getState().signOut({ remote: false }).then(() => {
-    Alert.alert('You were signed out', 'Your session ended. Sign in again to see your tickets.');
+    showDialog({ title: 'You were signed out', body: 'Your session ended. Sign in again to see your tickets.', icon: 'lock', tone: 'neutral' });
   });
 });
 

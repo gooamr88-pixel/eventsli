@@ -47,6 +47,9 @@ const STANDING = [
   { value: '', label: 'Any status' },
   { value: 'false', label: 'Can sign in' },
   { value: 'true', label: 'Blocked' },
+  // Deleted by their owner or by support (2026-12-04) — not the same as
+  // blocked, which is a suspension an admin can lift.
+  { value: 'deleted', label: 'Deleted' },
 ];
 
 export default function Users() {
@@ -110,6 +113,29 @@ export default function Users() {
     if (answer) act(row, { path: `/admin/users/${row.id}/block`, body: { reason: answer.reason }, done: `${row.email} is blocked.` });
   }
 
+  /**
+   * SUPPORT DELETES A SUSPENDED ACCOUNT (2026-12-04). A blocked account
+   * cannot sign in to use Delete account itself, so its owner writes to
+   * support from the address on it. The same database function as the
+   * self-service path; the reason and this admin go into the audit log.
+   */
+  async function deleteAccount(row) {
+    const answer = await confirm({
+      title: `Delete ${row.email}?`,
+      body: (
+        <p>
+          This can’t be undone. Their name, phone, password and sign-ins are removed and the address is freed.
+          Orders, tickets and payment records are kept for the organizers and tax records, and tickets stay valid.
+          Only do this when the request came from the address on the account.
+        </p>
+      ),
+      confirmLabel: 'Delete the account',
+      tone: 'danger',
+      reason: { label: 'Who asked, and how you confirmed it was them', minLength: 10, hint: 'Kept in the audit log with your name.' },
+    });
+    if (answer) act(row, { path: `/admin/users/${row.id}/delete-account`, body: { reason: answer.reason, confirm: 'DELETE' }, done: 'The account is deleted.' });
+  }
+
   return (
     <div className="fx-stack">
       <PageHeader eyebrow="People" title="Accounts" lede="Everyone with an account, their role, and whether they can sign in or sell." />
@@ -143,7 +169,7 @@ export default function Users() {
                 render: (r) => (
                   <span className="fx-stack fx-stack--sm gap-0.5">
                     <span className="fx-break text-ink">
-                      {r.fullName || 'Unnamed'}
+                      {r.isDeleted ? 'Deleted account' : (r.fullName || 'Unnamed')}
                       {me?.id === r.id && <span className="text-accent"> · you</span>}
                     </span>
                     <span className="fx-break text-sm text-muted">{r.email}</span>
@@ -156,7 +182,9 @@ export default function Users() {
                 label: 'Status',
                 render: (r) => (
                   <span className="fx-row gap-1">
-                    {r.isBlocked ? <span className="es-pill es-pill--danger">Blocked</span> : <span className="es-pill es-pill--accent">Active</span>}
+                    {r.isDeleted ? <span className="es-pill">Deleted</span>
+                      : r.isBlocked ? <span className="es-pill es-pill--danger">Blocked</span>
+                        : <span className="es-pill es-pill--accent">Active</span>}
                     {r.organizer?.isBanned && <span className="es-pill es-pill--danger">Banned from selling</span>}
                   </span>
                 ),
@@ -167,6 +195,7 @@ export default function Users() {
                 hideLabel: true,
                 align: 'end',
                 render: (r) => {
+                  if (r.isDeleted) return <span className="block max-w-[28ch] text-xs text-subtle">Deleted — nothing left to change.</span>;
                   const why = blockedBecause(r, me);
                   if (why) return <span className="block max-w-[28ch] text-xs text-subtle">{why}</span>;
                   const banBusy = r.organizer && ban.busyId === r.organizer.id;
@@ -194,6 +223,18 @@ export default function Users() {
                       >
                         {r.isBlocked ? 'Unblock' : 'Block'}
                       </button>
+                      {/* Offered on a SUSPENDED account: one that can sign in
+                          deletes itself from Settings or Sign-in & security. */}
+                      {r.isBlocked && !r.organizer && (
+                        <button
+                          type="button"
+                          className="es-btn es-btn--sm es-btn--secondary es-btn--danger-text"
+                          disabled={busyId === r.id}
+                          onClick={() => deleteAccount(r)}
+                        >
+                          Delete account
+                        </button>
+                      )}
                     </span>
                   );
                 },
@@ -225,7 +266,7 @@ function blockedBecause(row, me) {
 }
 
 function RoleCell({ row, me, busy, onChange }) {
-  if (blockedBecause(row, me)) return <span className="es-pill">{roleLabel(row.role)}</span>;
+  if (row.isDeleted || blockedBecause(row, me)) return <span className="es-pill">{roleLabel(row.role)}</span>;
   return (
     <select
       value={row.role}

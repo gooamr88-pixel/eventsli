@@ -70,6 +70,8 @@ const ORGANIZER_EDITABLE = Object.freeze({
   feeBearer: 'fee_bearer',                      // BRD §04
   maxTicketsPerOrder: 'max_tickets_per_order',  // BRD §11
   allowTicketTransfer: 'allow_ticket_transfer', // BRD §10
+  // Buyers may have their tickets emailed again (2026-12-03, per event, on by default).
+  allowTicketResend: 'allow_ticket_resend',
   // Per-ticket holder names at checkout (2026-11-19): required | optional | off.
   holderDetails: 'holder_details',
   // Which of the organizer's payment methods this event takes. Checked against
@@ -228,6 +230,8 @@ const TRANSITION_ACTOR = Object.freeze({
  */
 const LIVE_EDITABLE = Object.freeze([
   'description', 'max_tickets_per_order', 'allow_ticket_transfer',
+  // Whether tickets can be emailed again changes no price or term (2026-12-03).
+  'allow_ticket_resend',
   // What the checkout asks per ticket changes no price and no term already agreed.
   'holder_details',
   // Adding a way to pay changes nothing a buyer already agreed to, and an

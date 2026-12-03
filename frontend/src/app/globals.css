@@ -14123,7 +14123,10 @@ button.es-wizard__steplink:hover .es-wizard__steplabel { text-decoration: underl
 .es-photoseats__seat:hover:not(:disabled) { background: rgba(255, 255, 255, 0.2); }
 .es-photoseats__seat--chosen { border-color: #ffffff; background: #ffffff; color: #0b1f21; }
 .es-photoseats__seat--chosen:hover:not(:disabled) { background: #f1f0f4; }
-.es-photoseats__seat--taken { border-color: rgba(255, 255, 255, 0.18); background: transparent; color: rgba(255, 255, 255, 0.45); text-decoration: line-through; }
+/* Sold: filled and dim. Unavailable (blocked by the organizer): an empty
+   dashed outline, struck through (owner, 2026-12-03). */
+.es-photoseats__seat--taken { border-color: rgba(255, 255, 255, 0.18); background: rgba(0, 0, 0, 0.45); color: rgba(255, 255, 255, 0.45); }
+.es-photoseats__seat--off { border-style: dashed; border-color: rgba(255, 255, 255, 0.4); background: transparent; color: rgba(255, 255, 255, 0.55); text-decoration: line-through; }
 .es-photoseats__seat:disabled { cursor: not-allowed; }
 .es-photoseats__seat.is-dim { opacity: 0.45; }
 .es-photoseats__seat.is-active { outline: 2px solid var(--es-coral-300); outline-offset: 2px; }
@@ -14149,8 +14152,14 @@ button.es-wizard__steplink:hover .es-wizard__steplabel { text-decoration: underl
 }
 .es-pano__spot:hover:not(:disabled) { background: rgba(255, 255, 255, 0.45); scale: 1.15; }
 .es-pano__spot--chosen { border-color: #ffffff; background: #ffffff; box-shadow: 0 0 0 3px var(--es-coral-600), 0 2px 8px rgba(0, 0, 0, 0.4); }
-.es-pano__spot--taken { border-color: rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.45); cursor: not-allowed; }
-.es-pano__spot--taken::after { content: ""; position: absolute; inset: 20%; border-top: 2px solid rgba(255, 255, 255, 0.55); rotate: -45deg; translate: 0 30%; }
+/* Sold: a dark filled dot. Unavailable (blocked by the organizer): an empty
+   ring with a cross, as on the 2D map (owner, 2026-12-03). */
+.es-pano__spot--taken { border-color: rgba(255, 255, 255, 0.35); background: rgba(0, 0, 0, 0.6); cursor: not-allowed; }
+.es-pano__spot--off { border-color: rgba(255, 255, 255, 0.6); background: transparent; cursor: not-allowed; }
+.es-pano__spot--off::before,
+.es-pano__spot--off::after { content: ""; position: absolute; left: 20%; right: 20%; top: 50%; border-top: 2px solid rgba(255, 255, 255, 0.75); translate: 0 -1px; }
+.es-pano__spot--off::before { rotate: 45deg; }
+.es-pano__spot--off::after { rotate: -45deg; }
 .es-pano__spot.is-dim { opacity: 0.4; }
 .es-pano__spot.is-active { outline: 2px solid #ffffff; outline-offset: 2px; }
 .es-pano__spot:focus-visible { outline: 3px solid #ffffff; outline-offset: 2px; }
@@ -14674,6 +14683,15 @@ label.es-chip:has(:focus-visible) { outline: 2px solid var(--es-accent); outline
 .es-maplegend__dot--selected { background: var(--es-chair); box-shadow: 0 0 0 2px var(--es-surface), 0 0 0 3.5px var(--es-accent); }
 .es-maplegend__dot--open { background: var(--es-chair); box-shadow: 0 0 0 1px #ffffff; }
 .es-maplegend__dot--taken { background: var(--es-chair); opacity: 0.28; }
+/* Unavailable: the seat map's crossed outline (SeatMapCanvas, UNAVAILABLE_INK). */
+.es-maplegend__dot--off {
+  border: 1.5px solid #8b8b97;
+  background:
+    linear-gradient(45deg, transparent calc(50% - 0.75px), #8b8b97 calc(50% - 0.75px), #8b8b97 calc(50% + 0.75px), transparent calc(50% + 0.75px)),
+    linear-gradient(-45deg, transparent calc(50% - 0.75px), #8b8b97 calc(50% - 0.75px), #8b8b97 calc(50% + 0.75px), transparent calc(50% + 0.75px));
+}
+/* A 3D chair colour (SEAT_3D), with an edge so the near-white one shows. */
+.es-maplegend__dot--chair3d { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25); }
 .es-maplegend__dot--access { background: #2f5fa8; border-radius: 0.25rem; }
 .es-maplegend__lock { width: 1.125rem; height: 1.125rem; flex: none; }
 /* A table category's colour: a small table top, square-ish, not a chair dot. */

@@ -6,6 +6,7 @@ const email = require('../services/emailService');
 const { sendOk, sendFail, ERROR_STATUS } = require('../utils/responseEnvelope');
 const QRCode = require('qrcode');
 const logger = require('../utils/logger');
+const { resendDecision, maskEmail } = require('../utils/ticketResend');
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -89,7 +90,7 @@ async function mine(req, res, next) {
 
     const { data: orders } = await supabase
       .from('orders')
-      .select('id, currency, buyer_total_cents, quantity, created_at, paid_at, guest_email, events ( id, title, slug, starts_at, ends_at, timezone, venue_name, city, cover_url, status )')
+      .select('id, currency, buyer_total_cents, quantity, created_at, paid_at, guest_email, events ( id, title, slug, starts_at, ends_at, timezone, venue_name, city, cover_url, status, allow_ticket_resend )')
       .eq('status', 'paid')
       .or(`user_id.eq.${req.user.id},guest_email.eq.${quoted}`)
       .order('created_at', { ascending: false })
@@ -122,6 +123,11 @@ async function mine(req, res, next) {
         currency: order.currency,
         totalCents: order.buyer_total_cents,
         purchasedAt: order.paid_at || order.created_at,
+        // The app's Resend page (2026-12-03): whether this event's organizer
+        // lets tickets be emailed again, and where they would go — masked,
+        // the address itself is the buyer's and already theirs.
+        canResend: Boolean(order.guest_email) && order.events?.allow_ticket_resend !== false && order.events?.status !== 'cancelled',
+        resendTo: maskEmail(order.guest_email),
         // Absent rather than empty is a real state — see `forOrders`.
         tickets: list,
       });
@@ -141,6 +147,10 @@ async function mine(req, res, next) {
         currency: null,
         totalCents: null,
         purchasedAt: gift.receivedAt,
+        // A resend goes to the BUYER's address, not to whoever received a
+        // ticket, so a received ticket is never resent from here.
+        canResend: false,
+        resendTo: null,
         tickets: list,
       });
     }
@@ -234,13 +244,16 @@ async function resend(req, res, next) {
 
     const { data: orders } = await supabase
       .from('orders')
-      .select('id, guest_email, events ( id, title, slug, organizer_id )')
+      .select('id, guest_email, events ( id, title, slug, organizer_id, allow_ticket_resend )')
       .eq('status', 'paid')
       .eq('guest_email', addr)
       .order('created_at', { ascending: false })
       .limit(5);
 
-    for (const order of orders || []) {
+    // The organizer's per-event switch (2026-12-03): an event that does not
+    // allow it is skipped, silently — the reply below stays the same either
+    // way, so it still says nothing about who bought what.
+    for (const order of (orders || []).filter((o) => o.events?.allow_ticket_resend !== false)) {
       // eslint-disable-next-line no-await-in-loop
       await sendTicketEmail(order.id, { holders: false }).catch((e) =>
         logger.error({ err: e.message, orderId: order.id }, 'ticket resend failed'));
@@ -250,12 +263,13 @@ async function resend(req, res, next) {
     // only the tickets in their name, never the rest of the order.
     const { data: held } = await supabase
       .from('tickets')
-      .select('order_id, orders!inner ( status, guest_email )')
+      .select('order_id, orders!inner ( status, guest_email ), events ( allow_ticket_resend )')
       .eq('attendee_email', addr)
       .eq('orders.status', 'paid')
       .order('created_at', { ascending: false })
       .limit(50);
     const heldOrders = [...new Set((held || [])
+      .filter((t) => t.events?.allow_ticket_resend !== false)
       .filter((t) => String(t.orders?.guest_email || '').toLowerCase() !== addr)
       .map((t) => t.order_id))].slice(0, 5);
     for (const orderId of heldOrders) {
@@ -268,6 +282,33 @@ async function resend(req, res, next) {
       sent: true,
       message: 'If that email has tickets, they are on their way.',
     });
+  } catch (err) { return next(err); }
+}
+
+// ─── POST /tickets/:orderId/resend ──────────────────────────────────────────
+/**
+ * The app's Resend page, signed in (2026-12-03): one order's tickets emailed
+ * again, to the address ON THE ORDER — never to one in the request.
+ *
+ * Only the buyer's own order (bought on this account, or as a guest with this
+ * account's verified address); anything else reads as not found, so the
+ * route cannot be used to learn whose order an id is. Refused when the
+ * event's organizer turned resends off, with a reason the app shows.
+ */
+async function resendOrder(req, res, next) {
+  try {
+    const { data: order } = await supabase
+      .from('orders')
+      .select('id, status, user_id, guest_email, events ( title, status, allow_ticket_resend )')
+      .eq('id', req.params.orderId)
+      .maybeSingle();
+
+    // Theirs? Paid? Allowed by the organizer? Somewhere to send? (utils/ticketResend.js)
+    const verdict = resendDecision(order, { id: req.user.id, email: req.user.email });
+    if (!verdict.ok) return sendFail(res, { status: verdict.status, error: verdict.error, message: verdict.message });
+
+    await sendTicketEmail(order.id, { holders: false });
+    return sendOk(res, { sent: true, to: maskEmail(order.guest_email) });
   } catch (err) { return next(err); }
 }
 
@@ -445,6 +486,6 @@ async function sendHolderEmails(orderId, { loaded = null, only = null } = {}) {
 }
 
 module.exports = {
-  mine, byToken, qrImage, resend, orderPayload, sendTicketEmail, sendHolderEmails,
+  mine, byToken, qrImage, resend, resendOrder, orderPayload, sendTicketEmail, sendHolderEmails,
   SESSION_TICKET_WINDOW_MINUTES,
 };

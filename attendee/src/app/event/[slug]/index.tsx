@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
 import { router, useLocalSearchParams } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
@@ -24,6 +25,7 @@ import { SeatMapView } from '@/seating/SeatMapView';
 import { Empty, Failed, Header, Heart, IconButton, Section } from '@/ui/bits';
 import { BottomBar } from '@/ui/BottomBar';
 import { Button } from '@/ui/Button';
+import { Cover } from '@/ui/Cover';
 import { priceLine } from '@/ui/EventCard';
 import { EventRail } from '@/ui/EventRail';
 import { Field } from '@/ui/Field';
@@ -134,19 +136,26 @@ export default function EventScreen() {
   const lowest = tiers.filter((t) => t.onSale && !t.soldOut).reduce<number | null>((m, t) => (m === null || t.priceCents < m ? t.priceCents : m), null);
   const fromPrice = priceBlock({ ...e, fromPriceCents: e.fromPriceCents ?? lowest });
   const others = (similar.data ?? []).filter((x) => x.id !== e.id).slice(0, 10);
+  // The flyer on the stage: about two thirds of the screen, never a whole screen.
+  const posterW = Math.round(Math.min(width * (tablet ? 0.4 : 0.64), 340));
+  const bookLabel = e.admissionType === 'general' ? 'Get tickets' : 'Choose seats';
 
   return (
     <View style={styles.root}>
-      <Header right={<IconButton icon="share" label="Share event" size={22} onPress={share} />} />
       <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingBottom: 120 + insets.bottom }} showsVerticalScrollIndicator={false}>
-        {/* ── The flyer whole, rounded, no frame round it (2026-12-02: the grey
-            mat made the top heavy). ── */}
-        <Container style={{ paddingTop: space.xs }}>
-          <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={width} style={styles.poster}>
-            {!e.isPrivate ? <View style={styles.posterHeart}><Heart saved={isSaved(e.id)} onPress={() => flip(e.id)} size={40} /></View> : null}
-            <SaleTag e={e} style={styles.posterTag} />
-          </PosterArt>
-        </Container>
+        {/* ── THE STAGE (2026-12-03, owner: "looks plain"): the flyer, smaller,
+            floating over a blurred and darkened copy of itself that melts into
+            the page — the name and the price now reach the first screen. ── */}
+        <View style={[styles.stage, { paddingTop: insets.top + 60 }]}>
+          <Cover uri={e.coverUrl ?? null} title={e.title} blurred size={160} style={styles.stageBack} />
+          <LinearGradient colors={['rgba(17,16,24,0.65)', 'rgba(17,16,24,0.35)', colors.bg]} locations={[0, 0.62, 1]} style={StyleSheet.absoluteFill} />
+          <View style={[styles.posterShadow, { width: posterW }]}>
+            <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={posterW} style={styles.poster}>
+              {!e.isPrivate ? <View style={styles.posterHeart}><Heart saved={isSaved(e.id)} onPress={() => flip(e.id)} size={36} /></View> : null}
+              <SaleTag e={e} style={styles.posterTag} />
+            </PosterArt>
+          </View>
+        </View>
 
         <View>
           <Container style={tablet ? [styles.body, styles.bodyTablet] : styles.body}>
@@ -180,6 +189,23 @@ export default function EventScreen() {
               </View>
 
               {!e.isPast && !e.comingSoon ? <Countdown startsAt={e.startsAt} /> : null}
+
+              {/* Booking, up front (2026-12-03, owner: "booking not clear"):
+                  the lowest price, how many kinds of ticket, and the way in. */}
+              {!preview && !blocker && !e.comingSoon && fromPrice && cost !== 'Listing' ? (
+                <Pressable accessibilityRole="button" accessibilityLabel={`Tickets ${fromPrice.label === 'From' ? 'from ' : ''}${fromPrice.value}. ${tiers.length} ${tiers.length === 1 ? 'type' : 'types'}. ${bookLabel}`}
+                  onPress={next} style={({ pressed }) => [styles.buy, pressed && { opacity: 0.85 }]}>
+                  <View style={{ flex: 1 }}>
+                    <Text variant="caption" weight="semibold" color="rgba(255,255,255,0.75)">{fromPrice.label === 'From' ? 'TICKETS FROM' : 'TICKETS'}</Text>
+                    <Text style={styles.buyPrice}>{fromPrice.value}</Text>
+                    {tiers.length ? <Text variant="caption" color="rgba(255,255,255,0.75)">{tiers.length} {tiers.length === 1 ? 'ticket type' : 'ticket types'}{reserved ? ' · pick your seats' : ''}</Text> : null}
+                  </View>
+                  <View style={styles.buyGo}>
+                    <Text variant="small" weight="bold" color={colors.onHighlight}>{bookLabel}</Text>
+                    <Icon name="arrow" size={16} color={colors.onHighlight} strokeWidth={2.4} />
+                  </View>
+                </Pressable>
+              ) : null}
             </Animated.View>
 
             {preview ? (
@@ -187,7 +213,7 @@ export default function EventScreen() {
                 <Skeleton height={14} />
                 <Skeleton height={14} width="80%" />
               </View>
-            ) : about.body || photos.length ? (
+            ) : about.body || photos.length || e.schedule?.length ? (
               <Block title="About">
                 {about.body ? (
                   <View style={{ gap: space.xs }}>
@@ -208,14 +234,48 @@ export default function EventScreen() {
                     ))}
                   </ScrollView>
                 ) : null}
+                {/* The running order, inside About rather than a section of its own (2026-12-03). */}
+                {e.schedule?.length ? (
+                  <View style={styles.lineup}>
+                    <Text variant="overline" color={colors.muted}>LINEUP</Text>
+                    {e.schedule.map((s) => (
+                      <View key={s.id} style={styles.slot}>
+                        <View style={styles.slotDot} />
+                        <Text variant="small" weight="bold" color={colors.accent} style={styles.slotTime}>{s.startsAt ? eventTime(s.startsAt, e.timezone) : '—'}</Text>
+                        <View style={{ flex: 1 }}>
+                          <Text variant="label" weight="semibold">{s.title}</Text>
+                          {s.description || s.location ? <Text variant="small" color={colors.muted} numberOfLines={2}>{[s.location, s.description].filter(Boolean).join(' · ')}</Text> : null}
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ) : null}
               </Block>
             ) : null}
 
+            {/* Ticket types as tickets: the name, what it includes, the price
+                big; a tap starts booking. Extras sit under them, where they
+                are bought (2026-12-03, owner: "booking not clear"). */}
             {tiers.length ? (
-              <Block title="Tickets">
-                <View style={styles.card}>
-                  {tiers.map((t, i) => <TierRow key={t.id} t={t} currency={e.currency} last={i === tiers.length - 1} />)}
+              <Block title="Tickets" action={!blocker && !e.comingSoon ? bookLabel : undefined} onAction={!blocker && !e.comingSoon ? next : undefined}>
+                <View style={{ gap: space.sm }}>
+                  {tiers.map((t) => <TierCard key={t.id} t={t} currency={e.currency} onPress={!blocker && !e.comingSoon ? next : undefined} />)}
                 </View>
+                {e.addons?.length ? (
+                  <View style={styles.addons}>
+                    <Text variant="overline" color={colors.muted}>ADD AT CHECKOUT</Text>
+                    <View style={styles.addonRow}>
+                      {e.addons.map((a) => (
+                        <View key={a.id} style={styles.addonChip}>
+                          {a.imageUrl ? <Image source={{ uri: imageUrl(a.imageUrl, 40) ?? undefined }} style={styles.addonThumb} contentFit="cover" />
+                            : <Icon name="sparkle" size={14} color={colors.accent} />}
+                          <Text variant="small" weight="semibold">{a.name}</Text>
+                          <Text variant="small" color={colors.muted}>{price(a.priceCents, e.currency)}</Text>
+                        </View>
+                      ))}
+                    </View>
+                  </View>
+                ) : null}
               </Block>
             ) : null}
 
@@ -228,54 +288,30 @@ export default function EventScreen() {
               </Block>
             ) : null}
 
-            {e.schedule?.length ? (
-              <Block title="Lineup">
-                {e.schedule.map((s, i) => (
-                  <View key={s.id} style={[styles.slot, i < e.schedule!.length - 1 && styles.hair]}>
-                    <Text variant="small" weight="bold" color={colors.accent} style={styles.slotTime}>{s.startsAt ? eventTime(s.startsAt, e.timezone) : '—'}</Text>
-                    <View style={{ flex: 1 }}>
-                      <Text variant="label" weight="bold">{s.title}</Text>
-                      {s.description || s.location ? <Text variant="small" color={colors.muted} numberOfLines={2}>{[s.location, s.description].filter(Boolean).join(' · ')}</Text> : null}
-                    </View>
-                  </View>
-                ))}
-              </Block>
-            ) : null}
-
-            {e.addons?.length ? (
-              <Block title="Extras">
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md }}>
-                  {e.addons.map((a) => (
-                    <View key={a.id} style={styles.addon}>
-                      {a.imageUrl ? <Image source={{ uri: imageUrl(a.imageUrl, 150) ?? undefined }} style={styles.addonImage} contentFit="cover" />
-                        : <View style={[styles.addonImage, styles.addonIcon]}><Icon name="sparkle" size={26} color={colors.accent} /></View>}
-                      <Text variant="small" weight="bold" numberOfLines={1}>{a.name}</Text>
-                      <Text variant="small" color={colors.muted}>{price(a.priceCents, e.currency)}</Text>
-                    </View>
-                  ))}
-                </ScrollView>
-              </Block>
-            ) : null}
-
             <Venue e={e} />
 
-            {e.sponsors?.length ? (
-              <Block title="Sponsors">
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.md }}>
-                  {e.sponsors.map((sp) => (
-                    <Pressable key={sp.id} disabled={!sp.linkUrl} onPress={() => sp.linkUrl && WebBrowser.openBrowserAsync(sp.linkUrl)} style={styles.sponsor}
-                      accessibilityRole={sp.linkUrl ? 'link' : 'image'} accessibilityLabel={sp.linkUrl ? `${sp.name}, sponsor website` : `${sp.name}, sponsor`}>
-                      {sp.logoUrl ? <Image source={{ uri: imageUrl(sp.logoUrl, 120) ?? undefined }} style={styles.sponsorLogo} contentFit="contain" />
-                        : <Text variant="small" weight="bold" align="center" numberOfLines={2}>{sp.name}</Text>}
-                    </Pressable>
-                  ))}
-                </ScrollView>
-              </Block>
-            ) : null}
-
-            {e.policies?.length ? (
+            {/* The small print and the sponsors, together at the end (2026-12-03: fewer sections). */}
+            {e.policies?.length || e.sponsors?.length ? (
               <Block title="Good to Know">
-                {e.policies.map((p, i) => <Policy key={p.id} title={p.title} body={p.body} last={i === e.policies!.length - 1} />)}
+                {e.policies?.length ? (
+                  <View style={styles.card}>
+                    {e.policies.map((p, i) => <Policy key={p.id} title={p.title} body={p.body} last={i === e.policies!.length - 1} />)}
+                  </View>
+                ) : null}
+                {e.sponsors?.length ? (
+                  <View style={{ gap: space.sm, marginTop: e.policies?.length ? space.lg : 0 }}>
+                    <Text variant="overline" color={colors.muted}>WITH THANKS TO</Text>
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
+                      {e.sponsors.map((sp) => (
+                        <Pressable key={sp.id} disabled={!sp.linkUrl} onPress={() => sp.linkUrl && WebBrowser.openBrowserAsync(sp.linkUrl)} style={styles.sponsor}
+                          accessibilityRole={sp.linkUrl ? 'link' : 'image'} accessibilityLabel={sp.linkUrl ? `${sp.name}, sponsor website` : `${sp.name}, sponsor`}>
+                          {sp.logoUrl ? <Image source={{ uri: imageUrl(sp.logoUrl, 120) ?? undefined }} style={styles.sponsorLogo} contentFit="contain" />
+                            : <Text variant="small" weight="bold" align="center" numberOfLines={2}>{sp.name}</Text>}
+                        </Pressable>
+                      ))}
+                    </ScrollView>
+                  </View>
+                ) : null}
               </Block>
             ) : null}
           </Container>
@@ -283,6 +319,9 @@ export default function EventScreen() {
           <EventRail title="Similar Events" events={others} loading={similar.isLoading && Boolean(e.category)} isSaved={isSaved} flip={flip} />
         </View>
       </Animated.ScrollView>
+
+      {/* Over the stage: back and share as glass buttons. */}
+      <Header transparent right={<IconButton icon="share" label="Share event" size={22} variant="glass" onPress={share} />} />
 
       <BottomBar>
         {preview ? <Skeleton height={52} round={14} />
@@ -392,20 +431,38 @@ function Countdown({ startsAt }: { startsAt: string }) {
   );
 }
 
-function TierRow({ t, currency, last }: { t: Tier; currency: string | undefined; last: boolean }) {
-  const off = t.soldOut || t.salesEnded;
+/**
+ * One ticket type, drawn as a ticket: a coral edge, the name and what it
+ * includes, a tear line, and the price big on the stub. A tap starts booking;
+ * sold out and ended types are dimmed and say so.
+ */
+function TierCard({ t, currency, onPress }: { t: Tier; currency: string | undefined; onPress?: () => void }) {
+  const off = t.soldOut || t.salesEnded || !t.onSale;
   const note = t.soldOut ? 'Sold out' : t.notYetOnSale ? 'Not on sale yet' : t.salesEnded ? 'Sales ended'
     : t.remaining !== null && t.remaining <= 10 ? `Only ${t.remaining} left` : null;
-  return (
-    <View style={[styles.tier, !last && styles.hair]}>
-      <View style={{ flex: 1 }}>
-        <Text variant="label" weight="bold" color={off ? colors.subtle : colors.text}>{t.name}</Text>
+  const body = (
+    <View style={[styles.tierCard, off && { opacity: 0.55 }]}>
+      <View style={[styles.tierEdge, off && { backgroundColor: colors.borderStrong }]} />
+      <View style={styles.tierMain}>
+        <Text variant="label" weight="bold" numberOfLines={2}>{t.name}</Text>
         {t.description ? <Text variant="caption" color={colors.muted} numberOfLines={2}>{t.description}</Text> : null}
-        {note ? <Text variant="caption" weight="semibold" color={t.soldOut ? colors.accent : colors.warning}>{note}</Text> : null}
+        {note ? (
+          <View style={[styles.tierNote, t.soldOut ? { backgroundColor: colors.coral50 } : null]}>
+            <Text variant="caption" weight="semibold" color={t.soldOut ? colors.accent : colors.warning}>{note}</Text>
+          </View>
+        ) : null}
       </View>
-      <Text variant="label" weight="bold" color={off ? colors.subtle : colors.text}>{price(t.priceCents, currency)}</Text>
+      <View style={styles.tierTear} />
+      <View style={styles.tierStub}>
+        <Text style={[styles.tierPrice, off && { color: colors.subtle }]} numberOfLines={1} adjustsFontSizeToFit>{price(t.priceCents, currency)}</Text>
+        {!off && onPress ? <Icon name="arrow" size={16} color={colors.accent} strokeWidth={2.4} /> : null}
+      </View>
     </View>
   );
+  return onPress && !off ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={`${t.name}, ${price(t.priceCents, currency)}${note ? `, ${note}` : ''}. Book`}
+      onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.8 }}>{body}</Pressable>
+  ) : body;
 }
 
 function openMaps(e: EventDetail) {
@@ -427,20 +484,28 @@ function Venue({ e }: { e: EventDetail }) {
   if (!e.venue && !address) return null;
   return (
     <Block title="Getting There">
-      <Pressable accessibilityRole="button" accessibilityLabel="Open the venue in Maps" onPress={() => openMaps(e)} style={styles.venueArt}>
-        {[0, 1, 2, 3, 4].map((i) => <View key={`h${i}`} style={[styles.street, { top: 16 + i * 30 }]} />)}
-        {[0, 1, 2, 3, 4, 5, 6].map((i) => <View key={`v${i}`} style={[styles.avenue, { left: 24 + i * 62 }]} />)}
-        <View style={styles.park} />
-        <View style={[styles.pin, shadow.raised]}><Icon name="pin" size={22} color={colors.white} strokeWidth={2.2} /></View>
-      </Pressable>
-      <View style={{ gap: 2, marginTop: space.md }}>
-        {e.venue ? <Text variant="label" weight="bold">{e.venue}</Text> : null}
-        {address ? <Text variant="small" color={colors.muted}>{address}</Text> : null}
-        {e.venueDirections ? <Text variant="small" style={{ marginTop: space.xs }}>{e.venueDirections}</Text> : null}
-      </View>
-      <View style={styles.venueButtons}>
-        <Button label="Directions" icon="map" size="sm" onPress={() => openMaps(e)} style={{ flex: 1 }} />
-        <Button label="Share" icon="share" size="sm" variant="soft" onPress={() => { void Share.share({ message: [e.venue, address].filter(Boolean).join(', ') }); }} style={{ flex: 1 }} />
+      {/* One compact card (2026-12-03): the drawn street map as its banner,
+          the address and how to find the door, Directions beside it. */}
+      <View style={styles.venueCard}>
+        <Pressable accessibilityRole="button" accessibilityLabel="Open the venue in Maps" onPress={() => openMaps(e)} style={styles.venueArt}>
+          {[0, 1, 2, 3].map((i) => <View key={`h${i}`} style={[styles.street, { top: 14 + i * 28 }]} />)}
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => <View key={`v${i}`} style={[styles.avenue, { left: 24 + i * 62 }]} />)}
+          <View style={styles.park} />
+          <View style={[styles.pin, shadow.raised]}><Icon name="pin" size={20} color={colors.white} strokeWidth={2.2} /></View>
+        </Pressable>
+        <View style={styles.venueBody}>
+          <View style={{ flex: 1, gap: 2 }}>
+            {e.venue ? <Text variant="label" weight="semibold">{e.venue}</Text> : null}
+            {address ? <Text variant="small" color={colors.muted}>{address}</Text> : null}
+          </View>
+          <Button label="Directions" icon="map" size="sm" variant="soft" onPress={() => openMaps(e)} />
+        </View>
+        {e.venueDirections ? (
+          <View style={styles.venueTip}>
+            <Icon name="info" size={16} color={colors.muted} />
+            <Text variant="small" color={colors.muted} style={{ flex: 1 }}>{e.venueDirections}</Text>
+          </View>
+        ) : null}
       </View>
     </Block>
   );
@@ -533,7 +598,11 @@ function NotifySheet({ visible, onClose, slug, title }: { visible: boolean; onCl
 const hairline = StyleSheet.hairlineWidth * 2;
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  poster: { width: '100%', aspectRatio: 4 / 5, borderRadius: 22 },
+  // The stage: a blurred copy of the flyer behind it, melting into the page.
+  stage: { alignItems: 'center', paddingBottom: space.lg, overflow: 'hidden' },
+  stageBack: { position: 'absolute', top: -40, left: -40, right: -40, bottom: 0, borderRadius: 0 },
+  posterShadow: { borderRadius: 20, shadowColor: '#000000', shadowOpacity: 0.35, shadowRadius: 24, shadowOffset: { width: 0, height: 14 }, elevation: 12 },
+  poster: { width: '100%', aspectRatio: 4 / 5, borderRadius: 20 },
   posterHeart: { position: 'absolute', right: 12, top: 12 },
   posterTag: { position: 'absolute', left: 12, bottom: 12 },
   title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.6, color: colors.text },
@@ -545,6 +614,27 @@ const styles = StyleSheet.create({
   factIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
   factInitials: { backgroundColor: colors.highlight },
   card: { paddingHorizontal: space.lg, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  // The booking strip under the facts: night-dark, the price big, a yellow way in.
+  buy: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: 20, backgroundColor: colors.night },
+  buyPrice: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.5, color: colors.white },
+  buyGo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 46, borderRadius: 999, backgroundColor: colors.highlight },
+  // A ticket type as a ticket.
+  tierCard: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, overflow: 'hidden' },
+  tierEdge: { width: 5, backgroundColor: colors.accent },
+  tierMain: { flex: 1, gap: 3, paddingVertical: space.md, paddingHorizontal: space.md },
+  tierNote: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: colors.sun100 },
+  tierTear: { width: 0, borderLeftWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border, marginVertical: space.sm },
+  tierStub: { minWidth: 92, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: space.md },
+  tierPrice: { fontFamily: fonts.display, fontSize: 20, lineHeight: 26, letterSpacing: -0.4, color: colors.text },
+  addons: { gap: space.sm, marginTop: space.lg },
+  addonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  addonChip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  addonThumb: { width: 22, height: 22, borderRadius: 6 },
+  lineup: { gap: space.xs, marginTop: space.lg },
+  slotDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, marginTop: 7 },
+  venueCard: { borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, overflow: 'hidden' },
+  venueBody: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg },
+  venueTip: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingHorizontal: space.lg, paddingBottom: space.lg, marginTop: -space.xs },
   fromLabel: { fontFamily: fonts.semibold, fontSize: 12, letterSpacing: 1, color: colors.accent },
   fromValue: { fontFamily: fonts.display, fontSize: 22, lineHeight: 26, color: colors.text },
   pill: { flex: 1, borderRadius: 999 },
@@ -561,20 +651,15 @@ const styles = StyleSheet.create({
   more: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 44 },
   thumb: { width: 104, height: 78, borderRadius: 12 },
   hair: { borderBottomWidth: hairline, borderBottomColor: colors.border },
-  tier: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
   mapCard: { borderRadius: 16, overflow: 'hidden', borderWidth: hairline, borderColor: colors.border },
   mapPreview: { height: 200, borderRadius: 0 },
-  slot: { flexDirection: 'row', gap: space.md, paddingVertical: space.md },
+  slot: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, paddingVertical: space.sm },
   slotTime: { width: 72 },
-  addon: { width: 130, gap: 4 },
-  addonImage: { width: 130, height: 90, borderRadius: 12 },
-  addonIcon: { backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
-  venueArt: { height: 150, borderRadius: 16, backgroundColor: '#eef0ea', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  venueArt: { height: 120, backgroundColor: '#eef0ea', overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   street: { position: 'absolute', left: 0, right: 0, height: 6, backgroundColor: '#ffffff' },
   avenue: { position: 'absolute', top: 0, bottom: 0, width: 8, backgroundColor: '#ffffff' },
   park: { position: 'absolute', left: 40, top: 54, width: 80, height: 46, borderRadius: 8, backgroundColor: '#d4e8cf' },
-  pin: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: colors.white },
-  venueButtons: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
+  pin: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: colors.white },
   sponsor: { width: 110, height: 64, borderRadius: 12, backgroundColor: colors.bgSunken, alignItems: 'center', justifyContent: 'center', padding: space.sm },
   sponsorLogo: { width: 90, height: 44 },
   policy: { gap: space.sm, paddingVertical: space.md },

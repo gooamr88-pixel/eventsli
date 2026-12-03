@@ -260,6 +260,10 @@ export type Order = {
   currency: string | null;
   totalCents: number | null;
   purchasedAt: string;
+  /** Since 2026-12-03: the event's organizer allows emailing these again (an older API sends neither). */
+  canResend?: boolean;
+  /** Where a resend goes, masked ("fa••••@gmail.com"). */
+  resendTo?: string | null;
   tickets: Ticket[];
 };
 
@@ -283,4 +287,20 @@ export type AppNotification = {
   action?: NotificationAction | null;
   read: boolean;
   createdAt: string;
+};
+
+/** GET /me/account-deletion (backend utils/accountDeletion.js shapeCheck, 2026-12-04). */
+export type AccountDeletionCheck = {
+  canDelete: boolean;
+  blocker: 'ACCOUNT_GONE' | 'STAFF_ACCOUNT' | 'ORGANIZER_ACCOUNT' | 'PARTNER_OWNER' | null;
+  blockerMessage: string | null;
+  upcomingTickets: number;
+  upcomingEvents: number;
+  paidOrders: number;
+  confirmWord: string;
+  /** What goes and what stays, in the server's words: the ones the function enacts. */
+  deletes: string[];
+  keeps: string[];
+  /** How this account proves it is theirs before anything is deleted (2026-12-04). */
+  verification?: { hasPassword: boolean; codeTo: string | null; tokenMinutes: number };
 };

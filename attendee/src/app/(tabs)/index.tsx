@@ -15,6 +15,7 @@ import { useSession, useToken } from '@/auth/session';
 import { upcomingQuery } from '@/hooks/useCategoryCovers';
 import { useNearMe } from '@/hooks/useNearMe';
 import { useSaved } from '@/hooks/useSaved';
+import { isUpcoming, useTickets } from '@/hooks/useTickets';
 import { NO_FILTERS, toParams, type Filters } from '@/lib/filters';
 import { eventDate } from '@/lib/format';
 import { categoriesWithEvents } from '@/lib/home';
@@ -31,6 +32,7 @@ import { Icon } from '@/ui/Icon';
 import { Container, useLayout } from '@/ui/layout';
 import { MARK_FRAME, MARK_INITIAL } from '@/ui/brandPaths';
 import { Logo, Mark } from '@/ui/Logo';
+import { NextEventPass } from '@/ui/NextEventPass';
 import { Pressy, Skeleton } from '@/ui/motion';
 import { SiteCard } from '@/ui/SiteCard';
 import { SponsorStrip } from '@/ui/SponsorStrip';
@@ -70,7 +72,11 @@ export default function Home() {
   const token = useToken();
   const user = useSession((s) => s.account?.user);
   const city = useSession((s) => s.city);
-  const pushOn = Boolean(useSession((s) => s.pushToken)) && Boolean(token);
+  // The soonest event this person holds a ticket for (not cancelled), for the pass.
+  const tickets = useTickets();
+  const nextOrder = useMemo(() => (tickets.data ?? [])
+    .filter((o) => isUpcoming(o) && o.event && !o.event.cancelled && o.tickets.some((t) => !t.transferredAway))
+    .sort((a, b) => Date.parse(a.event!.startsAt) - Date.parse(b.event!.startsAt))[0] ?? null, [tickets.data]);
   const { isSaved, flip } = useSaved();
   const { inner, gutter, tablet } = useLayout();
   const recent = useRecent((s) => s.items);
@@ -159,6 +165,10 @@ export default function Home() {
           <Hero events={vip} width={inner} gutter={gutter} />
         ) : null}
 
+        {/* ── Your next event: signed in with a ticket coming up, the pass
+            to it — one tap to the QR (2026-12-02). ── */}
+        {nextOrder ? <Container style={styles.section}><NextEventPass order={nextOrder} /></Container> : null}
+
         {/* ── Explore Categories ── */}
         {shownCats.length ? (
           <View style={styles.section}>
@@ -199,9 +209,10 @@ export default function Home() {
         {/* ── Near you ── */}
         <NearYou nearMe={nearMe} isSaved={isSaved} flip={flip} />
 
-        {/* ── Never Miss an Event — only while there is something to turn on:
-            gone once this phone gets notifications. ── */}
-        {!pushOn ? (
+        {/* ── Never Miss an Event — for people NOT signed in only, where it
+            leads to sign-in (owner, 2026-12-02: not wanted once signed in;
+            they get the Your next event pass above instead). ── */}
+        {!token ? (
           <Container style={styles.sectionTight}>
             <Pressy accessibilityRole="button" accessibilityLabel="Never miss an event. Turn on notifications." scale={0.98} style={styles.promo}
               onPress={() => {

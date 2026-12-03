@@ -79,6 +79,7 @@ router.post(
   body('maxTicketsPerOrder').optional().isInt({ min: 1, max: 100 })
     .withMessage('Tickets per order must be between 1 and 100.'),
   body('allowTicketTransfer').optional().isBoolean(),
+  body('allowTicketResend').optional().isBoolean(),
   body('holderDetails').optional().isIn(['full', 'required', 'optional', 'off']),
   // Against the categories the database holds, never a literal array. They are
   // rows now, editable from the admin console, so a copy here would start
@@ -222,6 +223,7 @@ router.patch(
   ...addressDetailRules(),
   body('maxTicketsPerOrder').optional().isInt({ min: 1, max: 100 }),
   body('allowTicketTransfer').optional().isBoolean(),
+  body('allowTicketResend').optional().isBoolean(),
   body('holderDetails').optional().isIn(['full', 'required', 'optional', 'off']),
   body('acceptsStripe').optional().isBoolean(),
   body('acceptsManual').optional().isBoolean(),

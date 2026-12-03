@@ -1,6 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { seatLook } from '../seating/mapStyle';
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -73,7 +74,8 @@ export default function PhotoSeatPanel({
                   const blocked = action.disabled || !action.onPress;
                   const dim = !chosen && !taken && focusTiers && !focusTiers.has(s.tierId);
                   const info = describe(entry);
-                  const state = chosen ? 'chosen' : taken ? 'taken' : 'open';
+                  // 'off' = blocked by the organizer (struck through); 'taken' = sold.
+                  const state = chosen ? 'chosen' : taken ? (s && seatLook(s) === 'unavailable' ? 'off' : 'taken') : 'open';
                   return (
                     <li key={entry.id}>
                       <button
@@ -82,7 +84,7 @@ export default function PhotoSeatPanel({
                         style={state === 'open' && info.color ? { '--seat-tier': info.color } : undefined}
                         disabled={blocked}
                         aria-pressed={chosen}
-                        aria-label={`${info.name}${info.price ? `, ${info.price}` : ''}${taken ? ', unavailable' : ''}`}
+                        aria-label={`${info.name}${info.price ? `, ${info.price}` : ''}${taken ? (s && seatLook(s) === 'sold' ? ', sold' : ', unavailable') : ''}`}
                         title={`${info.name}${info.price ? ` · ${info.price}` : ''}`}
                         onClick={() => { onFocus(entry); action.onPress?.(); }}
                       >

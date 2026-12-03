@@ -53,7 +53,7 @@ export function buildModel({ map, tiers = [], tables = [], seats = [] }) {
       prices: [...prices.values()].sort((a, b) => a.cents - b.cents),
       // "Sold out" when seats exist and are taken; "Not available" when there
       // is nothing to sell at all (no seats, no price, off sale).
-      soldOut: open.length === 0 && g.seats.some((s) => s.reason === 'taken'),
+      soldOut: open.length === 0 && g.seats.some((s) => s.reason === 'taken' || s.reason === 'sold'),
     };
   });
 

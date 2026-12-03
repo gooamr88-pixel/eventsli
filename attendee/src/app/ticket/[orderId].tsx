@@ -15,7 +15,7 @@ import { isUpcoming, useTickets } from '@/hooks/useTickets';
 import { eventDay, eventTime } from '@/lib/format';
 import { Badge, Empty, Failed, Header, IconButton } from '@/ui/bits';
 import { Button } from '@/ui/Button';
-import { Cover } from '@/ui/Cover';
+import { FlyerBand } from '@/ui/FlyerBand';
 import { Field } from '@/ui/Field';
 import { Icon } from '@/ui/Icon';
 import { useLayout } from '@/ui/layout';
@@ -167,12 +167,11 @@ function PaperTicket({ order, ticket: t, index, count, width }: { order: Order; 
   const qrSize = Math.min(220, width - 96);
   return (
     <View style={[styles.ticket, shadow.raised, { width }]} accessible={false}>
-      <Cover uri={e.coverUrl ?? null} title={e.title} scrim style={styles.ticketCover}>
-        <View style={styles.ticketCoverText}>
-          <Text variant="overline" color={colors.sun200}>{count > 1 ? `TICKET ${index + 1} OF ${count}` : 'ADMIT ONE'}</Text>
-          <Text variant="title" color={colors.white} numberOfLines={2}>{e.title}</Text>
-        </View>
-      </Cover>
+      {/* The flyer whole beside the name, never cropped to a strip (ui/FlyerBand, 2026-12-03). */}
+      <FlyerBand uri={e.coverUrl ?? null} title={e.title}>
+        <Text variant="overline" color={colors.highlight}>{count > 1 ? `TICKET ${index + 1} OF ${count}` : 'ADMIT ONE'}</Text>
+        <Text variant="title" color={colors.white} numberOfLines={3}>{e.title}</Text>
+      </FlyerBand>
 
       <View style={styles.grid}>
         <Cell label="Date" value={eventDay(e.startsAt, e.timezone)} />
@@ -278,8 +277,6 @@ const styles = StyleSheet.create({
   body: { paddingBottom: space.xxl, gap: space.md },
   cancelled: { flexDirection: 'row', alignItems: 'center', gap: space.sm, margin: space.lg, marginBottom: 0, padding: space.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
   ticket: { backgroundColor: colors.surface, borderRadius: radius.xl, overflow: 'hidden' },
-  ticketCover: { height: 120 },
-  ticketCoverText: { position: 'absolute', left: space.lg, right: space.lg, bottom: space.md, gap: 2 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', paddingHorizontal: space.lg, paddingTop: space.lg, paddingBottom: space.sm, rowGap: space.md },
   cell: { width: '33.33%', paddingRight: space.sm, gap: 2 },
   cellWide: { width: '100%' },

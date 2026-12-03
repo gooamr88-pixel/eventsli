@@ -47,10 +47,14 @@ const logger = require('../../utils/logger');
 const { ROLE_LEVEL, mayActOn } = require('../../utils/roleLadder');
 const { safeSearch } = require('../../utils/search');
 const { canReceivePayouts } = require('../../utils/payouts');
+const { ERASED_LIKE, isErasedEmail, refusalFor } = require('../../utils/accountDeletion');
 
 const STAFF = new Set(['admin', 'super_admin']);
 
 const fail = (res, status, error, message) => sendFail(res, { status, error, message });
+
+/** A deleted account is history, not a person: no role, no block, no unblock. */
+const DELETED = [409, 'ACCOUNT_DELETED', 'This account was deleted. There is nothing left to change.'];
 
 /** How many super admins remain if this one stops being one. */
 async function superAdminsBesides(userId) {
@@ -118,8 +122,11 @@ async function list(req, res, next) {
     if (req.query.role && ROLE_LEVEL[req.query.role] !== undefined) {
       query = query.eq('role', req.query.role);
     }
-    if (req.query.blocked === 'true') query = query.eq('is_blocked', true);
+    // "Blocked" is a SUSPENDED account. A deleted one is blocked too in the
+    // database (it can never sign in), and has its own filter (2026-12-04).
+    if (req.query.blocked === 'true') query = query.eq('is_blocked', true).not('email', 'like', ERASED_LIKE);
     if (req.query.blocked === 'false') query = query.eq('is_blocked', false);
+    if (req.query.blocked === 'deleted') query = query.like('email', ERASED_LIKE);
 
     const { data, error, count } = await applyPagination(query, p);
     if (error) throw new Error(error.message);
@@ -161,8 +168,15 @@ async function detail(req, res, next) {
       events = { published: Number(count) || 0 };
     }
 
+    let deletedAt = null;
+    if (isErasedEmail(user.email)) {
+      const { data: d, error: dErr } = await supabase.from('profiles').select('deleted_at').eq('id', user.id).maybeSingle();
+      if (!dErr) deletedAt = d?.deleted_at || null;
+    }
+
     return sendOk(res, {
       ...shapeUser(user),
+      deletedAt,
       phone: user.phone,
       liveSessions: Number(liveSessions) || 0,
       events,
@@ -184,6 +198,7 @@ async function changeRole(req, res, next) {
     const { data: target } = await supabase
       .from('profiles').select('id, email, role').eq('id', req.params.userId).maybeSingle();
     if (!target) return fail(res, 404, 'NOT_FOUND', 'No such user.');
+    if (isErasedEmail(target.email)) return fail(res, ...DELETED);
 
     const denied = mayActOn(req.user, target);
     if (denied) return fail(res, denied.error === 'SELF_ACTION' ? 409 : 403, denied.error, denied.message);
@@ -233,6 +248,7 @@ async function block(req, res, next) {
       .from('profiles').select('id, email, role, is_blocked').eq('id', req.params.userId)
       .maybeSingle();
     if (!target) return fail(res, 404, 'NOT_FOUND', 'No such user.');
+    if (isErasedEmail(target.email)) return fail(res, ...DELETED);
 
     const denied = mayActOn(req.user, target);
     if (denied) return fail(res, denied.error === 'SELF_ACTION' ? 409 : 403, denied.error, denied.message);
@@ -263,6 +279,7 @@ async function unblock(req, res, next) {
     const { data: target } = await supabase
       .from('profiles').select('id, email, role').eq('id', req.params.userId).maybeSingle();
     if (!target) return fail(res, 404, 'NOT_FOUND', 'No such user.');
+    if (isErasedEmail(target.email)) return fail(res, ...DELETED);
 
     const denied = mayActOn(req.user, target);
     if (denied) return fail(res, denied.error === 'SELF_ACTION' ? 409 : 403, denied.error, denied.message);
@@ -279,6 +296,52 @@ async function unblock(req, res, next) {
     logger.warn({ userId: target.id, by: req.user.id }, 'user unblocked');
 
     return sendOk(res, { id: target.id, isBlocked: false });
+  } catch (err) { return next(err); }
+}
+
+// ─── POST /admin/users/:userId/delete-account ───────────────────────────────
+/**
+ * SUPPORT DELETES AN ACCOUNT FOR SOMEONE WHO CANNOT (2026-12-04).
+ *
+ * A suspended account cannot sign in, so it cannot use Settings › Delete
+ * account. They write to support from the address on the account; support
+ * checks that, then deletes it here. The same database function as the
+ * self-service path — the same anonymising, the same kept records, the same
+ * refusals (staff, organizer owners, partner owners) — with this admin as the
+ * actor and the reason in admin_audit. Upcoming tickets do not stop it: the
+ * person asked, and the tickets stay valid either way.
+ *
+ * The UI offers it on suspended accounts; the API allows any account the
+ * caller may act on, since a request by email can come from an active one too.
+ */
+async function deleteAccount(req, res, next) {
+  try {
+    const { data: target } = await supabase
+      .from('profiles').select('id, email, role').eq('id', req.params.userId).maybeSingle();
+    if (!target) return fail(res, 404, 'NOT_FOUND', 'No such user.');
+    if (isErasedEmail(target.email)) return fail(res, ...DELETED);
+
+    const denied = mayActOn(req.user, target);
+    if (denied) return fail(res, denied.error === 'SELF_ACTION' ? 409 : 403, denied.error, denied.message);
+
+    const reason = String(req.body.reason || '').trim();
+    const { data, error } = await supabase.rpc('delete_user_account', {
+      p_user: target.id, p_allow_upcoming: true, p_actor: req.user.id, p_reason: reason,
+    });
+    if (error) {
+      const refusal = refusalFor(error);
+      if (!refusal) throw new Error(`account deletion failed: ${error.message}`);
+      return sendFail(res, refusal);
+    }
+
+    rbac.invalidate(target.id);
+    logger.warn({ userId: target.id, by: req.user.id }, 'account deleted by support');
+    return sendOk(res, {
+      id: target.id,
+      isDeleted: true,
+      ordersKept: Number(data?.ordersKept) || 0,
+      upcomingTickets: Number(data?.upcomingTickets) || 0,
+    });
   } catch (err) { return next(err); }
 }
 
@@ -380,7 +443,10 @@ function shapeUser(u) {
     email: u.email,
     fullName: u.full_name,
     role: u.role,
-    isBlocked: !!u.is_blocked,
+    // A deleted account is blocked in the database too; the admin screens
+    // show it as Deleted, and Blocked means suspended.
+    isDeleted: isErasedEmail(u.email),
+    isBlocked: !!u.is_blocked && !isErasedEmail(u.email),
     createdAt: u.created_at,
     organizer: organizer ? {
       id: organizer.id,
@@ -393,5 +459,5 @@ function shapeUser(u) {
 }
 
 module.exports = {
-  list, detail, changeRole, block, unblock, banOrganizer, unbanOrganizer,
+  list, detail, changeRole, block, unblock, deleteAccount, banOrganizer, unbanOrganizer,
 };

@@ -6,6 +6,7 @@ import {
 } from './seatingGeometry';
 import { usePanZoom } from './usePanZoom';
 import { useMapScales } from './useBadgeScale';
+import { tableLabelPlan, pillWidth } from './tableLabels';
 import { seatOrder } from './seatNumbering';
 import {
   SeatShape, SeatNumber, RowLetters, rowLetterOf, seatInk, showsNumbers,
@@ -19,7 +20,7 @@ import { formatMoney } from '../../utils/money';
 import TableBodyShape from './TableBodyShape';
 import { isTablePlaces, pricesSeats, sellsWholeTables } from '../../lib/purchaseModes';
 import {
-  inkOn, lookFont, tablePaint, seatDisplay, CHAIR, CHAIR_EDGE, CHAIR_FADED_OPACITY,
+  inkOn, lookFont, tablePaint, seatDisplay, seatLook, UNAVAILABLE_INK, CHAIR, CHAIR_EDGE, CHAIR_FADED_OPACITY,
 } from './mapStyle';
 
 /**
@@ -162,6 +163,8 @@ export default function SeatMapCanvas({
   // Section names capped at a readable size on screen (useBadgeScale.js), and
   // how big a world unit is on screen — what decides whether seat numbers show.
   const { badgeScale, pxPerUnit } = useMapScales(svgRef, view, world);
+  // Table names held readable from far (tableLabels.js, owner 2026-12-03).
+  const labelPlan = useMemo(() => tableLabelPlan(tables, world, pxPerUnit), [tables, world, pxPerUnit]);
   // Square seats, numbers on them, row letters (the map look, 2026-11-28).
   const display = useMemo(() => seatDisplay(look), [look]);
 
@@ -285,6 +288,8 @@ export default function SeatMapCanvas({
             onLockedTable={onLockedTable}
             display={display}
             pxPerUnit={pxPerUnit}
+            labelFont={labelPlan.get(table.id)?.font ?? null}
+            labelHidden={labelPlan.get(table.id)?.hidden === true}
           />
         ))}
       </svg>
@@ -355,6 +360,9 @@ function Table({
   table, seats, selectedSeatIds, isTableSelected, focusTiers, hideTaken,
   canPickSeats, canPickTables, onSelectSeat, onSelectTable, wasDragged, currency, seatFill, pickAny, world, look,
   tint = null, onLockedTable = null, placesMode = false, display = null, pxPerUnit = null,
+  // A name held at a readable size from far (tableLabels.js): its font in
+  // table units, drawn on a white pill; or left off where names would pile up.
+  labelFont = null, labelHidden = false,
 }) {
   const pos = toWorld(table.position, world);
   const shape = normaliseShape(table.shape);
@@ -403,7 +411,10 @@ function Table({
     && body.width >= 44 && body.height >= 36
     ? (table.priceCents === 0 ? 'Free' : formatMoney(table.priceCents, currency))
     : null;
-  const subline = locked ? 'Private' : placesLine || wholePrice || (allGone && roomy ? 'Unavailable' : null);
+  // Sold out when every seat was sold; Unavailable when the organizer took
+  // any of them off sale (owner, 2026-12-03: sold is not unavailable).
+  const goneLine = allGone && roomy ? (seats.every((s) => seatLook(s) === 'sold') ? 'Sold out' : 'Unavailable') : null;
+  const subline = locked ? 'Private' : placesLine || wholePrice || goneLine;
 
   // A key press is never a drag, so it skips that guard. The flag is left set
   // by the last pointer gesture, and sharing the click path made Enter on a
@@ -479,6 +490,7 @@ function Table({
             price={seatPrice(seat, currency)}
             available={available}
             reason={locked ? 'private' : seat?.reason || null}
+            state={locked ? 'private' : seat ? seatLook(seat) : 'sold'}
             chair={chair}
             fill={fill}
             selected={selected}
@@ -524,15 +536,26 @@ function Table({
 
       {/* Drawn last so it sits above the seats, and non-interactive so it never
           swallows a tap meant for the seat underneath it. */}
-      {hasBody && (
+      {hasBody && labelFont !== null && !labelHidden && (
+        <rect
+          transform={`translate(0 ${body.labelY || 0}) rotate(${-pos.rotation})`}
+          x={-pillWidth(table.label, labelFont) / 2} y={-labelFont * 0.75}
+          width={pillWidth(table.label, labelFont)} height={labelFont * 1.5} rx={labelFont * 0.75}
+          fill="#ffffff" fillOpacity={0.94} stroke="#111018" strokeOpacity={0.14} strokeWidth={labelFont * 0.06}
+          className="es-table-pill"
+          style={{ pointerEvents: 'none' }}
+          aria-hidden="true"
+        />
+      )}
+      {hasBody && !labelHidden && (
         <text
           // Upright whatever way the table is turned, as on a printed plan.
           transform={`translate(0 ${body.labelY || 0}) rotate(${-pos.rotation})`}
-          y={subline ? -1 : 4}
+          y={labelFont !== null ? labelFont * 0.36 : subline ? -1 : 4}
           textAnchor="middle"
-          className={isTableSelected || paint.label || paint.fill ? undefined : 'fill-ink'}
-          fill={isTableSelected ? '#ffffff' : paint.label || inkOn(paint.fill) || undefined}
-          style={{ fontSize: tableLabelSize(shape, body, table.style), fontWeight: font.fontWeight, fontFamily: font.fontFamily, pointerEvents: 'none' }}
+          className={labelFont !== null || isTableSelected || paint.label || paint.fill ? undefined : 'fill-ink'}
+          fill={labelFont !== null ? '#111018' : isTableSelected ? '#ffffff' : paint.label || inkOn(paint.fill) || undefined}
+          style={{ fontSize: labelFont ?? tableLabelSize(shape, body, table.style), fontWeight: font.fontWeight, fontFamily: font.fontFamily, pointerEvents: 'none' }}
         >
           {table.label}
           {/* THE WHOLE-TABLE PRICE, written on the table (owner, 2026-11-19:
@@ -540,7 +563,7 @@ function Table({
               in a hover tooltip, which a phone never shows, so nothing on the
               map said a table could be booked whole or what it cost. A
               private table says Private there instead (2026-11-24). */}
-          {subline && (
+          {subline && labelFont === null && (
             <tspan x={0} dy={13} style={{ fontSize: 9.5, fontWeight: 700 }}>{subline}</tspan>
           )}
         </text>
@@ -578,7 +601,8 @@ export function LockBadge({ r = 8.5 }) {
  * its ticket type off sale or sold out — and "taken" would be untrue for those.
  */
 export const UNAVAILABLE = {
-  taken: 'taken', not_on_sale: 'not on sale', sold_out: 'sold out', private: 'private — needs the password',
+  taken: 'taken', sold: 'sold', unavailable: 'unavailable', not_on_sale: 'not on sale', sold_out: 'sold out',
+  private: 'private — needs the password',
 };
 
 /** The seat's price as text, or null when it is not known to this map. */
@@ -626,7 +650,7 @@ function TableBody({
 }
 
 function Seat({
-  point, number, tableLabel, price, available, reason = null, chair = false, fill: paint, selected, dimmed, outsideFocus, inFocus, faint, clickable, onClick, onPress,
+  point, number, tableLabel, price, available, reason = null, state = null, chair = false, fill: paint, selected, dimmed, outsideFocus, inFocus, faint, clickable, onClick, onPress,
   // Places at a table: the chair is pressed to choose its TABLE. It is not a
   // control of its own (the table is, for a keyboard), and it names no seat.
   tableTap = null,
@@ -645,10 +669,17 @@ function Seat({
         ? 'var(--es-seat-available)'
         : 'var(--es-seat-sold)');
   const ring = selected || (inFocus && available);
+  // TAKEN OFF SALE BY THE ORGANIZER (owner, 2026-12-03) is drawn apart from
+  // SOLD: an empty outline with a cross through it, where a sold seat is the
+  // seat faded. Shape, not colour, so it reads in every theme and to the
+  // colour-blind.
+  const crossed = state === 'unavailable' && !available && !selected;
   const opacity = faint ? (chair ? 0.1 : 0.14)
     : dimmed || (outsideFocus && !selected) ? 0.3
       : available || selected ? 1
-        : chair ? CHAIR_FADED_OPACITY : 0.45;
+        : crossed ? 0.9
+          : chair ? CHAIR_FADED_OPACITY : 0.45;
+  const outline = UNAVAILABLE_INK;
 
   return (
     <g transform={`translate(${point.x} ${point.y})`}>
@@ -712,21 +743,30 @@ function Seat({
         className="es-seat-dot"
         square={square}
         angle={point.angle}
-        fill={fill}
+        fill={crossed ? 'none' : fill}
         // A ring as well as the dimming of everything else, so the picked-out
         // tier does not rely on a difference in brightness alone. A chair
         // carries a thin light edge otherwise, so black reads on a dark floor.
-        stroke={ring ? 'var(--es-accent)' : chair ? CHAIR_EDGE : 'none'}
-        strokeWidth={selected ? (chair ? 3 : 2.5) : ring ? 1.5 : chair ? 1 : 0}
-        // Sold and held seats are collapsed to one look on purpose: the API
-        // reports only `available`, because whether a seat is held or sold is
-        // our business and to a buyer both mean "not yours".
+        // An unavailable seat is only its outline (`crossed`).
+        stroke={ring ? 'var(--es-accent)' : crossed ? outline : chair ? CHAIR_EDGE : 'none'}
+        strokeWidth={selected ? (chair ? 3 : 2.5) : ring ? 1.5 : crossed ? 1.5 : chair ? 1 : 0}
         opacity={opacity}
         style={{ pointerEvents: 'none', transition: 'fill 150ms var(--es-ease-default)' }}
       />
+      {crossed && (
+        <path
+          d={`M${-SEAT_RADIUS * 0.5} ${-SEAT_RADIUS * 0.5}L${SEAT_RADIUS * 0.5} ${SEAT_RADIUS * 0.5}M${SEAT_RADIUS * 0.5} ${-SEAT_RADIUS * 0.5}L${-SEAT_RADIUS * 0.5} ${SEAT_RADIUS * 0.5}`}
+          stroke={outline}
+          strokeWidth={1.5}
+          strokeLinecap="round"
+          opacity={opacity}
+          style={{ pointerEvents: 'none' }}
+        />
+      )}
       {/* The seat's number on it (map look › Numbers on seats), in the ink
-          that reads on this seat's fill, faded with it. */}
-      {showNumber && (
+          that reads on this seat's fill, faded with it. A crossed seat shows
+          its cross instead; its title still names it. */}
+      {showNumber && !crossed && (
         <SeatNumber
           text={number} angle={point.angle} turn={turn} opacity={opacity}
           fill={chair ? '#ffffff' : seatInk(fill, selected ? 'selected' : available ? 'available' : 'sold')}

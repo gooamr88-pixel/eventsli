@@ -12,6 +12,7 @@ import { eventDay, listedTime } from '@/lib/format';
 import { Empty, Failed, ScreenTitle, Section, Segmented } from '@/ui/bits';
 import { Button } from '@/ui/Button';
 import { Cover } from '@/ui/Cover';
+import { FlyerBand } from '@/ui/FlyerBand';
 import { Icon } from '@/ui/Icon';
 import { Container, useLayout } from '@/ui/layout';
 import { Skeleton } from '@/ui/motion';
@@ -128,12 +129,15 @@ function TicketCard({ order }: { order: Order }) {
 
   return (
     <View style={styles.ticket}>
-      <Cover uri={e.coverUrl ?? null} title={e.title} style={styles.banner} />
       <Pressable accessibilityRole="button" accessibilityLabel={`${e.title}. Show ${live.length > 1 ? `all ${live.length} tickets` : 'the ticket'}`} onPress={open} style={[styles.card, shadow.raised]}>
-        <Text variant="overline" color={colors.accent}>NEXT UP</Text>
-        <Text variant="title" align="center" numberOfLines={2}>{e.title}</Text>
-        <Text variant="small" color={colors.muted} align="center">{whenText(e)}</Text>
-        {e.venue ? <Text variant="small" color={colors.muted} align="center" numberOfLines={1}>{e.venue}</Text> : null}
+        {/* The flyer whole, never cropped (ui/FlyerBand, 2026-12-03). */}
+        <FlyerBand uri={e.coverUrl ?? null} title={e.title} style={styles.band}>
+          <Text variant="overline" color={colors.highlight}>NEXT UP</Text>
+          <Text variant="title" color={colors.white} numberOfLines={2}>{e.title}</Text>
+          <Text variant="small" color="rgba(255,255,255,0.85)" numberOfLines={1}>{whenText(e)}</Text>
+          {e.venue ? <Text variant="small" color="rgba(255,255,255,0.65)" numberOfLines={1}>{e.venue}</Text> : null}
+        </FlyerBand>
+        <View style={styles.cardBody}>
         {e.cancelled ? (
           <Text variant="small" weight="bold" color={colors.accent} align="center" style={{ marginVertical: space.lg }}>This event was cancelled</Text>
         ) : first?.qr ? (
@@ -144,6 +148,7 @@ function TicketCard({ order }: { order: Order }) {
         <View style={styles.cardFoot}>
           {first ? <Text variant="caption" color={colors.muted}>Ticket #{first.id.slice(0, 8).toUpperCase()}</Text> : null}
           <Text variant="small" weight="semibold" color={colors.accent}>{live.length > 1 ? `Show all ${live.length} tickets` : 'Open ticket'} ›</Text>
+        </View>
         </View>
       </Pressable>
       {/* Side by side, small — two full-width grey buttons under every ticket made the list endless. */}
@@ -190,8 +195,10 @@ const styles = StyleSheet.create({
   list: { paddingBottom: space.xxl, flexGrow: 1 },
   headWrap: { width: '100%', maxWidth: 480, alignSelf: 'center' },
   ticket: { width: '100%', maxWidth: 480 },
-  banner: { height: 120, borderRadius: 18 },
-  card: { marginTop: -32, marginHorizontal: space.md, backgroundColor: colors.white, borderRadius: 18, paddingVertical: space.lg, paddingHorizontal: space.lg, gap: 4, alignItems: 'center' },
+  // One card: the flyer band on top, the code below (the cropped banner is gone).
+  card: { backgroundColor: colors.white, borderRadius: 20, overflow: 'hidden' },
+  band: { borderTopLeftRadius: 20, borderTopRightRadius: 20 },
+  cardBody: { paddingVertical: space.lg, paddingHorizontal: space.lg, gap: 4, alignItems: 'center' },
   qr: { marginVertical: space.md, padding: 4, backgroundColor: colors.white },
   noQr: { width: 170, height: 170, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bgSunken, borderRadius: 12 },
   cardFoot: { alignSelf: 'stretch', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: space.md, borderTopWidth: 1, borderTopColor: colors.border, borderStyle: 'dashed' },

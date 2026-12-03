@@ -16,6 +16,7 @@ import { MIN_PASSWORD, isWeakPassword } from '../../lib/passwordRules';
 import NewPasswordFields from '../../components/forms/NewPassword';
 import { roleLabel } from '../../lib/roleLadder';
 import { workspacesFor, WORKSPACE } from '../../lib/workspaces';
+import DeleteAccount from './DeleteAccount';
 
 /**
  * Sessions and the password.
@@ -113,6 +114,8 @@ export default function Security() {
 
       <SessionList sessions={sessions} error={error} onChanged={refresh} />
       <ChangePassword />
+      {/* Last, as the most final thing on the page (Apple 5.1.1(v), 2026-12-04). */}
+      <DeleteAccount />
     </div>
   );
 }
