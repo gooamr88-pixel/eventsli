@@ -116,39 +116,95 @@ test('the push carries what a tap does', () => {
   assert.deepEqual(svc.pushExtra(null), { action: 'inbox' });
 });
 
-const lastDay = (n) => Array.from({ length: n }, (_, i) => ({ id: `old${i}`, created_at: `2026-12-02T0${i}:00:00Z` }));
+const HOUR = 3_600_000;
+const iso = (ms) => new Date(ms).toISOString();
+/** n notifications that went out in the last few hours, written in order. */
+const lastDay = (n) => Array.from({ length: n }, (_, i) => ({
+  id: `old${i}`, created_at: iso(Date.now() - (10 - i) * HOUR), scheduled_at: iso(Date.now() - (n - i) * HOUR), status: 'sent', recipients: 5,
+}));
+const ORG_EVENT = { id: EVENT, slug: 'x', title: 'X', organizer_id: ORG, starts_at: '2099-01-01T20:00:00Z' };
+
+test('the limit: no 24 hours may hold more than three, counted by when they go out', () => {
+  const t0 = Date.parse('2026-12-03T12:00:00Z');
+  assert.equal(svc.overLimit([t0 - 2 * HOUR, t0 - HOUR], t0), false, 'a third is fine');
+  assert.equal(svc.overLimit([t0 - 3 * HOUR, t0 - 2 * HOUR, t0 - HOUR], t0), true, 'a fourth within the day is not');
+  assert.equal(svc.overLimit([t0 - 25 * HOUR, t0 - 24.5 * HOUR, t0 - 24.1 * HOUR], t0), false, 'yesterday is over');
+  // Review 2026-12-03: three scheduled for next week used to block tonight.
+  assert.equal(svc.overLimit([t0 + 7 * 24 * HOUR, t0 + 7 * 24 * HOUR + HOUR, t0 + 7 * 24 * HOUR + 2 * HOUR], t0), false);
+  // A later one counts when it falls in the same 24 hours.
+  assert.equal(svc.overLimit([t0 - 20 * HOUR, t0 + 2 * HOUR, t0 + 3 * HOUR], t0), true, 'the day starting at t0 would hold four');
+  assert.equal(svc.overLimit([t0 - 20 * HOUR, t0 + 20 * HOUR, t0 + 21 * HOUR], t0), false, 'no single day holds four');
+});
 
 test('an organizer gets three a day; the fourth is refused and nothing is saved', async () => {
-  handlers.events = () => ({ data: { id: EVENT, slug: 'x', title: 'X', organizer_id: ORG, starts_at: '2099-01-01T20:00:00Z' }, error: null });
+  handlers.events = () => ({ data: ORG_EVENT, error: null });
   handlers.app_broadcasts = (op) => (did(op, 'insert').length ? { data: { id: 'new' }, error: null } : { data: lastDay(svc.ORGANIZER_DAILY_LIMIT), error: null });
   await refused(svc.create(organizer, { title: 'Hi', body: 'There', audience: { type: 'event_holders', eventId: EVENT } }, 'u1'), 'RATE_LIMITED');
   assert.ok(!calls.some((op) => op.table === 'app_broadcasts' && did(op, 'insert').length), 'no row inserted');
 });
 
-test('failed and cancelled notifications do not use up the day', async () => {
-  handlers.app_broadcasts = () => ({ data: [], error: null });
-  await svc.list(organizer);
-  const counting = calls.find((op) => op.table === 'app_broadcasts' && did(op, 'not').length);
-  assert.deepEqual(did(counting, 'not'), [['status', 'in', '(cancelled,failed)']]);
+test('cancelled ones, and failed ones that reached nobody, do not use up the day; a partly sent one does', async () => {
+  const now = Date.now();
+  handlers.app_broadcasts = (op) => (did(op, 'neq').length
+    ? { data: [
+      { id: 'a', scheduled_at: iso(now - HOUR), status: 'failed', recipients: 0 },
+      { id: 'b', scheduled_at: iso(now - 2 * HOUR), status: 'failed', recipients: 40 },
+      { id: 'c', scheduled_at: iso(now - 3 * HOUR), status: 'sent', recipients: 9 },
+      { id: 'd', scheduled_at: iso(now + 2 * HOUR), status: 'scheduled', recipients: null },
+    ], error: null }
+    : { data: [], error: null });
+  const { limit } = await svc.list(organizer);
+  const counting = calls.find((op) => op.table === 'app_broadcasts' && did(op, 'neq').length);
+  assert.deepEqual(did(counting, 'neq'), [['status', 'cancelled']]);
+  assert.deepEqual(limit, { perDay: 3, used: 2, upcoming: 1, canSendNow: false }, 'b, c and d share a day with now');
 });
 
-test('two sends at once cannot make a fourth: the one placed after the limit is cancelled before it goes out', async () => {
-  handlers.events = () => ({ data: { id: EVENT, slug: 'x', title: 'X', organizer_id: ORG, starts_at: '2099-01-01T20:00:00Z' }, error: null });
+test('a new one is saved HELD, re-checked, and only then released to be sent', async () => {
+  handlers.events = () => ({ data: ORG_EVENT, error: null });
+  handlers.app_broadcasts = (op) => {
+    if (did(op, 'insert').length) return { data: { id: 'mine', created_at: iso(Date.now()), status: 'held' }, error: null };
+    const upd = did(op, 'update')[0]?.[0];
+    if (upd?.status === 'scheduled') return { data: { id: 'mine', status: 'scheduled', scheduled_at: '2099-01-01T00:00:00Z' }, error: null };
+    if (upd) return { data: null, error: null };
+    return { data: [], error: null };
+  };
+  const later = new Date(Date.now() + 2 * 24 * HOUR).toISOString();
+  const made = await svc.create(organizer, { title: 'Hi', body: 'There', audience: { type: 'event_holders', eventId: EVENT }, scheduledAt: later }, 'u1');
+  const insert = did(calls.find((op) => op.table === 'app_broadcasts' && did(op, 'insert').length), 'insert')[0][0];
+  assert.equal(insert.status, 'held', 'nothing sends a held one');
+  const release = calls.find((op) => op.table === 'app_broadcasts' && did(op, 'update')[0]?.[0]?.status === 'scheduled');
+  assert.deepEqual(did(release, 'eq'), [['id', 'mine'], ['status', 'held']]);
+  assert.equal(made.status, 'scheduled');
+});
+
+test('two sends at once cannot make a fourth: the one saved after the limit is cancelled while still held', async () => {
+  handlers.events = () => ({ data: ORG_EVENT, error: null });
+  const mineAt = iso(Date.now());
   let reads = 0;
   handlers.app_broadcasts = (op) => {
-    if (did(op, 'insert').length) return { data: { id: 'mine', created_at: '2026-12-02T10:00:00Z' }, error: null };
+    if (did(op, 'insert').length) return { data: { id: 'mine', created_at: mineAt, scheduled_at: mineAt }, error: null };
     if (did(op, 'update').length) return { data: null, error: null };
     reads += 1;
     // First read: 2 counted (the race: the other request has not saved yet).
     // After saving: the other one landed first, so this one is fourth.
+    const theirs = { id: 'theirs', created_at: iso(Date.now() - 1000), scheduled_at: iso(Date.now() - 1000), status: 'scheduled' };
     return reads === 1
       ? { data: lastDay(2), error: null }
-      : { data: [...lastDay(2), { id: 'theirs' }, { id: 'mine' }], error: null };
+      : { data: [...lastDay(2), theirs, { id: 'mine', created_at: mineAt, scheduled_at: mineAt, status: 'held' }], error: null };
   };
   await refused(svc.create(organizer, { title: 'Hi', body: 'There', audience: { type: 'event_holders', eventId: EVENT } }, 'u1'), 'RATE_LIMITED');
   const cancelledMine = calls.find((op) => op.table === 'app_broadcasts' && did(op, 'update')[0]?.[0]?.status === 'cancelled');
   assert.ok(cancelledMine, 'the extra one is cancelled');
-  assert.deepEqual(did(cancelledMine, 'eq'), [['id', 'mine'], ['status', 'scheduled']]);
+  assert.deepEqual(did(cancelledMine, 'eq'), [['id', 'mine'], ['status', 'held']]);
+  assert.ok(!calls.some((op) => did(op, 'update')[0]?.[0]?.status === 'scheduled'), 'never released');
+});
+
+test('a held one left by a crash is cancelled by the scheduler', async () => {
+  handlers.app_broadcasts = () => ({ data: [], error: null });
+  await svc.sendDue();
+  const sweep = calls.find((op) => op.table === 'app_broadcasts' && did(op, 'update')[0]?.[0]?.status === 'cancelled');
+  assert.ok(sweep);
+  assert.deepEqual(did(sweep, 'eq'), [['status', 'held']]);
 });
 
 // ─── Sending ───────────────────────────────────────────────────────────────
@@ -196,6 +252,31 @@ test('a refused inbox write marks the notification Failed, never "Sent · 0 reac
   const updates = updatesTo('app_broadcasts');
   assert.ok(updates.some((u) => u.status === 'failed'), 'marked failed');
   assert.ok(!updates.some((u) => u.status === 'sent'), 'never marked sent');
+});
+
+test('a send cut off PART WAY stays "sending" to be resumed, never Failed (sending it again would reach people twice)', async () => {
+  const B = { id: 'b9', kind: 'update', title: 'T', body: 'B', event_id: null, organizer_id: ORG, audience: { type: 'event_holders', eventId: EVENT }, action: { type: 'inbox' } };
+  handlers.app_broadcasts = broadcastTable(B);
+  handlers.events = () => ({ data: LIVE_EVENT, error: null });
+  handlers.orders = () => ({ data: [{ id: 'o1', user_id: 'u1' }, { id: 'o2', user_id: 'u2' }], count: 2, error: null });
+  handlers.profiles = () => ({ data: [], error: null });
+  // The write fails, but an earlier batch had already reached one person.
+  handlers.user_notifications = (op) => (did(op, 'upsert').length
+    ? { data: null, error: { message: 'statement timeout' } }
+    : { data: null, count: 1, error: null });
+  assert.equal(await svc.send('b9'), null);
+  const updates = updatesTo('app_broadcasts');
+  assert.ok(!updates.some((u) => u.status === 'failed' || u.status === 'sent'), 'left sending, for the resume');
+  assert.ok(updates.some((u) => u.recipients === 1 && !('status' in u)), 'what it reached so far is kept');
+});
+
+test('a test that could not go out says why — not always "check your phone"', () => {
+  assert.match(svc.testFailure({ disabled: true }), /our side/);
+  assert.match(svc.testFailure({ errors: ['InvalidCredentials'] }), /not finished/);
+  assert.match(svc.testFailure({ errors: ['DeviceNotRegistered'] }), /Open the Eventsli app/);
+  assert.match(svc.testFailure({ unreachable: true }), /could not reach/);
+  assert.match(svc.testFailure({ errors: ['Weird'] }), /\(Weird\)/);
+  assert.match(svc.testFailure({}), /notifications are allowed/);
 });
 
 test('only pushes Expo accepted count as phones reached', async () => {

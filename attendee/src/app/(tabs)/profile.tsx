@@ -11,7 +11,7 @@ import { Icon } from '@/ui/Icon';
 import { Container } from '@/ui/layout';
 import { Logo } from '@/ui/Logo';
 import { Text } from '@/ui/Text';
-import { colors, space } from '@/ui/theme';
+import { colors, fonts, space } from '@/ui/theme';
 
 const SITE = 'https://eventsli.com';
 
@@ -43,7 +43,7 @@ export default function Profile() {
         {user ? (
           <View style={styles.who}>
             <View style={styles.avatar}><Text style={styles.initials} color={colors.onHighlight}>{initials}</Text></View>
-            <Text variant="heading" align="center">{user.fullName || 'Your account'}</Text>
+            <Text variant="heading" align="center" accessibilityRole="header">{user.fullName || 'Your account'}</Text>
             <Text variant="body" color={colors.muted} align="center">{user.email}</Text>
             <View style={styles.badge}>
               <Icon name="star" size={15} color={colors.onHighlight} strokeWidth={2.2} />
@@ -59,11 +59,16 @@ export default function Profile() {
           </View>
         )}
 
-        <ListGroup style={{ marginTop: space.lg }}>
-          {user ? <ListRow icon="calendar" label="My Tickets" onPress={() => router.push('/(tabs)/tickets')} /> : null}
-          {user ? <ListRow icon="heart" label="Saved Events" onPress={() => router.push('/(tabs)/saved')} /> : null}
-          {user ? <ListRow icon="bell" label="Notifications" onPress={() => router.push('/notifications')} /> : null}
-          <ListRow icon="settings" label="Preferences" onPress={() => router.push('/settings')} />
+        {/* Two groups: what is yours, then the rest (2026-12-02). */}
+        {user ? (
+          <ListGroup title="Your Eventsli" style={{ marginTop: space.xl }}>
+            <ListRow icon="ticket" label="My Tickets" detail={booked ? String(booked) : undefined} onPress={() => router.push('/(tabs)/tickets')} />
+            <ListRow icon="heart" label="Saved Events" onPress={() => router.push('/(tabs)/saved')} />
+            <ListRow icon="bell" label="Notifications" onPress={() => router.push('/notifications')} />
+          </ListGroup>
+        ) : null}
+        <ListGroup title="More" style={{ marginTop: space.xl }}>
+          <ListRow icon="settings" label="Settings" onPress={() => router.push('/settings')} />
           <ListRow icon="help" label="Help & Support" onPress={() => { void WebBrowser.openBrowserAsync(`${SITE}/contact`); }} />
           <ListRow icon="info" label="About Eventsli" onPress={() => { void WebBrowser.openBrowserAsync(SITE); }} />
         </ListGroup>
@@ -76,8 +81,8 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   top: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: space.sm },
   who: { alignItems: 'center', gap: 4 },
-  avatar: { width: 108, height: 108, borderRadius: 54, backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center', marginBottom: space.md },
-  initials: { fontFamily: 'DMSans_700Bold', fontSize: 38, lineHeight: 44 },
+  avatar: { width: 88, height: 88, borderRadius: 44, backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
+  initials: { fontFamily: fonts.bold, fontSize: 32, lineHeight: 38, letterSpacing: -0.5 },
   cta: { alignSelf: 'stretch', marginTop: space.lg },
-  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.sm, paddingHorizontal: space.lg, paddingVertical: 6, borderRadius: 10, backgroundColor: colors.highlight },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: space.sm, paddingHorizontal: 14, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.sun100 },
 });

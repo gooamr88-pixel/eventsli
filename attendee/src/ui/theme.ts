@@ -80,19 +80,24 @@ export const colors = {
   white: '#ffffff',
 } as const;
 
-/** As on the site: DM Sans to read, Urbanist for titles (2026-11-15).
- *  Names match the loaded font assets. */
+/**
+ * ONE FAMILY, INTER, for every word in the app (2026-12-02, owner: "UX-UI
+ * very terrible, fonts are bad" — headings too heavy, text too small, two
+ * families looking mixed; chose Inter). Inter is drawn for phone screens and
+ * stays clear at small sizes.
+ *
+ * Headings are BOLD (700), never ExtraBold or Black: Urbanist 900 (11-24)
+ * and then 800 (11-28) both read as shouting. Use these names, never a font
+ * string — a name that is not loaded falls back to the system font silently.
+ */
 export const fonts = {
-  // AS THE WEBSITE (2026-11-28, owner: "as website"): headings in Urbanist
-  // ExtraBold (800), the face the logo is drawn in — the site's
-  // --es-font-display at 800 for section and page headings. DM Sans for reading.
-  display: 'Urbanist_800ExtraBold',
-  displayBold: 'Urbanist_800ExtraBold',
-  displayBlack: 'Urbanist_900Black',
-  regular: 'DMSans_400Regular',
-  medium: 'DMSans_500Medium',
-  semibold: 'DMSans_600SemiBold',
-  bold: 'DMSans_700Bold',
+  display: 'Inter_700Bold',
+  displayBold: 'Inter_700Bold',
+  displayBlack: 'Inter_800ExtraBold',
+  regular: 'Inter_400Regular',
+  medium: 'Inter_500Medium',
+  semibold: 'Inter_600SemiBold',
+  bold: 'Inter_700Bold',
   mono: 'Menlo',
 } as const;
 
@@ -100,26 +105,32 @@ export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, xl: 20, pill: 999 } as const;
 
 /**
- * The type scale. Titles and headings are URBANIST EXTRABOLD (800), as the
- * website sets them (2026-11-28, owner: "as website"). On 2026-11-24 the
- * complaint was Urbanist BLACK (900), far heavier; 800 is the site's own
- * heading weight. Body text stays DM Sans.
+ * The type scale, all Inter (2026-12-02). Reading sizes went up one step —
+ * body 16, small 15, caption 13 — the owner found the old 15/14/12 hard to
+ * read; no reading text is set below 12 (a date badge's month, 11, is the one exception). Line heights are about 1.4–1.5
+ * for reading and 1.2–1.3 for headings; large sizes are tracked in slightly,
+ * as Inter is meant to be.
  */
 export const type = {
-  caption: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 16 },
-  small: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
-  body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22 },
-  label: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 21 },
-  // A section ("Explore Categories", "About the Event") and a centred header.
-  title: { fontFamily: fonts.display, fontSize: 19, lineHeight: 24, letterSpacing: -0.2 },
+  caption: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
+  small: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21 },
+  body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
+  label: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22 },
+  // A centred header, a card's own title.
+  title: { fontFamily: fonts.display, fontSize: 20, lineHeight: 26, letterSpacing: -0.3 },
+  // A SECTION of a page ("Popular Events", "About", "Tickets") — always with
+  // the yellow bar (ui/bits Section). A step above a card title and well
+  // above the 16pt content under it, so the page's parts stand apart
+  // (2026-12-02, owner: "make headings differentiation").
+  section: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, letterSpacing: -0.5 },
   // An event's name on its page and on the Trending banner.
-  heading: { fontFamily: fonts.display, fontSize: 24, lineHeight: 29, letterSpacing: -0.3 },
-  // The website's kicker over a section ("— NEAR YOU"), coral, spaced capitals.
-  overline: { fontFamily: fonts.bold, fontSize: 12, lineHeight: 15, letterSpacing: 1.6 },
+  heading: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, letterSpacing: -0.4 },
+  // The kicker over a section ("NEAR YOU"), coral, spaced capitals.
+  overline: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 1.2 },
   // A tab's own title: Explore.
-  screenTitle: { fontFamily: fonts.display, fontSize: 28, lineHeight: 33, letterSpacing: -0.4 },
-  display: { fontFamily: fonts.display, fontSize: 30, lineHeight: 35, letterSpacing: -0.5 },
-  hero: { fontFamily: fonts.display, fontSize: 34, lineHeight: 39, letterSpacing: -0.6 },
+  screenTitle: { fontFamily: fonts.display, fontSize: 28, lineHeight: 34, letterSpacing: -0.6 },
+  display: { fontFamily: fonts.display, fontSize: 30, lineHeight: 36, letterSpacing: -0.6 },
+  hero: { fontFamily: fonts.display, fontSize: 32, lineHeight: 38, letterSpacing: -0.7 },
 } as const;
 
 /**

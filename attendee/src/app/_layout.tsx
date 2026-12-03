@@ -1,10 +1,8 @@
-import { DMSans_400Regular } from '@expo-google-fonts/dm-sans/400Regular';
-import { DMSans_500Medium } from '@expo-google-fonts/dm-sans/500Medium';
-import { DMSans_600SemiBold } from '@expo-google-fonts/dm-sans/600SemiBold';
-import { DMSans_700Bold } from '@expo-google-fonts/dm-sans/700Bold';
-import { Urbanist_700Bold } from '@expo-google-fonts/urbanist/700Bold';
-import { Urbanist_800ExtraBold } from '@expo-google-fonts/urbanist/800ExtraBold';
-import { Urbanist_900Black } from '@expo-google-fonts/urbanist/900Black';
+import { Inter_400Regular } from '@expo-google-fonts/inter/400Regular';
+import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
+import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
+import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
+import { Inter_800ExtraBold } from '@expo-google-fonts/inter/800ExtraBold';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
@@ -16,7 +14,8 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { useSession } from '@/auth/session';
-import { renderDemoHold, renderDemoMode } from '@/dev/renderDemo';
+import { usePendingSignUp } from '@/auth/pending';
+import { renderDemoHold, renderDemoMode, renderDemoPendingEmail } from '@/dev/renderDemo';
 import { useReservation } from '@/lib/reservation';
 import { lockLeftToRight } from '@/lib/ltr';
 import { lockPhonesToPortrait } from '@/lib/orientation';
@@ -51,7 +50,8 @@ lockPhonesToPortrait();
  */
 export default function RootLayout() {
   const [fontsReady, fontError] = useFonts({
-    DMSans_400Regular, DMSans_500Medium, DMSans_600SemiBold, DMSans_700Bold, Urbanist_700Bold, Urbanist_800ExtraBold, Urbanist_900Black,
+    // One family for the whole app (ui/theme.ts `fonts`, 2026-12-02).
+    Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold,
   });
   const fontsLoaded = fontsReady || Boolean(fontError);
   const hydrated = useSession((s) => s.hydrated);
@@ -66,6 +66,8 @@ export default function RootLayout() {
     // The Checkout frame's hold, in a development web render only (dev/renderDemo.ts).
     const demoHold = renderDemoHold();
     if (demoHold) useReservation.getState().start(demoHold);
+    const demoEmail = renderDemoPendingEmail();
+    if (demoEmail) usePendingSignUp.getState().set(demoEmail, '');
     return listenForPush();
   }, []);
 

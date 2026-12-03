@@ -105,12 +105,12 @@ it('refuses to pay without a name and without the terms', async () => {
   api.quote.mockResolvedValue(quoteOf(5000));
   await renderCheckout();
   await screen.findByText('Order Summary');
-  await fireEvent.press(screen.getByRole('button', { name: 'Pay Now' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Pay / }));
   expect(screen.getByText('Enter your full name.')).toBeTruthy();
 
   await fireEvent.changeText(screen.getByLabelText('Full name'), 'Sara Ali');
   await fireEvent.changeText(screen.getByLabelText('Email for your tickets'), 'sara@example.com');
-  await fireEvent.press(screen.getByRole('button', { name: 'Pay Now' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Pay / }));
   expect(screen.getByText('Accept the terms to continue.')).toBeTruthy();
   expect(api.startCheckout).not.toHaveBeenCalled();
 });
@@ -131,7 +131,7 @@ it('on Android, waits for the person to come back from the payment page before c
 
     await renderCheckout();
     await fillAndAgree();
-    await fireEvent.press(screen.getByRole('button', { name: 'Pay Now' }));
+    await fireEvent.press(screen.getByRole('button', { name: /^Pay / }));
     await waitFor(() => expect(WebBrowser.openBrowserAsync).toHaveBeenCalled());
 
     // The Custom Tab is open: Android has already resolved openBrowserAsync.
@@ -157,11 +157,11 @@ it('says "payment received" and does not offer Pay Now again when the order is s
 
   await renderCheckout();
   await fillAndAgree();
-  await fireEvent.press(screen.getByRole('button', { name: 'Pay Now' }));
+  await fireEvent.press(screen.getByRole('button', { name: /^Pay / }));
 
   expect(await screen.findByText('Payment received')).toBeTruthy();
   expect(api.checkoutResult).toHaveBeenCalledTimes(resultPolling.tries);
-  expect(screen.queryByRole('button', { name: 'Pay Now' })).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Pay / })).toBeNull();
   expect(router.replace).not.toHaveBeenCalled();
 });
 

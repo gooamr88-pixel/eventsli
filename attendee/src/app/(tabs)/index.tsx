@@ -22,7 +22,7 @@ import { imageUrl } from '@/lib/images';
 import { distanceText } from '@/lib/location';
 import { registerForPush } from '@/lib/push';
 import { asCard, useRecent } from '@/lib/recent';
-import { Empty, Failed } from '@/ui/bits';
+import { Empty, Failed, Section } from '@/ui/bits';
 import { categoryLook } from '@/ui/categoryLook';
 import { openEvent } from '@/ui/EventCard';
 import { EventRail } from '@/ui/EventRail';
@@ -70,6 +70,7 @@ export default function Home() {
   const token = useToken();
   const user = useSession((s) => s.account?.user);
   const city = useSession((s) => s.city);
+  const pushOn = Boolean(useSession((s) => s.pushToken)) && Boolean(token);
   const { isSaved, flip } = useSaved();
   const { inner, gutter, tablet } = useLayout();
   const recent = useRecent((s) => s.items);
@@ -98,7 +99,8 @@ export default function Home() {
   const perPage = cols * 2;
   const popular = all.slice(0, perPage * 4);
   const cardW = Math.floor((inner - space.md * (cols - 1)) / cols);
-  const tileW = Math.floor((inner - space.md * 3) / 4);
+  // Four and a bit across, so the row shows it scrolls.
+  const tileW = Math.floor((inner - space.md * 4) / 4.4);
   const name = user?.fullName?.trim() || user?.email?.split('@')[0] || '';
 
   const refresh = () => { void hot.refetch(); void upcoming.refetch(); void cats.refetch(); void partners.refetch(); };
@@ -132,9 +134,11 @@ export default function Home() {
             </Pressable>
           </View>
 
+          {/* Quieter than before (2026-12-02, "UX-UI very terrible"): a small
+              greeting over one bold line, instead of two big lines. */}
           <Animated.View entering={FadeInDown.duration(320)} style={styles.hello}>
-            <Text style={styles.helloLine}>{greeting(new Date().getHours())},</Text>
-            <Text style={styles.helloName} numberOfLines={1}>{name || 'welcome'} 👋</Text>
+            <Text style={styles.helloLine} numberOfLines={1}>{greeting(new Date().getHours())}{name ? `, ${name}` : ''} 👋</Text>
+            <Text style={styles.helloName} accessibilityRole="header">Find your next event</Text>
           </Animated.View>
 
           <View style={styles.searchRow}>
@@ -157,17 +161,18 @@ export default function Home() {
 
         {/* ── Explore Categories ── */}
         {shownCats.length ? (
-          <View style={{ marginTop: space.xl }}>
+          <View style={styles.section}>
             <Container><Heading title="Explore Categories" action="See all" onAction={() => toExplore()} /></Container>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.cats, { paddingHorizontal: gutter }]}>
               {shownCats.map((c, i) => {
                 const look = categoryLook(c.slug, i);
                 return (
                   <Pressy key={c.slug} accessibilityRole="button" accessibilityLabel={c.label} onPress={() => toExplore({ category: c.slug })} scale={0.94} style={{ width: tileW, gap: 8 }}>
-                    <View style={[styles.catBox, { height: Math.round(tileW * 0.8), backgroundColor: look.bg }]}>
-                      <Icon name={look.icon} size={34} color={look.ink} strokeWidth={2} />
+                    <View style={[styles.catBox, { height: Math.round(tileW * 0.78), backgroundColor: look.bg }]}>
+                      <Icon name={look.icon} size={30} color={look.ink} strokeWidth={2} />
                     </View>
-                    <Text variant="small" weight="semibold" align="center" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75} style={{ fontSize: 14 }}>{c.label}</Text>
+                    {/* Two lines rather than "Holidays ..." / "Ladies Ni..." cut short. */}
+                    <Text variant="caption" weight="semibold" align="center" numberOfLines={2}>{c.label}</Text>
                   </Pressy>
                 );
               })}
@@ -175,30 +180,9 @@ export default function Home() {
           </View>
         ) : null}
 
-        {/* ── Near you ── */}
-        <NearYou nearMe={nearMe} isSaved={isSaved} flip={flip} />
-
-        {/* ── Never Miss an Event ── */}
-        <Container style={{ marginTop: space.lg }}>
-          <Pressy accessibilityRole="button" accessibilityLabel="Never miss an event. Turn on notifications." scale={0.98} style={styles.promo}
-            onPress={() => {
-              if (!token) { router.push('/sign-in'); return; }
-              void registerForPush(token).then((t) => { if (!t) void Linking.openSettings(); });
-            }}>
-            <View style={styles.promoArt}>
-              <View style={{ transform: [{ rotate: '-14deg' }] }}><Mark size={46} /></View>
-              <View style={styles.spark}><Icon name="sparkle" size={16} color={colors.highlight} strokeWidth={2.4} /></View>
-            </View>
-            <View style={{ flex: 1, gap: 2 }}>
-              <Text style={styles.promoTitle}>Never Miss an Event!</Text>
-              <Text variant="small" color={colors.muted}>Get the latest events and offers</Text>
-            </View>
-            <View style={styles.promoGo}><Icon name="chevronRight" size={20} color={colors.onHighlight} strokeWidth={2.6} /></View>
-          </Pressy>
-        </Container>
-
-        {/* ── The events ── */}
-        <Container style={{ marginTop: space.xxl }}>
+        {/* ── The events, straight after the categories: what people came for
+            comes before any request of ours (2026-12-02). ── */}
+        <Container style={styles.section}>
           <Heading title={where ? `Popular in ${where}` : 'Popular Events'} action="See all" onAction={() => toExplore()} />
           {upcoming.isError ? (
             <Failed message={messageFor(upcoming.error)} onRetry={() => { void upcoming.refetch(); }} />
@@ -212,13 +196,37 @@ export default function Home() {
           <PopularPages events={popular} perPage={perPage} width={inner} gutter={gutter} cardW={cardW} isSaved={isSaved} flip={flip} />
         ) : null}
 
+        {/* ── Near you ── */}
+        <NearYou nearMe={nearMe} isSaved={isSaved} flip={flip} />
+
+        {/* ── Never Miss an Event — only while there is something to turn on:
+            gone once this phone gets notifications. ── */}
+        {!pushOn ? (
+          <Container style={styles.sectionTight}>
+            <Pressy accessibilityRole="button" accessibilityLabel="Never miss an event. Turn on notifications." scale={0.98} style={styles.promo}
+              onPress={() => {
+                if (!token) { router.push('/sign-in'); return; }
+                void registerForPush(token).then((t) => { if (!t) void Linking.openSettings(); });
+              }}>
+              <View style={styles.promoArt}>
+                <View style={{ transform: [{ rotate: '-12deg' }] }}><Mark size={36} /></View>
+              </View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="label" weight="bold">Never miss an event</Text>
+                <Text variant="caption" color={colors.muted} numberOfLines={2}>New events and offers, as they happen</Text>
+              </View>
+              <View style={styles.promoGo}><Icon name="chevronRight" size={18} color={colors.onHighlight} strokeWidth={2.6} /></View>
+            </Pressy>
+          </Container>
+        ) : null}
+
         <EventRail title="Recently Viewed" events={recent.length >= 2 ? recent.map(asCard) : []} isSaved={isSaved} flip={flip} width={190}
           action="Clear" onAction={() => useRecent.getState().clear()} />
 
         {/* ── Our Sponsors: Eventsli's own, as at the foot of the website's homepage.
             Nothing until an admin publishes one; a failed load just leaves it out. ── */}
         {partners.data?.length ? (
-          <View style={{ marginTop: space.xxl }}>
+          <View style={styles.section}>
             <Container><Heading title="Our Sponsors" /></Container>
             <SponsorStrip sponsors={partners.data} gutter={gutter} />
           </View>
@@ -230,20 +238,9 @@ export default function Home() {
   );
 }
 
-/** "▌Explore Categories           See all →" — a yellow bar, the heading, a plain link. */
+/** "▌Explore Categories           See all →" — the app's one section heading (ui/bits Section). */
 function Heading({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
-  return (
-    <View style={styles.heading}>
-      <View style={styles.headingBar} />
-      <Text variant="heading" accessibilityRole="header" style={{ flex: 1 }} numberOfLines={1}>{title}</Text>
-      {action && onAction ? (
-        <Pressable accessibilityRole="link" onPress={onAction} hitSlop={10} style={styles.headingAction}>
-          <Text variant="label" weight="semibold">{action}</Text>
-          <Icon name="arrow" size={18} strokeWidth={2.1} />
-        </Pressable>
-      ) : null}
-    </View>
-  );
+  return <Section title={title} action={action} onAction={onAction} />;
 }
 
 /** The navy slider: the words left, the artwork right, "1 / 3", yellow dots. */
@@ -332,12 +329,12 @@ function HeroCard({ event: e, width, index, count }: { event: EventCard; width: 
       ) : null}
       {/* The brand's yellow sweep across the artwork, as drawn. */}
       <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Path d={`M${width * 0.74} ${height + 6} C ${width * 0.9} ${height * 0.78}, ${width * 0.97} ${height * 0.58}, ${width + 6} ${height * 0.42}`} stroke={colors.highlight} strokeWidth={9} strokeLinecap="round" fill="none" />
+        <Path d={`M${width * 0.78} ${height + 6} C ${width * 0.92} ${height * 0.8}, ${width * 0.98} ${height * 0.62}, ${width + 6} ${height * 0.48}`} stroke={colors.highlight} strokeWidth={5} strokeLinecap="round" fill="none" opacity={0.9} />
       </Svg>
-      <Text style={styles.heroCount}>{index + 1} / {count}</Text>
-      <View style={styles.heroText}>
+      {/* No "1 / 5" in the corner: the dots under the slider already say it. */}
+      <View style={styles.heroText} accessibilityLabel={count > 1 ? `${index + 1} of ${count}` : undefined}>
         {kicker ? <Text style={styles.heroKicker} numberOfLines={1}>{kicker}</Text> : null}
-        <Text style={styles.heroTitle} numberOfLines={2}>{e.title.toUpperCase()}</Text>
+        <Text style={styles.heroTitle} numberOfLines={2}>{e.title}</Text>
         <View style={styles.heroLine}>
           <Icon name="calendar" size={16} color={colors.white} strokeWidth={2} />
           <Text style={styles.heroMeta} numberOfLines={1}>{eventDate(e.startsAt, e.timezone)}</Text>
@@ -360,32 +357,56 @@ function HeroCard({ event: e, width, index, count }: { event: EventCard; width: 
 /**
  * The pink "near you" card: asking, refused, or nothing in range — with the
  * City button. Once location is on and there are events, a row of them.
+ *
+ * Location is a choice, never a toll: the card's ✕ ("Not now") hides it for
+ * good — remembered on the phone — and Home works the same without it (the
+ * city picker is in Settings › Location). Owner, 2026-12-02: "he obligates
+ * me to turn on the location, I can not say no".
  */
 function NearYou({ nearMe, isSaved, flip }: { nearMe: ReturnType<typeof useNearMe>; isSaved: (id: string) => boolean; flip: (id: string) => void }) {
   const { status, busy, enable, near } = nearMe;
+  const hidden = useSession((s) => s.nearHidden);
   if (status === 'checking') return null;
   const answer = near.data;
   if (status === 'granted' && answer?.events.length) {
     return <EventRail title="Near You" header={answer.nearest ? `Around ${answer.nearest.city}` : undefined} events={answer.events} isSaved={isSaved} flip={flip} width={190} distanceOf={(e) => distanceText(e.distanceKm)} />;
   }
+  if (hidden) return null;
   const [title, body, action, onPress, icon] = status === 'ask'
-    ? ['Events near you', 'See what is on around you.', busy ? 'Finding…' : 'Turn on', () => { void enable(); }, 'locate' as const]
+    ? ['Events near you', 'See what is on around you. Optional.', busy ? 'Finding…' : 'Turn on', () => { void enable(); }, 'locate' as const]
     : status === 'denied'
-      ? ['Location is off', 'Turn it on in Settings, or pick a city.', 'City', () => router.push('/city'), 'pin' as const]
-      : ['Nothing near you yet', `No events within ${answer?.radiusKm ?? 100} km right now.`, 'City', () => router.push('/city'), 'pin' as const];
+      ? ['Location is off', 'That is fine — pick a city instead.', 'City', () => router.push('/city'), 'pin' as const]
+      : status === 'off'
+        ? ['Location is off', 'Your phone’s location is off. Pick a city instead.', 'City', () => router.push('/city'), 'pin' as const]
+        : ['Nothing near you yet', `No events within ${answer?.radiusKm ?? 100} km right now.`, 'City', () => router.push('/city'), 'pin' as const];
+  // The words get the full width; the two answers sit side by side under
+  // them — "Not now" a real button, not a small ✕ (2026-12-02: the old row
+  // squeezed the text into four lines beside the button).
   return (
-    <Container style={{ marginTop: space.xl }}>
+    <Container style={styles.section}>
       <View style={styles.near}>
         <Skyline color={colors.coral200} style={styles.nearSkyline} />
-        <View style={styles.nearIcon}><Icon name="locate" size={24} color={colors.accent} strokeWidth={2.2} /></View>
-        <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="label" weight="bold">{title}</Text>
-          <Text variant="small" color={colors.muted}>{body}</Text>
+        <View style={styles.nearHead}>
+          <View style={styles.nearIcon}><Icon name="locate" size={22} color={colors.accent} strokeWidth={2.2} /></View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="label" weight="bold">{title}</Text>
+            <Text variant="small" color={colors.muted}>{body}</Text>
+          </View>
         </View>
-        <Pressable accessibilityRole="button" onPress={onPress} disabled={busy} style={styles.nearBtn}>
-          <Icon name={icon} size={17} color={colors.accent} fill={icon === 'pin' ? colors.accent : undefined} strokeWidth={1.8} />
-          <Text variant="label" weight="semibold">{action}</Text>
-        </Pressable>
+        <View style={styles.nearActions}>
+          <Pressable accessibilityRole="button" onPress={onPress} disabled={busy} style={styles.nearBtn}>
+            <Icon name={icon} size={16} color={colors.white} fill={icon === 'pin' ? colors.white : undefined} strokeWidth={2} />
+            <Text variant="label" weight="semibold" color={colors.white}>{action}</Text>
+          </Pressable>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Not now. Hide this card."
+            onPress={() => { void useSession.getState().setNearHidden(true); }}
+            style={styles.nearLater}
+          >
+            <Text variant="label" weight="semibold" color={colors.muted}>Not now</Text>
+          </Pressable>
+        </View>
       </View>
     </Container>
   );
@@ -417,12 +438,12 @@ function TopArt({ top }: { top: number }) {
             <Stop offset="1" stopColor={colors.white} stopOpacity="0" />
           </RadialGradient>
           <SvgGradient id="eFrame" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={colors.sun300} stopOpacity="0.6" />
-            <Stop offset="1" stopColor={colors.sun200} stopOpacity="0.15" />
+            <Stop offset="0" stopColor={colors.sun300} stopOpacity="0.35" />
+            <Stop offset="1" stopColor={colors.sun200} stopOpacity="0.08" />
           </SvgGradient>
           <SvgGradient id="eLetter" x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={colors.sun400} stopOpacity="0.55" />
-            <Stop offset="1" stopColor={colors.sun300} stopOpacity="0.15" />
+            <Stop offset="0" stopColor={colors.sun400} stopOpacity="0.3" />
+            <Stop offset="1" stopColor={colors.sun300} stopOpacity="0.08" />
           </SvgGradient>
           <SvgGradient id="fade" x1="0" y1="0" x2="0" y2="1">
             <Stop offset="0" stopColor={colors.white} stopOpacity="0" />
@@ -435,7 +456,7 @@ function TopArt({ top }: { top: number }) {
           <Path d={MARK_INITIAL} fill="url(#eLetter)" />
         </G>
         <G transform={`translate(${W * 0.6} ${top + 104}) scale(${(W * 0.4) / 200})`}>
-          <Path d={SKYLINE} fill={colors.sun300} opacity={0.32} />
+          <Path d={SKYLINE} fill={colors.sun300} opacity={0.2} />
         </G>
         {/* Melt everything into the page before the search bar. */}
         <Rect x={0} y={H - 70} width={W} height={70} fill="url(#fade)" />
@@ -465,43 +486,44 @@ const styles = StyleSheet.create({
   topRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   bell: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', shadowColor: '#111018', shadowOpacity: 0.1, shadowRadius: 10, shadowOffset: { width: 0, height: 3 }, elevation: 3 },
   bellDot: { position: 'absolute', top: 10, right: 11, width: 9, height: 9, borderRadius: 5, backgroundColor: colors.coral500, borderWidth: 1.5, borderColor: colors.white },
-  hello: { marginTop: space.sm },
-  helloLine: { fontFamily: fonts.regular, fontSize: 24, lineHeight: 30, color: colors.text },
-  helloName: { fontFamily: fonts.display, fontSize: 28, lineHeight: 34, color: colors.text, letterSpacing: -0.3 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
-  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 54, paddingHorizontal: space.lg, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: '#f7f7fa' },
-  filter: { width: 54, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f7f7fa', borderWidth: 1, borderColor: colors.border },
+  hello: { marginTop: space.xs, gap: 2 },
+  helloLine: { fontFamily: fonts.medium, fontSize: 16, lineHeight: 22, color: colors.muted },
+  helloName: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, color: colors.text, letterSpacing: -0.6 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.lg, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: '#f7f7fa' },
+  filter: { width: 52, height: 52, borderRadius: 26, alignItems: 'center', justifyContent: 'center', backgroundColor: '#f7f7fa', borderWidth: 1, borderColor: colors.border },
 
-  hero: { borderRadius: 26, overflow: 'hidden', backgroundColor: NAVY },
+  // One rhythm down the page: 32 between sections, 16 for a small card.
+  section: { marginTop: space.xxl },
+  sectionTight: { marginTop: space.lg },
+
+  hero: { borderRadius: 24, overflow: 'hidden', backgroundColor: NAVY },
   heroArt: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '58%' },
-  heroCount: { position: 'absolute', top: 16, right: 18, fontFamily: fonts.bold, fontSize: 15, color: colors.white },
-  heroText: { flex: 1, width: '62%', justifyContent: 'center', paddingLeft: 20, paddingVertical: 16, gap: 5 },
-  heroKicker: { fontFamily: fonts.medium, fontSize: 11, letterSpacing: 0.6, color: 'rgba(255,255,255,0.85)' },
-  heroTitle: { fontFamily: fonts.display, fontSize: 24, lineHeight: 26, color: colors.white, letterSpacing: -0.2, marginBottom: 4 },
+  heroText: { flex: 1, width: '60%', justifyContent: 'center', paddingLeft: 20, paddingVertical: 16, gap: 6 },
+  heroKicker: { fontFamily: fonts.semibold, fontSize: 12, letterSpacing: 1, color: colors.highlight },
+  heroTitle: { fontFamily: fonts.display, fontSize: 22, lineHeight: 27, color: colors.white, letterSpacing: -0.4, marginBottom: 2 },
   heroLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  heroMeta: { flex: 1, fontFamily: fonts.regular, fontSize: 14, color: colors.white },
-  heroCta: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 8, paddingHorizontal: 16, minHeight: 38, borderRadius: 999, backgroundColor: colors.highlight },
-  heroCtaText: { fontFamily: fonts.bold, fontSize: 14, color: colors.onHighlight },
-  dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 7, marginTop: space.md },
-  dotOff: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#e2e2e8' },
-  dotOn: { width: 24, backgroundColor: colors.highlight },
+  heroMeta: { flex: 1, fontFamily: fonts.regular, fontSize: 14, lineHeight: 19, color: 'rgba(255,255,255,0.9)' },
+  heroCta: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 8, paddingHorizontal: 16, minHeight: 40, borderRadius: 999, backgroundColor: colors.highlight },
+  heroCtaText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onHighlight },
+  dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: space.md },
+  dotOff: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#dcdce3' },
+  dotOn: { width: 20, backgroundColor: colors.highlight },
 
-  heading: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.md },
-  headingBar: { width: 5, height: 26, borderRadius: 3, backgroundColor: colors.highlight },
-  headingAction: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
   cats: { gap: space.md },
   catBox: { borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
 
-  near: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: 22, overflow: 'hidden', backgroundColor: colors.coral50 },
-  nearSkyline: { position: 'absolute', right: 0, bottom: 0, width: 170, height: 46, opacity: 0.55 },
-  nearIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
-  nearBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 12, minHeight: 44, borderRadius: 14, borderWidth: 1.5, borderColor: colors.accent, backgroundColor: colors.white },
+  near: { gap: space.md, padding: space.lg, borderRadius: 20, overflow: 'hidden', backgroundColor: colors.coral50 },
+  nearHead: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  nearSkyline: { position: 'absolute', right: 0, bottom: 0, width: 150, height: 40, opacity: 0.45 },
+  nearIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  nearActions: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingLeft: 44 + space.md },
+  nearBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 44, borderRadius: 999, backgroundColor: colors.accent },
+  nearLater: { minHeight: 44, paddingHorizontal: 12, justifyContent: 'center' },
 
-  promo: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md, paddingLeft: space.sm, paddingRight: space.lg, borderRadius: 26, backgroundColor: colors.white, shadowColor: '#111018', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
-  promoArt: { width: 76, height: 60, alignItems: 'center', justifyContent: 'center' },
-  spark: { position: 'absolute', right: 4, top: 0 },
-  promoTitle: { fontFamily: fonts.display, fontSize: 18, lineHeight: 22, color: colors.text },
-  promoGo: { width: 40, height: 40, borderRadius: 20, backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center' },
+  promo: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, paddingRight: space.lg, borderRadius: 20, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  promoArt: { width: 48, height: 48, borderRadius: 14, backgroundColor: colors.sun100, alignItems: 'center', justifyContent: 'center' },
+  promoGo: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center' },
 
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md },
 });

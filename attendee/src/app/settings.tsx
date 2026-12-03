@@ -4,7 +4,7 @@ import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useEffect, useState } from 'react';
-import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { Alert, Linking, ScrollView, StyleSheet, Switch, View } from 'react-native';
 
 import { messageFor } from '@/api/client';
 import { notificationSettings, resendTickets, saveNotificationSettings } from '@/api/endpoints';
@@ -103,11 +103,16 @@ export default function Settings() {
     <View style={styles.root}>
       <Header title="Settings" />
       <ScrollView contentContainerStyle={{ paddingVertical: space.sm }}>
-        <Container style={{ gap: space.xl }}>
-          <ListGroup>
-            {account ? (
+        {/* Four labelled groups instead of one long run (2026-12-02). */}
+        <Container style={{ gap: space.xl, paddingTop: space.sm }}>
+          {account ? (
+            <ListGroup title="Account">
               <ListRow icon="user" label="Account Information" sub={account.user.fullName || account.user.email} onPress={() => { void WebBrowser.openBrowserAsync(`${SITE}/account`); }} />
-            ) : null}
+              <ListRow icon="mail" label="Resend my tickets" onPress={() => setResendOpen(true)} />
+            </ListGroup>
+          ) : null}
+
+          <ListGroup title="Notifications">
             <ListRow
               icon="bell"
               label="Notifications"
@@ -122,18 +127,23 @@ export default function Settings() {
               )}
             />
             {account ? <OffersRow token={account.token} /> : null}
+          </ListGroup>
+
+          <ListGroup title="Preferences">
             <ListRow icon="pin" label="Location" detail={city ? `${city.city}, ${countryName(city.country)}` : 'Everywhere'} onPress={() => router.push('/city')} />
             <ListRow icon="globe" label="Language" detail="English" />
-            <ListRow icon="mail" label="Resend my tickets" onPress={() => setResendOpen(true)} />
-            <ListRow icon="lock" label="Privacy & Security" onPress={() => { void WebBrowser.openBrowserAsync(`${SITE}/privacy`); }} />
+          </ListGroup>
+
+          <ListGroup title="Support">
             <ListRow icon="help" label="Help & Support" onPress={() => { void WebBrowser.openBrowserAsync(`${SITE}/contact`); }} />
+            <ListRow icon="lock" label="Privacy & Security" onPress={() => { void WebBrowser.openBrowserAsync(`${SITE}/privacy`); }} />
             <ListRow icon="info" label="About Eventsli" detail={`v${Application.nativeApplicationVersion ?? '1.0.0'}`} onPress={() => { void WebBrowser.openBrowserAsync(SITE); }} />
           </ListGroup>
 
           {account ? (
-            <Pressable accessibilityRole="button" onPress={logOut} style={styles.logout} hitSlop={8}>
-              <Text variant="label" weight="bold" color={colors.accent}>Log Out</Text>
-            </Pressable>
+            <ListGroup>
+              <ListRow icon="exit" label="Log Out" danger chevron={false} onPress={logOut} />
+            </ListGroup>
           ) : (
             <Button label="Sign In" onPress={() => router.push('/sign-in')} />
           )}
@@ -196,5 +206,4 @@ function ResendSheet({ visible, onClose, defaultEmail }: { visible: boolean; onC
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   sent: { alignItems: 'center', gap: space.md, paddingVertical: space.md },
-  logout: { alignSelf: 'center', minHeight: 48, justifyContent: 'center', paddingHorizontal: space.xl },
 });

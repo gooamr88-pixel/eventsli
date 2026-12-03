@@ -203,6 +203,9 @@ test('one push per device, and dead devices are found in send order', () => {
   const messages = notify.buildMessages(rows, devices);
   assert.deepEqual(messages.map((m) => m.to), ['T1', 'T2'], 'u2 has no phone; u3 has no notice');
   assert.deepEqual(messages[0].data, { notificationId: 'n1', kind: 'welcome', eventId: null, orderId: null });
+  // Android: the app's own channel, delivered while the phone sleeps.
+  assert.equal(messages[0].channelId, 'default');
+  assert.equal(messages[0].priority, 'high');
   const dead = notify.deadTokens(messages, [{ status: 'ok' }, { status: 'error', details: { error: 'DeviceNotRegistered' } }]);
   assert.deepEqual(dead, ['T2']);
 });
@@ -228,6 +231,70 @@ test('only a NEW row is pushed — a retried hook writes nothing and sends nothi
   sent.length = 0;
   assert.equal(await notify.record([{ userId: USER, kind: 'welcome', dedupeKey: 'welcome', title: 't', body: 'b' }]), 0);
   assert.equal(sent.length, 0);
+});
+
+test('ticket holders are the people GOING: a transferred ticket counts for its new holder, not the buyer who gave it away', async () => {
+  // o1: A (account) gave their only ticket to B. o2: C kept one, gave one to D.
+  // o3: a guest buyer with tickets of their own. o4: unpaid (filtered by the query).
+  handlers.orders = () => ({ data: [
+    { id: 'o1', user_id: 'A', guest_email: null },
+    { id: 'o2', user_id: 'C', guest_email: null },
+    { id: 'o3', user_id: null, guest_email: 'guest@example.com' },
+  ], count: 3, error: null });
+  handlers.tickets = () => ({ data: [
+    { id: 't1', order_id: 'o1', transfer_count: 1, attendee_email: 'b@example.com' },
+    { id: 't2', order_id: 'o2', transfer_count: 0, attendee_email: null },
+    { id: 't3', order_id: 'o2', transfer_count: 1, attendee_email: 'd@example.com' },
+    { id: 't4', order_id: 'o3', transfer_count: 0, attendee_email: null },
+    { id: 't9', order_id: 'other', transfer_count: 1, attendee_email: 'x@example.com' },
+  ], count: 5, error: null });
+  const accounts = { 'b@example.com': 'B', 'd@example.com': 'D', 'guest@example.com': 'G', 'x@example.com': 'X' };
+  handlers.profiles = (op) => ({ data: (did(op, 'in')[0]?.[1] || []).filter((e) => accounts[e]).map((e) => ({ id: accounts[e] })), error: null });
+  const holders = await notify.ticketHolders('e1');
+  assert.deepEqual([...holders].sort(), ['B', 'C', 'D', 'G']);
+  const ticketsQuery = calls.find((c) => c.table === 'tickets');
+  assert.deepEqual(did(ticketsQuery, 'in'), [['event_id', ['e1']], ['status', ['valid', 'scanned']]]);
+});
+
+test('push receipts: a refusal Apple sends later retires the phone and is taken off the notification’s count', async () => {
+  const requested = [];
+  global.fetch = async (url, init) => {
+    requested.push({ url, body: JSON.parse(init.body) });
+    return { ok: true, status: 200, json: async () => ({ data: {
+      r1: { status: 'ok' },
+      r2: { status: 'error', details: { error: 'DeviceNotRegistered' } },
+      // r3 not ready yet: kept for the next run.
+    } }) };
+  };
+  handlers.push_receipts = (op) => (did(op, 'select').length
+    ? { data: [
+      { ticket_id: 'r1', token: 'ExponentPushToken[aaaaaaaaaaaa]', broadcast_id: 'b1' },
+      { ticket_id: 'r2', token: 'ExponentPushToken[bbbbbbbbbbbb]', broadcast_id: 'b1' },
+      { ticket_id: 'r3', token: 'ExponentPushToken[cccccccccccc]', broadcast_id: 'b1' },
+    ], error: null }
+    : { data: null, error: null });
+  handlers.push_devices = () => ({ data: null, error: null });
+  handlers.app_broadcasts = (op) => (did(op, 'update').length ? { data: null, error: null } : { data: { push_failed: 2 }, error: null });
+
+  assert.equal(await notify.checkReceipts(), 1);
+  assert.match(requested[0].url, /getReceipts/);
+  assert.deepEqual(requested[0].body, { ids: ['r1', 'r2', 'r3'] });
+  const retired = calls.find((c) => c.table === 'push_devices' && did(c, 'update').length);
+  assert.deepEqual(did(retired, 'in'), [['token', ['ExponentPushToken[bbbbbbbbbbbb]']]]);
+  const counted = calls.find((c) => c.table === 'app_broadcasts' && did(c, 'update').length);
+  assert.deepEqual(did(counted, 'update')[0][0], { push_failed: 3 });
+  const deleted = calls.filter((c) => c.table === 'push_receipts' && did(c, 'delete').length);
+  assert.deepEqual(did(deleted[0], 'in'), [['ticket_id', ['r1', 'r2']]], 'read receipts go; r3 waits');
+});
+
+test('an accepted push keeps its ticket, so its receipt can be read later', async () => {
+  global.fetch = async () => ({ ok: true, status: 200, json: async () => ({ data: [{ status: 'ok', id: 'tk-1' }] }) });
+  handlers.user_notifications = () => ({ data: [{ id: 'n1', user_id: USER, kind: 'broadcast', title: 't', body: 'b', broadcast_id: 'b7' }], error: null });
+  handlers.push_devices = () => ({ data: [{ user_id: USER, token: 'ExponentPushToken[abcdefghijklmnop]' }], error: null });
+  handlers.push_receipts = () => ({ data: null, error: null });
+  await notify.deliver([{ userId: USER, kind: 'broadcast', dedupeKey: 'broadcast:b7', broadcastId: 'b7', title: 't', body: 'b' }]);
+  const kept = calls.find((c) => c.table === 'push_receipts' && did(c, 'upsert').length);
+  assert.deepEqual(did(kept, 'upsert')[0][0], [{ ticket_id: 'tk-1', token: 'ExponentPushToken[abcdefghijklmnop]', broadcast_id: 'b7' }]);
 });
 
 test('a database failure is logged, never thrown into the sale', async () => {

@@ -9,6 +9,8 @@ import { usePendingSignUp } from '@/auth/pending';
 import { Header } from '@/ui/bits';
 import { Button } from '@/ui/Button';
 import { Field } from '@/ui/Field';
+import { Logo } from '@/ui/Logo';
+import { SwitchLine } from '@/ui/SwitchLine';
 import { Text } from '@/ui/Text';
 import { colors, space } from '@/ui/theme';
 
@@ -47,11 +49,13 @@ export default function SignUp() {
     <KeyboardAvoidingView style={styles.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Header back />
       <ScrollView contentContainerStyle={styles.body} keyboardShouldPersistTaps="handled">
+        {/* The logo, as on Sign In — the two screens are one pair (2026-12-02). */}
+        <Logo height={30} />
         <View style={{ gap: space.xs }}>
           <Text variant="display" accessibilityRole="header">Create account</Text>
           <Text variant="body" color={colors.muted}>Save events, get reminders, and keep every ticket in one place.</Text>
         </View>
-        <Field label="Full name" icon="user" value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
+        <Field label="Full name" icon="user" value={name} onChangeText={setName} autoComplete="name" textContentType="name" placeholder="First and last name" />
         <Field
           label="Email"
           icon="mail"
@@ -61,6 +65,7 @@ export default function SignUp() {
           autoComplete="email"
           keyboardType="email-address"
           textContentType="emailAddress"
+          placeholder="you@example.com"
         />
         <Field
           label="Password"
@@ -70,6 +75,7 @@ export default function SignUp() {
           onChangeText={setPassword}
           autoComplete="new-password"
           textContentType="newPassword"
+          placeholder="Choose a password"
           error={error}
         />
         <Button label="Create Account" onPress={() => { void submit(); }} busy={busy} />
@@ -79,7 +85,7 @@ export default function SignUp() {
           {' '}and{' '}
           <Text variant="caption" color={colors.accent} onPress={() => { void WebBrowser.openBrowserAsync('https://eventsli.com/privacy'); }}>Privacy Policy</Text>.
         </Text>
-        <Button label="I already have an account" variant="ghost" onPress={() => router.replace('/sign-in')} />
+        <SwitchLine question="Already have an account?" action="Sign in" onPress={() => router.replace('/sign-in')} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

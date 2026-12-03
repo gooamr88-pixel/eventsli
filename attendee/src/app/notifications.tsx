@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Image } from 'expo-image';
 import { router } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
 import { messageFor } from '@/api/client';
@@ -47,15 +47,17 @@ function OffersCard({ token }: { token: string }) {
   if (q.isLoading || q.isError || q.data?.offers) return null;
   // A failed yes is said on the card itself (review, 2026-12-02).
   const failedNote = save.isError ? `${messageFor(save.error)} Try again.` : null;
+  // Compact and quiet (2026-12-02): the big pink block pushed the person's
+  // own notifications down. The consent words stay whole.
   return (
     <View style={styles.offers}>
-      <View style={styles.offersIcon}><Icon name="gift" size={22} color={colors.accent} /></View>
-      <View style={{ flex: 1, gap: space.sm }}>
-        <Text variant="label" weight="bold">Hear about new events and offers?</Text>
-        <Text variant="small" color={colors.muted}>Get notifications about new events and offers from Eventsli and organizers. Turn off any time in Settings.</Text>
-        <Button label="Yes, turn on" size="sm" onPress={() => save.mutate()} busy={save.isPending} style={{ alignSelf: 'flex-start' }} />
-        {failedNote ? <Text variant="small" color={colors.danger} accessibilityLiveRegion="polite">{failedNote}</Text> : null}
+      <View style={styles.offersIcon}><Icon name="gift" size={18} color={colors.accent} /></View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="small" weight="semibold">News & offers</Text>
+        <Text variant="caption" color={colors.muted}>Get notifications about new events and offers from Eventsli and organizers. Turn off any time in Settings.</Text>
+        {failedNote ? <Text variant="caption" color={colors.danger} accessibilityLiveRegion="polite">{failedNote}</Text> : null}
       </View>
+      <Button label="Turn on" size="sm" variant="soft" onPress={() => save.mutate()} busy={save.isPending} />
     </View>
   );
 }
@@ -82,6 +84,20 @@ export default function Notifications() {
   });
 
   const anyUnread = (q.data ?? []).some((n) => !n.read);
+  // "New" (unread) above "Earlier", each under its own small heading
+  // (2026-12-02). Read state is the one from when the list loaded, so the
+  // groups do not jump when everything is marked read a moment later.
+  const [firstUnread] = useState(() => new Set<string>());
+  if (q.data && !firstUnread.size) for (const n of q.data) if (!n.read) firstUnread.add(n.id);
+  type Item = { kind: 'head'; label: string } | { kind: 'note'; n: AppNotification; fresh: boolean };
+  const fresh = (q.data ?? []).filter((n) => firstUnread.has(n.id));
+  const older = (q.data ?? []).filter((n) => !firstUnread.has(n.id));
+  const items: Item[] = [
+    ...(fresh.length ? [{ kind: 'head' as const, label: 'NEW' }] : []),
+    ...fresh.map((n) => ({ kind: 'note' as const, n, fresh: true })),
+    ...(older.length && fresh.length ? [{ kind: 'head' as const, label: 'EARLIER' }] : []),
+    ...older.map((n) => ({ kind: 'note' as const, n, fresh: false })),
+  ];
   useEffect(() => {
     if (!anyUnread) return undefined;
     const t = setTimeout(() => read.mutate(), 1500);
@@ -113,28 +129,33 @@ export default function Notifications() {
         <Failed message={messageFor(q.error)} onRetry={() => { void q.refetch(); }} />
       ) : (
         <FlatList
-          data={q.data ?? []}
-          keyExtractor={(n) => n.id}
-          contentContainerStyle={{ flexGrow: 1, paddingBottom: space.xxl, paddingHorizontal: gutter }}
+          data={items}
+          keyExtractor={(it) => (it.kind === 'head' ? `h-${it.label}` : it.n.id)}
+          contentContainerStyle={{ flexGrow: 1, paddingBottom: space.xxl, paddingHorizontal: gutter, gap: space.sm }}
           refreshControl={<RefreshControl tintColor={colors.accent} refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}
-          ItemSeparatorComponent={() => <View style={styles.rule} />}
           ListHeaderComponent={token ? <OffersCard token={token} /> : undefined}
-          renderItem={({ item }) => (
-            <Pressable accessibilityRole="button" accessibilityLabel={`${item.read ? '' : 'Unread. '}${item.title}. ${item.body}. ${ago(item.createdAt)}`}
-              onPress={() => open(item)} style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
-              <View style={styles.icon}>
-                {item.kind === 'welcome' ? <Mark size={24} />
-                  : item.coverUrl ? <Image source={{ uri: imageUrl(item.coverUrl, 48) ?? undefined }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
-                    : <Icon name={ICON[item.kind] ?? 'bell'} size={22} color={colors.accent} />}
-              </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text variant="label" weight="bold" numberOfLines={2}>{item.title}</Text>
-                <Text variant="small" numberOfLines={3}>{item.body}</Text>
-                <Text variant="caption" color={colors.muted}>{ago(item.createdAt)}</Text>
-              </View>
-              {!item.read ? <View style={styles.dot} /> : null}
-            </Pressable>
-          )}
+          renderItem={({ item: it }) => {
+            if (it.kind === 'head') return <Text variant="overline" color={colors.muted} style={styles.group} accessibilityRole="header">{it.label}</Text>;
+            const item = it.n;
+            return (
+              <Pressable accessibilityRole="button" accessibilityLabel={`${it.fresh ? 'New. ' : ''}${item.title}. ${item.body}. ${ago(item.createdAt)}`}
+                onPress={() => open(item)} style={({ pressed }) => [styles.row, it.fresh && styles.rowNew, pressed && { opacity: 0.6 }]}>
+                <View style={styles.icon}>
+                  {item.kind === 'welcome' ? <Mark size={22} />
+                    : item.coverUrl ? <Image source={{ uri: imageUrl(item.coverUrl, 44) ?? undefined }} style={StyleSheet.absoluteFill} contentFit="cover" accessible={false} />
+                      : <Icon name={ICON[item.kind] ?? 'bell'} size={20} color={colors.accent} />}
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <View style={styles.titleRow}>
+                    <Text variant="label" weight="semibold" numberOfLines={2} style={{ flex: 1 }}>{item.title}</Text>
+                    <Text variant="caption" color={colors.muted}>{ago(item.createdAt)}</Text>
+                  </View>
+                  <Text variant="small" color={colors.muted} numberOfLines={3}>{item.body}</Text>
+                </View>
+                {it.fresh ? <View style={styles.dot} /> : null}
+              </Pressable>
+            );
+          }}
           ListEmptyComponent={<Empty icon="bell" title="All quiet" body="Ticket confirmations and reminders will appear here." />}
         />
       )}
@@ -143,11 +164,14 @@ export default function Notifications() {
 }
 
 const styles = StyleSheet.create({
-  offers: { flexDirection: 'row', gap: space.md, padding: space.lg, marginTop: space.sm, marginBottom: space.md, borderRadius: 20, backgroundColor: colors.coral50 },
-  offersIcon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
+  offers: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, marginTop: space.sm, marginBottom: space.sm, borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  offersIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
   root: { flex: 1, backgroundColor: colors.bg },
-  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.lg, paddingVertical: space.lg },
-  icon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  rule: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.border },
-  dot: { width: 9, height: 9, borderRadius: 5, backgroundColor: colors.accent, marginTop: 6 },
+  group: { marginTop: space.md, marginLeft: space.xs },
+  // Each notice a soft card; the new ones tinted, so "unread" is more than a dot.
+  row: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md, padding: space.md, borderRadius: 16, backgroundColor: colors.white, borderWidth: 1, borderColor: colors.border },
+  rowNew: { backgroundColor: colors.coral50, borderColor: colors.coral50 },
+  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  icon: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent, marginTop: 7 },
 });

@@ -1,6 +1,6 @@
 import type { Order } from '../src/api/types';
 import { isUpcoming } from '../src/hooks/useTickets';
-import { countdown, eventTime, eventSpanText, minorDigits, money, price } from '../src/lib/format';
+import { countdown, eventHours, eventLongDay, eventTime, eventSpanText, minorDigits, money, price } from '../src/lib/format';
 
 /**
  * Money is an integer in the currency's MINOR unit. Dividing everything by 100
@@ -71,5 +71,21 @@ describe('My Tickets: upcoming or past', () => {
   it('gives an event with no end time six hours from its start', () => {
     expect(isUpcoming(order('2026-11-20T18:00:00Z', null), now)).toBe(true);
     expect(isUpcoming(order('2026-11-20T10:00:00Z', null), now)).toBe(false);
+  });
+});
+
+describe('the event page hours line', () => {
+  const tz = 'America/Chicago';
+  test('a night out reads as one evening', () => {
+    expect(eventHours('2026-12-12T03:00:00Z', '2026-12-12T08:00:00Z', tz)).toBe('9:00 PM – 2:00 AM');
+  });
+  test('longer than a day says until when', () => {
+    expect(eventHours('2026-12-12T03:00:00Z', '2026-12-14T03:00:00Z', tz)).toBe('9:00 PM · until Sun, Dec 13');
+  });
+  test('no time entered (midnight) shows nothing', () => {
+    expect(eventHours('2026-12-04T06:00:00Z', '2026-12-05T05:59:00Z', tz)).toBe('');
+  });
+  test('the long day', () => {
+    expect(eventLongDay('2026-12-12T03:00:00Z', tz)).toBe('Friday, Dec 11, 2026');
   });
 });

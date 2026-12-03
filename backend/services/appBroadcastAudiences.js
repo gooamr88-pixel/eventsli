@@ -19,8 +19,10 @@ const notify = require('./attendeeNotifications');
  *               org_savers        people who saved any of their events
  *               my_buyers         ticket holders of any of their events
  *
- * "Ticket holders" is always the same rule as every automatic notice: paid
- * orders, by account, plus the verified account behind a guest's address.
+ * "Ticket holders" is always the same rule as every automatic notice
+ * (attendeeNotifications.holdersOfEvents): paid orders, by account or the
+ * verified account behind a guest's address, plus whoever a ticket was
+ * transferred to; a buyer who gave every ticket away is not one.
  * An organizer's audiences are built only from that organizer's events — the
  * promise made to the owner — and the scope check in appBroadcasts.js keeps
  * an organizer from naming an event that is not theirs.
@@ -46,24 +48,8 @@ async function appUsers() {
   return new Set(rows.map((r) => r.user_id));
 }
 
-/** Ticket holders of several events. */
-async function holdersOf(eventIds) {
-  const ids = new Set();
-  const guests = [];
-  for (let i = 0; i < eventIds.length; i += LOOKUP_BATCH) {
-    const chunk = eventIds.slice(i, i + LOOKUP_BATCH);
-    // eslint-disable-next-line no-await-in-loop
-    const orders = await fetchAll((r, first) => supabase.from('orders')
-      .select('id, user_id, guest_email', first ? { count: 'exact' } : undefined)
-      .in('event_id', chunk).eq('status', 'paid').order('id').range(r.from, r.to), { what: 'orders' });
-    for (const o of orders) {
-      if (o.user_id) ids.add(o.user_id);
-      else if (o.guest_email) guests.push(o.guest_email);
-    }
-  }
-  for (const id of await notify.accountsByEmail(guests)) ids.add(id);
-  return ids;
-}
+/** Ticket holders of several events — the same rule as every event notice, transfers included. */
+const holdersOf = (eventIds) => notify.holdersOfEvents(eventIds);
 
 /** People who saved any of several events. */
 async function saversOf(eventIds) {

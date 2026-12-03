@@ -125,12 +125,13 @@ export default function AppNotificationsConsole({ scope = 'admin' }) {
   const reachNow = audienceKey && reach.key === audienceKey ? reach : { state: 'counting' };
 
   const limit = history.data?.limit;
-  const limitReached = Boolean(limit && limit.used >= limit.perDay);
+  // Counted by when they go out (2026-12-03): full right now can still schedule one for later.
+  const limitReached = Boolean(limit && (limit.canSendNow === undefined ? limit.used >= limit.perDay : !limit.canSendNow));
   const titleLeft = TITLE_MAX - f.title.length;
   const bodyLeft = BODY_MAX - f.body.length;
   const wordsReady = Boolean(f.title.trim() && f.body.trim() && titleLeft >= 0 && bodyLeft >= 0);
   const tapReady = actionReady(f.action, audienceEvent, scope);
-  const ready = audienceReady && wordsReady && tapReady && (f.when === 'now' || f.at) && !limitReached;
+  const ready = audienceReady && wordsReady && tapReady && (f.when === 'now' ? !limitReached : Boolean(f.at));
   const gets = reachNow.state === 'done' ? reachNow.eligible : null;
 
   const payload = () => ({
@@ -202,14 +203,19 @@ export default function AppNotificationsConsole({ scope = 'admin' }) {
       />
 
       {limit && (
-        <Notice tone={limitReached ? 'warning' : 'info'} title={limitReached ? 'You have sent today’s notifications.' : `${limit.used} of ${limit.perDay} sent in the last 24 hours.`}>
-          <p>{limitReached ? `You can send ${limit.perDay} a day, so people keep wanting them. Try again tomorrow.` : `You can send up to ${limit.perDay} a day, so people keep wanting them.`}</p>
+        <Notice tone={limitReached ? 'warning' : 'info'}
+          title={limitReached ? 'You can’t send another one right now.' : `${limit.used} of ${limit.perDay} sent in the last 24 hours.`}>
+          <p>
+            {`You can send up to ${limit.perDay} in any 24 hours, so people keep wanting them. `}
+            {limit.upcoming ? `${limit.upcoming} more ${limit.upcoming === 1 ? 'is' : 'are'} scheduled for the next 24 hours. ` : ''}
+            {limitReached ? 'You can still schedule one for later.' : ''}
+          </p>
         </Notice>
       )}
 
       <Panel icon="send" title="New notification">
         <form onSubmit={submit} className="es-smsgrid">
-          <fieldset disabled={busy || limitReached} className="fx-stack">
+          <fieldset disabled={busy} className="fx-stack">
             <fieldset className="es-appnote-group">
               <legend className="text-sm font-medium text-ink">1. What kind</legend>
               <div className="es-appnote-choices es-appnote-choices--two">

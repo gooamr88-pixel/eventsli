@@ -16,7 +16,7 @@ import { Cover } from '@/ui/Cover';
 import { Container } from '@/ui/layout';
 import { haptic, RowSkeleton } from '@/ui/motion';
 import { Text } from '@/ui/Text';
-import { colors, space } from '@/ui/theme';
+import { colors, fonts, space } from '@/ui/theme';
 
 /** The ceiling the API would enforce anyway, so + stops where the hold would refuse. */
 function maxFor(t: Pick<Tier, 'maxPerOrder' | 'remaining'>, eventMax: number | null | undefined, others: number): number {
@@ -94,8 +94,12 @@ export default function SelectTickets() {
             return (
               <View key={t.id} style={[styles.tier, i < tiers.length - 1 && styles.tierRule]}>
                 <View style={{ flex: 1, gap: 2 }}>
-                  <Text variant="label" weight="bold" color={off ? colors.subtle : colors.text}>{t.name}</Text>
-                  <Text variant="small" color={colors.muted}>{price(t.priceCents, e.currency)}{note ? ` · ${note}` : ''}</Text>
+                  <Text variant="label" weight="semibold" color={off ? colors.subtle : colors.text}>{t.name}</Text>
+                  {/* The price is the number people compare: bold, not grey (2026-12-02). */}
+                  <Text variant="label" weight="bold" color={off ? colors.subtle : colors.text}>
+                    {price(t.priceCents, e.currency)}
+                    {note ? <Text variant="small" weight="semibold" color={t.soldOut ? colors.accent : colors.warning}>{`  ${note}`}</Text> : null}
+                  </Text>
                   {t.description ? <Text variant="caption" color={colors.muted} numberOfLines={2}>{t.description}</Text> : null}
                 </View>
                 {off ? null : (
@@ -113,8 +117,13 @@ export default function SelectTickets() {
       <View style={[styles.bar, { paddingBottom: insets.bottom + space.md }]}>
         <Container style={{ gap: space.lg }}>
           <View style={styles.total}>
-            <Text variant="title">Total</Text>
-            <Text variant="title">{money(total, e.currency) || '—'}</Text>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text variant="overline" color={colors.muted}>{count ? 'TOTAL' : 'NO TICKETS YET'}</Text>
+              <Text variant="label" weight="semibold" color={count ? colors.text : colors.muted} accessibilityLiveRegion="polite">
+                {count ? `${count} ${count === 1 ? 'ticket' : 'tickets'}` : 'Choose how many with +'}
+              </Text>
+            </View>
+            {count ? <Text style={styles.totalValue}>{money(total, e.currency)}</Text> : null}
           </View>
           <Button label="Continue" onPress={() => { void next(); }} disabled={count === 0} busy={busy} />
         </Container>
@@ -130,5 +139,6 @@ const styles = StyleSheet.create({
   tier: { flexDirection: 'row', alignItems: 'center', gap: space.lg, paddingVertical: space.lg },
   tierRule: { borderBottomWidth: 1, borderBottomColor: colors.border },
   bar: { backgroundColor: colors.surface, paddingTop: space.lg, borderTopLeftRadius: 26, borderTopRightRadius: 26, shadowColor: '#111018', shadowOpacity: 0.1, shadowRadius: 18, shadowOffset: { width: 0, height: -4 }, elevation: 12 },
-  total: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  total: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space.md },
+  totalValue: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, letterSpacing: -0.4, color: colors.text },
 });

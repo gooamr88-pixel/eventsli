@@ -28,10 +28,12 @@ const { fetchAll } = require('../utils/fetchAll');
  *     notification history; it names the event and nothing that opens a door.
  *     The QR stays in the app behind the session.
  *
- * Who an event's notice reaches: everyone holding a paid order for it — by
- * account, or by a verified account on the address they bought with as a
- * guest, which is exactly who `/tickets` shows the tickets to — plus, for a
- * cancellation or a move, everyone who saved it.
+ * Who an event's notice reaches: everyone holding a ticket for it — the buyer
+ * of a paid order (by account, or the verified account on the address they
+ * bought with as a guest) while they still hold one of its tickets, and
+ * whoever a ticket was transferred to; exactly who `/tickets` shows the
+ * tickets to (holdersOfEvents) — plus, for a cancellation or a move, everyone
+ * who saved it.
  * ─────────────────────────────────────────────────────────────────────────────
  */
 
@@ -143,7 +145,7 @@ async function deliver(items, { extra = null } = {}) {
       // eslint-disable-next-line no-await-in-loop
       const { data, error } = await supabase.from('user_notifications')
         .upsert(rows, { onConflict: 'user_id,dedupe_key', ignoreDuplicates: true })
-        .select('id, user_id, kind, title, body, event_id, order_id');
+        .select('id, user_id, kind, title, body, event_id, order_id, broadcast_id');
       if (error) throw new Error(error.message);
       created = created.concat(data || []);
     }
@@ -172,21 +174,35 @@ async function liveTokens(userIds) {
 
 /** One Expo message per (row, device). `data` is what a tap opens — ids only. */
 function buildMessages(rows, devices, extra = null) {
+  return planMessages(rows, devices, extra).messages;
+}
+
+/**
+ * The messages, and beside each (same order) the hand-written notification it
+ * belongs to, so a refusal in its push receipt can be counted against it.
+ */
+function planMessages(rows, devices, extra = null) {
   const byUser = new Map();
   for (const d of devices) byUser.set(d.user_id, [...(byUser.get(d.user_id) || []), d.token]);
   const messages = [];
+  const owners = [];
   for (const row of rows) {
     for (const to of byUser.get(row.user_id) || []) {
+      owners.push(row.broadcast_id || null);
       messages.push({
         to,
         title: row.title,
         body: row.body,
         sound: 'default',
+        // Android (2026-12-02): the channel the app creates (lib/push.ts), and
+        // delivered at once even while the phone sleeps. iOS ignores both.
+        channelId: 'default',
+        priority: 'high',
         data: { notificationId: row.id, kind: row.kind, eventId: row.event_id || null, orderId: row.order_id || null, ...(extra || {}) },
       });
     }
   }
-  return messages;
+  return { messages, owners };
 }
 
 /**
@@ -225,29 +241,139 @@ async function sendBatch(messages) {
 }
 
 async function push(rows, extra = null) {
-  if (!pushEnabled() || !rows?.length) return 0;
+  return (await pushDetailed(rows, extra)).sent;
+}
+
+/**
+ * Push, saying what happened: how many Expo accepted, the error codes it
+ * gave for the rest, whether a batch could not reach Expo at all, and
+ * whether pushing is switched off. "Send me a test" turns these into words.
+ */
+async function pushDetailed(rows, extra = null) {
+  if (!pushEnabled()) return { sent: 0, disabled: true, errors: [], unreachable: false };
+  if (!rows?.length) return { sent: 0, errors: [], unreachable: false };
   const devices = await liveTokens(rows.map((r) => r.user_id));
-  const messages = buildMessages(rows, devices, extra);
+  const { messages, owners } = planMessages(rows, devices, extra);
   let sent = 0;
+  let unreachable = false;
+  const errors = [];
   for (let i = 0; i < messages.length; i += PUSH_BATCH) {
     const batch = messages.slice(i, i + PUSH_BATCH);
+    const batchOwners = owners.slice(i, i + PUSH_BATCH);
     try {
       // eslint-disable-next-line no-await-in-loop
       const tickets = await sendBatch(batch);
       // Expo answers per message; only the ones it accepted count as sent
       // (a 200 can still carry DeviceNotRegistered for some phones).
       sent += (tickets || []).filter((t) => t?.status === 'ok').length;
+      for (const t of tickets || []) if (t?.status === 'error') errors.push(t.details?.error || 'Unknown');
       const dead = deadTokens(batch, tickets);
       if (dead.length) {
         // eslint-disable-next-line no-await-in-loop
         await supabase.from('push_devices').update({ disabled_at: new Date().toISOString() }).in('token', dead);
       }
+      // eslint-disable-next-line no-await-in-loop
+      await keepReceipts(batch, batchOwners, tickets);
     } catch (err) {
       // One failed batch is not a reason to skip the rest.
+      unreachable = true;
       logger.warn({ err: err.message, size: batch.length }, 'app push batch failed');
     }
   }
-  return sent;
+  return { sent, errors, unreachable };
+}
+
+// ─── Push receipts (review, 2026-12-03) ────────────────────────────────────
+//
+// Expo's answer to a send only says it ACCEPTED a message. Whether Apple or
+// Google then delivered it comes later, in a receipt (ready after a few
+// minutes, kept for a day). Without reading them, "Phones" counted messages
+// that never arrived, and a phone whose app was deleted kept its token —
+// Apple often says so only in the receipt.
+
+const EXPO_RECEIPTS_URL = 'https://exp.host/--/api/v2/push/getReceipts';
+/** Receipts are read this long after the send (Expo: usually ready within 15 minutes). */
+const RECEIPT_WAIT_MS = 15 * 60_000;
+/** Expo keeps receipts a day; a ticket older than this has nothing left to read. */
+const RECEIPT_KEEP_MS = 24 * 3_600_000;
+/** Expo answers at most 1,000 ids per request. */
+const RECEIPT_BATCH = 1000;
+
+/** Remember each accepted message's ticket, to read its receipt later. Best-effort. */
+async function keepReceipts(batch, owners, tickets) {
+  const rows = [];
+  (tickets || []).forEach((t, i) => {
+    if (t?.status === 'ok' && t.id && batch[i]) rows.push({ ticket_id: String(t.id), token: batch[i].to, broadcast_id: owners[i] || null });
+  });
+  if (!rows.length) return;
+  const { error } = await supabase.from('push_receipts').upsert(rows, { onConflict: 'ticket_id', ignoreDuplicates: true });
+  if (error) logger.warn({ err: error.message, count: rows.length }, 'push receipts not kept');
+}
+
+async function fetchReceipts(ids) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), PUSH_TIMEOUT_MS);
+  try {
+    const res = await fetch(EXPO_RECEIPTS_URL, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        ...(process.env.EXPO_ACCESS_TOKEN ? { Authorization: `Bearer ${process.env.EXPO_ACCESS_TOKEN}` } : {}),
+      },
+      body: JSON.stringify({ ids }),
+      signal: controller.signal,
+    });
+    const json = await res.json().catch(() => null);
+    if (!res.ok) throw new Error(`Expo receipts answered ${res.status}`);
+    return json?.data || {};
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * The scheduler's job: read the receipts that are due. A refusal retires a
+ * dead token (DeviceNotRegistered) and is counted against its notification
+ * (`push_failed`, which the results subtract from "Phones"). Read receipts
+ * are deleted; ones Expo never produced are dropped after a day.
+ */
+async function checkReceipts(now = new Date()) {
+  const due = new Date(now.getTime() - RECEIPT_WAIT_MS).toISOString();
+  const { data, error } = await supabase.from('push_receipts')
+    .select('ticket_id, token, broadcast_id').lt('created_at', due).order('created_at').limit(RECEIPT_BATCH);
+  if (error) throw new Error(error.message);
+  const rows = data || [];
+  let refused = 0;
+  if (rows.length) {
+    const receipts = await fetchReceipts(rows.map((r) => r.ticket_id));
+    const read = [];
+    const dead = new Set();
+    const failedBy = new Map();
+    for (const r of rows) {
+      const receipt = receipts[r.ticket_id];
+      if (!receipt) continue; // not ready yet; kept until it is, or a day has passed
+      read.push(r.ticket_id);
+      if (receipt.status !== 'error') continue;
+      refused += 1;
+      if (receipt.details?.error === 'DeviceNotRegistered') dead.add(r.token);
+      if (r.broadcast_id) failedBy.set(r.broadcast_id, (failedBy.get(r.broadcast_id) || 0) + 1);
+    }
+    if (dead.size) {
+      await supabase.from('push_devices').update({ disabled_at: now.toISOString() }).in('token', [...dead]).is('disabled_at', null);
+    }
+    // Only this job writes push_failed, and it runs under a leader lock.
+    for (const [id, n] of failedBy) {
+      // eslint-disable-next-line no-await-in-loop
+      const { data: b } = await supabase.from('app_broadcasts').select('push_failed').eq('id', id).maybeSingle();
+      // eslint-disable-next-line no-await-in-loop
+      if (b) await supabase.from('app_broadcasts').update({ push_failed: (Number(b.push_failed) || 0) + n }).eq('id', id);
+    }
+    if (read.length) await supabase.from('push_receipts').delete().in('ticket_id', read);
+  }
+  await supabase.from('push_receipts').delete().lt('created_at', new Date(now.getTime() - RECEIPT_KEEP_MS).toISOString());
+  if (refused) logger.info({ refused, read: rows.length }, 'push receipts: refusals recorded');
+  return refused;
 }
 
 // ─── Who hears about an event ──────────────────────────────────────────────
@@ -266,15 +392,56 @@ async function accountsByEmail(emails) {
   return ids;
 }
 
-async function ticketHolders(eventId) {
-  const orders = await fetchAll((r, first) => supabase.from('orders')
-    .select('id, user_id, guest_email', first ? { count: 'exact' } : undefined)
-    .eq('event_id', eventId).eq('status', 'paid').order('id').range(r.from, r.to), { what: 'orders' });
-  const ids = new Set(orders.map((o) => o.user_id).filter(Boolean));
-  const guests = orders.filter((o) => !o.user_id).map((o) => o.guest_email);
-  for (const id of await accountsByEmail(guests)) ids.add(id);
+/**
+ * WHO HOLDS TICKETS for these events: the people going, not only the people
+ * who paid (review, 2026-12-03).
+ *
+ *   · Someone a ticket was TRANSFERRED to (transfer_count > 0; the ticket's
+ *     address is theirs) is a holder — by the verified account on that
+ *     address, exactly as `/tickets` shows them the ticket (ticketService
+ *     receivedBy).
+ *   · A buyer is a holder while they still hold at least one ticket of the
+ *     order. One who gave every ticket away no longer hears about the event.
+ *   · Only paid orders, and only tickets still good at the door.
+ */
+async function holdersOfEvents(eventIds) {
+  const list = [...new Set(eventIds || [])].filter(Boolean);
+  const ids = new Set();
+  const emails = [];
+  for (let i = 0; i < list.length; i += LOOKUP_BATCH) {
+    const chunk = list.slice(i, i + LOOKUP_BATCH);
+    // eslint-disable-next-line no-await-in-loop
+    const orders = await fetchAll((r, first) => supabase.from('orders')
+      .select('id, user_id, guest_email', first ? { count: 'exact' } : undefined)
+      .in('event_id', chunk).eq('status', 'paid').order('id').range(r.from, r.to), { what: 'orders' });
+    if (!orders.length) continue;
+    // eslint-disable-next-line no-await-in-loop
+    const tickets = await fetchAll((r, first) => supabase.from('tickets')
+      .select('id, order_id, transfer_count, attendee_email', first ? { count: 'exact' } : undefined)
+      .in('event_id', chunk).in('status', ['valid', 'scanned']).order('id').range(r.from, r.to), { what: 'tickets' });
+    const paid = new Set(orders.map((o) => o.id));
+    const withTickets = new Set();
+    const stillHeld = new Set();
+    for (const t of tickets) {
+      if (!paid.has(t.order_id)) continue;
+      withTickets.add(t.order_id);
+      if (Number(t.transfer_count) > 0) {
+        if (t.attendee_email) emails.push(t.attendee_email);
+      } else {
+        stillHeld.add(t.order_id);
+      }
+    }
+    for (const o of orders) {
+      if (withTickets.has(o.id) && !stillHeld.has(o.id)) continue; // gave every ticket away
+      if (o.user_id) ids.add(o.user_id);
+      else if (o.guest_email) emails.push(o.guest_email);
+    }
+  }
+  for (const id of await accountsByEmail(emails)) ids.add(id);
   return ids;
 }
+
+const ticketHolders = (eventId) => holdersOfEvents([eventId]);
 
 async function savers(eventId) {
   const rows = await fetchAll((r, first) => supabase.from('saved_events')
@@ -409,9 +576,16 @@ module.exports = {
   record,
   deliver,
   // Push without an inbox row: "Send me a test" (services/appBroadcasts.js).
-  pushOnly: (rows, extra) => push(rows, extra).catch((err) => { logger.warn({ err: err.message }, 'test push failed'); return 0; }),
+  // Says why nothing went out, so the test can tell the sender.
+  pushOnly: (rows, extra) => pushDetailed(rows, extra).catch((err) => {
+    logger.warn({ err: err.message }, 'test push failed');
+    return { sent: 0, errors: [], unreachable: true };
+  }),
+  // The scheduler's push-receipts job.
+  checkReceipts,
   // Who hears about an event — services/appBroadcasts.js uses the same rules.
   ticketHolders,
+  holdersOfEvents,
   savers,
   accountsByEmail,
   // Pure, for tests.

@@ -2,7 +2,7 @@ import * as Device from 'expo-device';
 import { router } from 'expo-router';
 import * as WebBrowser from 'expo-web-browser';
 import { useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, View, type TextInputInstance } from 'react-native';
 
 import { ApiError, messageFor } from '@/api/client';
 import { login, resendVerification } from '@/api/endpoints';
@@ -12,6 +12,7 @@ import { Header } from '@/ui/bits';
 import { Button } from '@/ui/Button';
 import { Field } from '@/ui/Field';
 import { Logo } from '@/ui/Logo';
+import { SwitchLine } from '@/ui/SwitchLine';
 import { Text } from '@/ui/Text';
 import { colors, space } from '@/ui/theme';
 
@@ -76,26 +77,30 @@ export default function SignIn() {
           textContentType="emailAddress"
           returnKeyType="next"
           onSubmitEditing={() => passwordRef.current?.focus()}
+          placeholder="you@example.com"
         />
-        <Field
-          ref={passwordRef}
-          label="Password"
-          icon="lock"
-          secret
-          value={password}
-          onChangeText={setPassword}
-          autoComplete="current-password"
-          textContentType="password"
-          returnKeyType="go"
-          onSubmitEditing={() => { void submit(); }}
-          error={error}
-        />
-        <Button label="Sign In" onPress={() => { void submit(); }} busy={busy} />
-        <Button label="Forgot password?" variant="ghost" onPress={() => { void WebBrowser.openBrowserAsync(FORGOT_URL); }} />
-        <View style={styles.switch}>
-          <Text variant="small" color={colors.muted}>New to Eventsli?</Text>
-          <Button label="Create an account" variant="ghost" onPress={() => router.replace('/sign-up')} />
+        <View>
+          <Field
+            ref={passwordRef}
+            label="Password"
+            icon="lock"
+            secret
+            value={password}
+            onChangeText={setPassword}
+            autoComplete="current-password"
+            textContentType="password"
+            returnKeyType="go"
+            onSubmitEditing={() => { void submit(); }}
+            placeholder="Your password"
+            error={error}
+          />
+          {/* Right under the box it is about (2026-12-02), not a big link far below. */}
+          <Pressable accessibilityRole="link" onPress={() => { void WebBrowser.openBrowserAsync(FORGOT_URL); }} style={styles.forgot} hitSlop={6}>
+            <Text variant="small" weight="semibold" color={colors.accent}>Forgot password?</Text>
+          </Pressable>
         </View>
+        <Button label="Sign In" onPress={() => { void submit(); }} busy={busy} />
+        <SwitchLine question="New to Eventsli?" action="Create an account" onPress={() => router.replace('/sign-up')} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -104,5 +109,5 @@ export default function SignIn() {
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.surface },
   body: { padding: space.xl, gap: space.lg },
-  switch: { alignItems: 'center' },
+  forgot: { alignSelf: 'flex-end', minHeight: 44, justifyContent: 'center' },
 });

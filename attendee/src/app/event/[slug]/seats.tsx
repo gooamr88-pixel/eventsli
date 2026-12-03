@@ -22,7 +22,7 @@ import { Icon } from '@/ui/Icon';
 import { Container } from '@/ui/layout';
 import { haptic, Skeleton } from '@/ui/motion';
 import { Text } from '@/ui/Text';
-import { colors, space } from '@/ui/theme';
+import { colors, fonts, space } from '@/ui/theme';
 
 /**
  * THE SEATING MAP — the mockup's sixth frame: the venue's name in a grey
@@ -207,9 +207,10 @@ export default function Seats() {
       />
 
       <Container style={{ flex: 1 }}>
+        {/* The venue as a quiet line, not a second title (2026-12-02). */}
         <View style={styles.venue}>
-          <Icon name="pin" size={18} color={colors.accent} />
-          <Text variant="title" numberOfLines={1} style={{ flexShrink: 1 }}>{venue || data.event.title}</Text>
+          <Icon name="pin" size={15} color={colors.accent} />
+          <Text variant="small" weight="semibold" color={colors.muted} numberOfLines={1} style={{ flexShrink: 1 }}>{venue || data.event.title}</Text>
         </View>
 
         <View style={{ flex: 1 }}>
@@ -247,9 +248,11 @@ export default function Seats() {
             const on = focus === t.id;
             return (
               <Pressable key={t.id} accessibilityRole="button" accessibilityState={{ selected: on }} accessibilityLabel={`${t.name}, ${money(t.priceCents, currency)}. Show only these seats`}
-                onPress={() => { haptic.select(); setFocus(on ? null : t.id); }} style={[styles.legendItem, focus && !on && { opacity: 0.4 }]} hitSlop={6}>
+                onPress={() => { haptic.select(); setFocus(on ? null : t.id); }} style={[styles.legendItem, on && styles.legendOn, focus && !on && { opacity: 0.45 }]} hitSlop={4}>
                 <View style={[styles.legendDot, { backgroundColor: colourOf(t.id) }]} />
-                <Text variant="small" weight={on ? 'bold' : 'medium'}>{t.name}</Text>
+                {/* The price beside the name: what a colour costs is the question the legend answers. */}
+                <Text variant="small" weight="semibold">{t.name}</Text>
+                <Text variant="small" color={colors.muted}>{money(t.priceCents, currency)}</Text>
               </Pressable>
             );
           })}
@@ -258,12 +261,16 @@ export default function Seats() {
 
       <View style={[styles.bar, { paddingBottom: insets.bottom + space.md }]}>
         <Container style={{ gap: space.md }}>
-          <Text variant="label" weight="bold">Selected Seats</Text>
+          {/* What is chosen on the left, its price big on the right — "Selected
+              Seats" as a heading over an empty line said nothing (2026-12-02). */}
           <View style={styles.sumRow}>
-            <Text variant="label" weight="bold" style={{ flex: 1 }} numberOfLines={1} accessibilityLiveRegion="polite">
-              {nothing ? <Text variant="label" color={colors.muted}>Tap a seat to choose it</Text> : summary}
-            </Text>
-            {!nothing ? <Text variant="label" weight="bold">{money(total, currency)}</Text> : null}
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text variant="overline" color={colors.muted}>{nothing ? 'NO SEATS YET' : 'YOUR SEATS'}</Text>
+              <Text variant="label" weight="semibold" numberOfLines={2} accessibilityLiveRegion="polite" color={nothing ? colors.muted : colors.text}>
+                {nothing ? 'Tap a seat on the map' : summary}
+              </Text>
+            </View>
+            {!nothing ? <Text style={styles.total}>{money(total, currency)}</Text> : null}
           </View>
           {error ? (
             <Animated.View entering={FadeIn.duration(150)}>
@@ -295,11 +302,14 @@ export default function Seats() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  venue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space.sm, minHeight: 44, marginBottom: space.xs },
-  map: { flex: 1, borderRadius: 16, backgroundColor: colors.white },
-  legend: { flexGrow: 1, justifyContent: 'center', gap: space.xl, paddingVertical: space.md },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44 },
-  legendDot: { width: 13, height: 13, borderRadius: 7 },
+  venue: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, minHeight: 32, marginBottom: space.sm },
+  // Framed, on the organizer's own floor colour (SeatMapView paints it).
+  map: { flex: 1, borderRadius: 20, borderWidth: 1, borderColor: colors.border, overflow: 'hidden' },
+  legend: { flexGrow: 1, justifyContent: 'center', gap: space.sm, paddingVertical: space.md },
+  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  legendOn: { borderColor: colors.text, borderWidth: 1.5 },
+  legendDot: { width: 12, height: 12, borderRadius: 6 },
+  total: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, letterSpacing: -0.4, color: colors.text },
   bar: { backgroundColor: colors.surface, paddingTop: space.lg, borderTopLeftRadius: 26, borderTopRightRadius: 26, shadowColor: '#111018', shadowOpacity: 0.1, shadowRadius: 18, shadowOffset: { width: 0, height: -4 }, elevation: 12 },
   sumRow: { flexDirection: 'row', alignItems: 'center', gap: space.md },
 });

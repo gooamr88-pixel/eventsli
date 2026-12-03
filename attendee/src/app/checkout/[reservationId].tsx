@@ -13,7 +13,7 @@ import type { Breakdown, Quote } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
 import { watchForReturn } from '@/lib/browserReturn';
 import { useNow } from '@/lib/countdown';
-import { countdown, eventWhen, money, price } from '@/lib/format';
+import { countdown, eventDay, listedTime, money, price } from '@/lib/format';
 import { resultPolling, useReservation } from '@/lib/reservation';
 import { Card, Empty, Failed, Header, Section, Stepper } from '@/ui/bits';
 import { Button } from '@/ui/Button';
@@ -247,24 +247,31 @@ export default function Checkout() {
               <Cover uri={qd.event.coverUrl} title={qd.event.title} style={styles.thumb} />
               <View style={{ flex: 1, gap: 2 }}>
                 <Text variant="title" numberOfLines={2}>{qd.event.title}</Text>
-                <Text variant="small">{eventWhen(qd.event.startsAt, qd.event.timezone)}</Text>
+                <Text variant="small" color={colors.muted}>{[eventDay(qd.event.startsAt, qd.event.timezone), listedTime(qd.event.startsAt, qd.event.timezone)].filter(Boolean).join(' · ')}</Text>
+                {qd.event.venue ? <Text variant="small" color={colors.muted} numberOfLines={1}>{qd.event.venue}</Text> : null}
               </View>
             </View>
+            {/* What is being bought, full width under a small label — the old
+                80pt label column squeezed it into a narrow strip (2026-12-02). */}
             {seatsText ? (
-              <View style={[styles.row, styles.rule]}>
-                <Text variant="label" weight="bold" style={styles.rowKey}>{hold.tableLabel ? 'Table' : seatsText.includes('Row') || seatsText.includes('Seat') ? 'Seats' : qd.admits > 1 ? 'Tickets' : 'Ticket'}</Text>
-                <Text variant="small" style={{ flex: 1 }}>{seatsText}{qd.admits > 1 ? `\n(${qd.admits} tickets)` : ''}</Text>
+              <View style={[styles.what, styles.rule]}>
+                <Text variant="overline" color={colors.muted}>{hold.tableLabel ? 'TABLE' : seatsText.includes('Row') || seatsText.includes('Seat') ? 'SEATS' : qd.admits > 1 ? 'TICKETS' : 'TICKET'}</Text>
+                <Text variant="label" weight="semibold">{seatsText}</Text>
+                {qd.admits > 1 ? <Text variant="small" color={colors.muted}>{qd.admits} tickets</Text> : null}
               </View>
             ) : null}
-            {qd.lines.map((l) => (
-              <View key={l.label} style={[styles.row, styles.rule]}>
-                <Text variant="label" weight="semibold" style={{ flex: 1 }} color={l.amountCents < 0 ? colors.success : colors.text}>{l.label === 'Tickets' ? 'Subtotal' : l.label}</Text>
-                <Text variant="small" weight="semibold" color={l.amountCents < 0 ? colors.success : colors.text}>{money(l.amountCents, qd.currency)}</Text>
-              </View>
-            ))}
-            <View style={styles.row}>
+            {/* The sums: quiet lines, then the Total set apart by a heavier rule. */}
+            <View style={{ paddingTop: space.sm }}>
+              {qd.lines.map((l) => (
+                <View key={l.label} style={styles.line}>
+                  <Text variant="small" style={{ flex: 1 }} color={l.amountCents < 0 ? colors.success : colors.muted}>{l.label === 'Tickets' ? 'Subtotal' : l.label}</Text>
+                  <Text variant="small" weight="semibold" color={l.amountCents < 0 ? colors.success : colors.text}>{money(l.amountCents, qd.currency)}</Text>
+                </View>
+              ))}
+            </View>
+            <View style={styles.totalRow}>
               <Text variant="title" style={{ flex: 1 }}>Total</Text>
-              <Text variant="title">{free ? 'Free' : money(qd.totalCents, qd.currency)}</Text>
+              <Text style={styles.totalValue}>{free ? 'Free' : money(qd.totalCents, qd.currency)}</Text>
             </View>
             </Card>
           </View>
@@ -304,30 +311,45 @@ export default function Checkout() {
             <Section bar title="Your Details" />
             <Card style={{ gap: space.md }}>
             <Field label={free ? 'First name' : 'Full name'} value={name} onChangeText={setName} autoComplete="name" textContentType="name" />
-            {!token ? <Field label={free ? 'Email (optional)' : 'Email for your tickets'} value={email} onChangeText={setEmail} autoCapitalize="none" keyboardType="email-address" autoComplete="email" /> : null}
+            {/* Always shown (owner, 2026-12-02: "where email?"). Signed in, it
+                starts as the account's email; the API sends the tickets to the
+                one written here and still files the order under the account. */}
+            <Field
+              label={free && !token ? 'Email (optional)' : 'Email for your tickets'}
+              value={email}
+              onChangeText={setEmail}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              autoComplete="email"
+            />
+            {token ? <Text variant="caption" color={colors.muted} style={{ marginTop: -space.xs }}>Your tickets also stay in My Tickets.</Text> : null}
             <Field label="Phone (optional)" value={phone} onChangeText={setPhone} keyboardType="phone-pad" autoComplete="tel" textContentType="telephoneNumber" />
             </Card>
           </View>
 
           {slots.length ? (
-            <View style={{ gap: space.md }}>
-              <View style={{ gap: 2 }}>
-                <Section bar title="Ticket Holders" style={{ marginBottom: 2 }} />
-                <Text variant="small" color={colors.muted}>{holderFull ? 'First and last name for every ticket.' : holderRequired ? 'A first name for every ticket.' : 'Optional — printed on each ticket.'}</Text>
-              </View>
-              {slots.map((s, i) => {
-                const h = holders[s.key] ?? { firstName: i === 0 ? name.trim().split(/\s+/)[0] ?? '' : '', lastName: '' };
-                const set = (patch: Partial<typeof h>) => setHolders((prev) => ({ ...prev, [s.key]: { ...h, ...patch } }));
-                return (
-                  <View key={s.key} style={{ gap: space.sm }}>
-                    <Text variant="small" weight="bold">{i + 1}. {[s.tierName, s.place].filter(Boolean).join(' · ') || s.title}</Text>
-                    <View style={styles.pair}>
-                      <View style={{ flex: 1 }}><Field label="First name" value={h.firstName} onChangeText={(v) => set({ firstName: v })} /></View>
-                      <View style={{ flex: 1 }}><Field label="Last name" value={h.lastName} onChangeText={(v) => set({ lastName: v })} /></View>
+            <View>
+              <Section title="Ticket Holders" style={{ marginBottom: 2 }} />
+              <Text variant="small" color={colors.muted} style={{ marginBottom: space.md }}>{holderFull ? 'First and last name for every ticket.' : holderRequired ? 'A first name for every ticket.' : 'Optional — printed on each ticket.'}</Text>
+              {/* In a card like every other part of checkout (2026-12-02). */}
+              <Card style={{ gap: space.lg }}>
+                {slots.map((s, i) => {
+                  const h = holders[s.key] ?? { firstName: i === 0 ? name.trim().split(/\s+/)[0] ?? '' : '', lastName: '' };
+                  const set = (patch: Partial<typeof h>) => setHolders((prev) => ({ ...prev, [s.key]: { ...h, ...patch } }));
+                  return (
+                    <View key={s.key} style={[{ gap: space.sm }, i > 0 && styles.slotRule]}>
+                      <View style={styles.slotHead}>
+                        <View style={styles.slotNum}><Text variant="caption" weight="bold" color={colors.onHighlight}>{i + 1}</Text></View>
+                        <Text variant="small" weight="semibold" style={{ flex: 1 }}>{[s.tierName, s.place].filter(Boolean).join(' · ') || s.title}</Text>
+                      </View>
+                      <View style={styles.pair}>
+                        <View style={{ flex: 1 }}><Field label="First name" value={h.firstName} onChangeText={(v) => set({ firstName: v })} /></View>
+                        <View style={{ flex: 1 }}><Field label="Last name" value={h.lastName} onChangeText={(v) => set({ lastName: v })} /></View>
+                      </View>
                     </View>
-                  </View>
-                );
-              })}
+                  );
+                })}
+              </Card>
             </View>
           ) : null}
 
@@ -348,6 +370,8 @@ export default function Checkout() {
             </View>
           ) : null}
 
+          {/* The policies and the signature, together in one card at the end. */}
+          <Card style={{ gap: space.sm, paddingVertical: space.sm }}>
           {qd.policies?.length ? (
             <View>
               {qd.policies.map((p) => <Policy key={p.id} title={p.title} body={p.body} />)}
@@ -371,6 +395,7 @@ export default function Checkout() {
               {' '}and sign this order as <Text variant="small" weight="bold">{name.trim() || 'my full name'}</Text>.
             </Text>
           </Pressable>
+          </Card>
 
           {error ? <Text variant="small" weight="semibold" color={colors.accent} accessibilityLiveRegion="assertive">{error}</Text> : null}
         </Container>
@@ -386,7 +411,7 @@ export default function Checkout() {
             </Text>
           </View>
           <Button
-            label={stage === 'confirming' ? 'Confirming payment…' : free ? 'Get My Tickets' : 'Pay Now'}
+            label={stage === 'confirming' ? 'Confirming payment…' : free ? 'Get My Tickets' : `Pay ${money(qd.totalCents, qd.currency)}`}
             onPress={() => { void pay(); }}
             busy={stage !== 'idle'}
             disabled={left <= 0 || addonBusy}
@@ -494,7 +519,13 @@ const styles = StyleSheet.create({
   thumb: { width: 76, height: 76, borderRadius: 12 },
   row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
   rule: { borderBottomWidth: hair, borderBottomColor: colors.border },
-  rowKey: { width: 80 },
+  what: { gap: 2, paddingVertical: space.md },
+  line: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: 6 },
+  totalRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginTop: space.sm, paddingTop: space.md, paddingBottom: space.xs, borderTopWidth: 1.5, borderTopColor: colors.text },
+  totalValue: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, letterSpacing: -0.5, color: colors.text },
+  slotRule: { paddingTop: space.lg, borderTopWidth: hair, borderTopColor: colors.border },
+  slotHead: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  slotNum: { width: 22, height: 22, borderRadius: 11, backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center' },
   pair: { flexDirection: 'row', gap: space.sm },
   hosts: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   host: { paddingHorizontal: space.lg, minHeight: 44, borderRadius: 999, backgroundColor: colors.bgSunken, justifyContent: 'center' },

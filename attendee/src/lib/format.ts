@@ -40,6 +40,27 @@ export function eventWhen(iso: string | null | undefined, timeZone?: string | nu
   return `${eventDate(iso, timeZone)} • ${eventTime(iso, timeZone)}`;
 }
 
+/** "Friday, Dec 11, 2026" — the event page's date line. */
+export function eventLongDay(iso: string | null | undefined, timeZone?: string | null): string {
+  if (!iso) return '';
+  return safe(() => new Date(iso).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric', year: 'numeric', ...zone(timeZone) }));
+}
+
+/**
+ * The hours under it: "9:00 PM – 2:00 AM" when it ends within a day (a night
+ * out reads as one evening), "9:00 PM · until Sat, Dec 13" when it runs
+ * longer, "9:00 PM" with no end. Empty when no time was entered (midnight,
+ * see listedTime).
+ */
+export function eventHours(startsAt: string | null | undefined, endsAt: string | null | undefined, timeZone?: string | null): string {
+  const start = listedTime(startsAt, timeZone);
+  if (!start) return '';
+  if (!endsAt) return start;
+  const span = Date.parse(endsAt) - Date.parse(startsAt as string);
+  if (!(span > 0)) return start;
+  return span <= 24 * 3_600_000 ? `${start} – ${eventTime(endsAt, timeZone)}` : `${start} · until ${eventDay(endsAt, timeZone)}`;
+}
+
 /** "Sat, Nov 20" — the short form on cards. */
 export function eventDay(iso: string | null | undefined, timeZone?: string | null): string {
   if (!iso) return '';

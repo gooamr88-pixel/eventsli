@@ -17,6 +17,10 @@ expo-env.d.ts
 *.p12
 *.key
 *.mobileprovision
+# Firebase (Android push): handed to EAS as a file variable, never committed
+google-services.json
+# The Firebase service-account key: uploaded to Expo, never kept here
+*firebase-adminsdk*.json
 
 # Metro
 .metro-health-check*

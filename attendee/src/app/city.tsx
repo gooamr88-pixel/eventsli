@@ -1,14 +1,14 @@
 import { useQuery } from '@tanstack/react-query';
 import { router } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, Pressable, StyleSheet, TextInput, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 
 import { messageFor } from '@/api/client';
 import { cities, eventsNear } from '@/api/endpoints';
 import { approximatePosition } from '@/lib/location';
 import { useSession } from '@/auth/session';
 import { Failed, Header } from '@/ui/bits';
-import { Icon } from '@/ui/Icon';
+import { Icon, type IconName } from '@/ui/Icon';
 import { Container } from '@/ui/layout';
 import { haptic, RowSkeleton } from '@/ui/motion';
 import { Text } from '@/ui/Text';
@@ -38,7 +38,8 @@ export default function CityPicker() {
     setLocating(true);
     try {
       const p = await approximatePosition();
-      if (p === 'denied') { setLocNote('Location is off for Eventsli. Turn it on in Settings.'); return; }
+      if (p === 'denied') { setLocNote('Location is off for Eventsli. Turn it on in Settings, or choose a city below.'); return; }
+      if (p === 'off') { setLocNote('Your phone’s location is off. Choose a city below instead.'); return; }
       if (!p) { setLocNote('We could not find where you are just now. Try again.'); return; }
       const answer = await eventsNear(p.lat, p.lng);
       // Only a city actually near: on a phone in Cairo the "nearest" city with
@@ -57,72 +58,94 @@ export default function CityPicker() {
   }
 
   const needle = text.trim().toLowerCase();
-  const matches = (list.data ?? []).filter((c) => !needle || c.city.toLowerCase().includes(needle) || c.country.toLowerCase().includes(needle));
+  // City names only. The `country` the API sends with a city is the events'
+  // MARKET (the currency they sell in), not where the city is — written out
+  // it read "Sydney, Canada" and "Highland, Canada" (2026-12-02). So it is
+  // neither shown nor searched.
+  const matches = (list.data ?? []).filter((c) => !needle || c.city.toLowerCase().includes(needle));
 
+  // Grouped cards as in Settings (2026-12-02): the two quick choices first,
+  // then the cities — busiest first — each with how much is on.
   return (
     <View style={styles.root}>
       <Header title="Choose a city" backIcon="close" />
-      <Container style={{ paddingVertical: space.md }}>
-        <View style={styles.search}>
-          <Icon name="search" size={20} color={colors.muted} />
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            placeholder="Search cities"
-            placeholderTextColor={colors.placeholder}
-            style={styles.input}
-            accessibilityLabel="Search cities"
-            autoCorrect={false}
-            maxFontSizeMultiplier={1.4}
-          />
-        </View>
-        <Pressable accessibilityRole="button" accessibilityState={{ busy: locating }} onPress={() => { void locateMe(); }} style={({ pressed }) => [styles.mine, pressed && { opacity: 0.7 }]}>
-          <View style={[styles.icon, { backgroundColor: colors.accent }]}><Icon name="locate" size={20} color={colors.white} strokeWidth={2.2} /></View>
-          <View style={{ flex: 1 }}>
-            <Text variant="label" weight="bold" color={colors.accent}>{locating ? 'Finding you…' : 'Use my current location'}</Text>
-            <Text variant="caption" color={colors.muted}>The nearest city with events</Text>
+      <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false}>
+        <Container style={{ gap: space.xl, paddingTop: space.sm }}>
+          <View style={styles.search}>
+            <Icon name="search" size={20} color={colors.muted} />
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              placeholder="Search cities"
+              placeholderTextColor={colors.placeholder}
+              style={styles.input}
+              accessibilityLabel="Search cities"
+              autoCorrect={false}
+              maxFontSizeMultiplier={1.4}
+            />
           </View>
-        </Pressable>
-        {locNote ? <Text variant="small" color={colors.warning}>{locNote}</Text> : null}
-      </Container>
-      {list.isLoading ? (
-        <Container style={{ gap: space.sm }}>{[0, 1, 2, 3].map((i) => <RowSkeleton key={i} />)}</Container>
-      ) : list.isError ? (
-        <Failed message={messageFor(list.error)} onRetry={() => { void list.refetch(); }} />
-      ) : (
-        <FlatList
-          data={needle ? matches : [null, ...matches]}
-          keyExtractor={(c) => (c ? `${c.city}|${c.country}` : 'everywhere')}
-          contentContainerStyle={{ paddingBottom: space.xxl }}
-          keyboardShouldPersistTaps="handled"
-          renderItem={({ item }) => {
-            const selected = item ? current?.city === item.city && current?.country === item.country : !current;
-            return (
-              <Container>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected }}
-                  onPress={() => choose(item ? { city: item.city, country: item.country } : null)}
-                  style={({ pressed }) => [styles.row, selected && styles.rowOn, pressed && { backgroundColor: colors.bgSunken }]}
-                >
-                  <View style={[styles.icon, selected && { backgroundColor: colors.accent }]}>
-                    <Icon name={item ? 'pin' : 'globe'} size={20} color={selected ? colors.white : colors.accent} />
+
+          {!needle ? (
+            <View style={{ gap: space.sm }}>
+              <View style={styles.card}>
+                <CityRow icon="locate" title={locating ? 'Finding you…' : 'Use my current location'} sub="The nearest city with events" tone="accent"
+                  onPress={() => { void locateMe(); }} busy={locating} />
+                <View style={styles.line} />
+                <CityRow icon="globe" title="Everywhere" sub="Every city on Eventsli" selected={!current} onPress={() => choose(null)} />
+              </View>
+              {locNote ? <Text variant="small" color={colors.warning} accessibilityLiveRegion="polite">{locNote}</Text> : null}
+            </View>
+          ) : null}
+
+          {list.isLoading ? (
+            <View style={{ gap: space.sm }}>{[0, 1, 2, 3].map((i) => <RowSkeleton key={i} />)}</View>
+          ) : list.isError ? (
+            <Failed message={messageFor(list.error)} onRetry={() => { void list.refetch(); }} />
+          ) : matches.length ? (
+            <View>
+              <Text variant="overline" color={colors.muted} style={styles.groupTitle} accessibilityRole="header">{needle ? 'MATCHES' : 'CITIES WITH EVENTS'}</Text>
+              <View style={styles.card}>
+                {[...matches].sort((a, b) => b.events - a.events).map((c, i) => (
+                  <View key={`${c.city}|${c.country}`}>
+                    {i > 0 ? <View style={styles.line} /> : null}
+                    <CityRow
+                      icon="pin"
+                      title={c.city}
+                      sub={`${c.events} ${c.events === 1 ? 'event' : 'events'} on`}
+                      selected={current?.city === c.city && current?.country === c.country}
+                      onPress={() => choose({ city: c.city, country: c.country })}
+                    />
                   </View>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="label" weight="semibold">{item ? item.city : 'Everywhere'}</Text>
-                    <Text variant="caption" color={colors.muted}>
-                      {item ? `${item.country} · ${item.events} event${item.events === 1 ? '' : 's'}` : 'Every city on Eventsli'}
-                    </Text>
-                  </View>
-                  {selected ? <Icon name="check" size={20} color={colors.accent} strokeWidth={2.4} /> : null}
-                </Pressable>
-              </Container>
-            );
-          }}
-          ListEmptyComponent={<Text variant="body" color={colors.muted} align="center" style={{ padding: space.xl }}>No city matches “{text.trim()}”.</Text>}
-        />
-      )}
+                ))}
+              </View>
+            </View>
+          ) : (
+            <Text variant="body" color={colors.muted} align="center" style={{ padding: space.xl }}>No city matches “{text.trim()}”.</Text>
+          )}
+        </Container>
+      </ScrollView>
     </View>
+  );
+}
+
+/** One row: the tinted square, the name and a quiet line, the event count, a tick when chosen. */
+function CityRow({ icon, title, sub, count, selected = false, tone, onPress, busy = false }: {
+  icon: IconName; title: string; sub: string; count?: number; selected?: boolean; tone?: 'accent'; onPress: () => void; busy?: boolean;
+}) {
+  const label = [title, sub, count ? `${count} ${count === 1 ? 'event' : 'events'}` : null].filter(Boolean).join(', ');
+  return (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ selected, busy }} onPress={onPress}
+      style={({ pressed }) => [styles.row, pressed && { opacity: 0.6 }]}>
+      <View style={[styles.icon, (selected || tone === 'accent') && { backgroundColor: colors.accent }]}>
+        <Icon name={icon} size={19} color={selected || tone === 'accent' ? colors.white : colors.text} strokeWidth={2} />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Text variant="label" weight="semibold" color={tone === 'accent' ? colors.accent : colors.text}>{title}</Text>
+        <Text variant="caption" color={colors.muted}>{sub}</Text>
+      </View>
+      {count ? <Text variant="small" weight="semibold" color={colors.muted}>{count} {count === 1 ? 'event' : 'events'}</Text> : null}
+      {selected ? <Icon name="check" size={20} color={colors.accent} strokeWidth={2.4} /> : null}
+    </Pressable>
   );
 }
 
@@ -133,8 +156,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.lg, borderRadius: radius.pill, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border,
   },
   input: { flex: 1, fontFamily: fonts.regular, fontSize: 16, color: colors.text, paddingVertical: space.sm },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.md, borderRadius: radius.lg, marginBottom: space.xs },
-  mine: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingHorizontal: space.md, paddingVertical: space.md, marginTop: space.sm },
-  rowOn: { backgroundColor: colors.coral50 },
-  icon: { width: 42, height: 42, borderRadius: 21, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
+  card: { paddingHorizontal: space.lg, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  line: { height: StyleSheet.hairlineWidth * 2, marginLeft: 36 + space.md, backgroundColor: colors.border },
+  groupTitle: { marginBottom: space.sm, paddingLeft: space.xs },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 58, paddingVertical: space.md },
+  icon: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.bgSunken, alignItems: 'center', justifyContent: 'center' },
 });

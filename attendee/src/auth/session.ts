@@ -23,6 +23,8 @@ import { clearTickets, loadTickets } from '../lib/ticketCache';
  *             the lock screen until Expo reported the token dead.
  *   city      the city the Home screen is browsing ("Cairo ▾").
  *   onboarded the welcome screen has been seen.
+ *   nearHidden the person said "Not now" to Home's "Events near you" card —
+ *             it stays away until they turn location on themselves.
  *
  * Browsing never needs an account. Saving, the inbox and My Tickets do, and
  * checkout works either way (the API takes a guest's name and email).
@@ -34,6 +36,7 @@ const KEYS = {
   pushToken: 'eventsli.app.pushToken',
   city: 'eventsli.app.city',
   onboarded: 'eventsli.app.onboarded',
+  nearHidden: 'eventsli.app.nearHidden',
 } as const;
 
 export type Account = AppSession;
@@ -45,11 +48,13 @@ type State = {
   pushToken: string | null;
   city: CityChoice;
   onboarded: boolean;
+  nearHidden: boolean;
   hydrate: () => Promise<void>;
   signIn: (a: Account) => Promise<void>;
   setPushToken: (t: string | null) => Promise<void>;
   setCity: (c: CityChoice) => Promise<void>;
   finishOnboarding: () => Promise<void>;
+  setNearHidden: (hidden: boolean) => Promise<void>;
   /**
    * Revoke on the server (best effort), unregister the phone, forget
    * everything personal. `remote: false` when the server already ended the
@@ -86,13 +91,15 @@ export const useSession = create<State>((set, get) => ({
   pushToken: null,
   city: null,
   onboarded: false,
+  nearHidden: false,
 
   async hydrate() {
-    const [account, pushToken, city, onboarded] = await Promise.all([
+    const [account, pushToken, city, onboarded, nearHidden] = await Promise.all([
       read<Account>(KEYS.account),
       read<string>(KEYS.pushToken),
       read<NonNullable<CityChoice>>(KEYS.city),
       read<boolean>(KEYS.onboarded),
+      read<boolean>(KEYS.nearHidden),
     ]);
     // A session past its expiry is gone on the server too; do not pretend.
     const live = expired(account) ? null : account;
@@ -108,7 +115,7 @@ export const useSession = create<State>((set, get) => ({
     }
     // A development web render stands in for the Keychain (dev/renderDemo.ts).
     const demo = renderDemoSession();
-    set({ account: live, pushToken, city, onboarded: onboarded === true, ...demo, hydrated: true });
+    set({ account: live, pushToken, city, onboarded: onboarded === true, nearHidden: nearHidden === true, ...demo, hydrated: true });
   },
 
   async signIn(account) {
@@ -130,6 +137,11 @@ export const useSession = create<State>((set, get) => ({
   async finishOnboarding() {
     await write(KEYS.onboarded, true);
     set({ onboarded: true });
+  },
+
+  async setNearHidden(nearHidden) {
+    await write(KEYS.nearHidden, nearHidden || null);
+    set({ nearHidden });
   },
 
   async signOut({ remote = true } = {}) {

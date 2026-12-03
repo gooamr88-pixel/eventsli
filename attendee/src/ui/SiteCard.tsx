@@ -19,7 +19,7 @@ import { colors, fonts, space } from './theme';
  *
  *   SiteCard   the grid / rail card: the flyer WHOLE on a blurred copy of
  *              itself, the date badge, the sale tag, the heart; the name in
- *              Urbanist; the day and place with coral icons; a hairline; the
+ *              Inter SemiBold; the day and place with coral icons; a hairline; the
  *              price and a round coral arrow.
  *   ListCard   the /events list card: the flyer on the left, the name, the
  *              day, the address, and "Info only" + Details or the price.
@@ -173,7 +173,11 @@ export function SiteCard({ event: e, saved, onHeart, onPress, width, style, dist
           ) : null}
         </View>
         <View style={styles.foot}>
-          {price ? (
+          {/* An info-only listing says "View details" in one line — the site's
+              stacked "Listing / Details" read like a mistake on a phone (2026-12-02). */}
+          {price && price.label === 'Listing' ? (
+            <Text style={[styles.priceValue, { flex: 1, color: colors.muted, fontFamily: fonts.semibold }]} numberOfLines={1}>View details</Text>
+          ) : price ? (
             <View style={{ flex: 1 }}>
               <Text style={styles.priceLabel}>{price.label}</Text>
               <Text style={styles.priceValue} numberOfLines={1}>{price.value}</Text>
@@ -192,7 +196,9 @@ export function ListCard({ event: e, saved, onHeart, onPress, distance }: {
 }) {
   const price = priceBlock(e);
   const tag = saleTag(e);
-  const place = e.isPrivate ? (e.organizer?.name ? `By ${e.organizer.name}` : '') : e.venueAddress || [e.venue, e.city].filter(Boolean).join(', ');
+  // The venue's NAME and city ("A Golden Tree Banquet, Houston"); the street
+  // address alone read like a puzzle in a list (2026-12-02).
+  const place = e.isPrivate ? (e.organizer?.name ? `By ${e.organizer.name}` : '') : [e.venue, e.city].filter(Boolean).join(', ') || e.venueAddress || '';
   const time = listedTime(e.startsAt, e.timezone);
   const buyable = price && price.label !== 'Listing' && price.value !== 'Sold out';
   return (
@@ -217,15 +223,18 @@ export function ListCard({ event: e, saved, onHeart, onPress, distance }: {
             <Text style={styles.listLine} numberOfLines={1}>{distance || place}</Text>
           </View>
         ) : null}
+        {/* The price (or "Info only") on the left and the same round coral
+            arrow as the grid card — two red pills in every row of a list
+            shouted (2026-12-02). */}
         <View style={styles.listFoot}>
           {buyable ? (
-            <View style={styles.listBuy}><Text style={styles.listBuyText}>Tickets {price.label === 'From' ? `From ${price.value}` : price.value}</Text></View>
-          ) : (
-            <>
-              {tag ? <View style={styles.listInfo}><Text style={styles.listInfoText}>{tag.label === 'Info only' ? 'Info only' : tag.label}</Text></View> : null}
-              <View style={styles.listBuy}><Text style={styles.listBuyText}>Details</Text></View>
-            </>
-          )}
+            <Text style={styles.listPrice} numberOfLines={1}>
+              {price.label === 'From' ? <Text style={styles.listPriceLabel}>From </Text> : null}{price.value}
+            </Text>
+          ) : tag ? (
+            <View style={styles.listInfo}><Text style={styles.listInfoText}>{tag.label}</Text></View>
+          ) : <View />}
+          <View style={styles.go}><Icon name="arrow" size={15} color={colors.white} strokeWidth={2.4} /></View>
         </View>
       </View>
     </Pressy>
@@ -242,36 +251,36 @@ const styles = StyleSheet.create({
   heartAt: { position: 'absolute', right: 6, top: 6 },
   saleAt: { position: 'absolute', left: 6, bottom: 6, maxWidth: '90%' },
 
-  badge: { minWidth: 36, alignItems: 'center', paddingHorizontal: 5, paddingVertical: 4, borderRadius: 8, backgroundColor: colors.white, shadowColor: '#111018', shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
-  badgeBig: { minWidth: 48, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10 },
-  badgeDay: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 16, color: colors.text },
-  badgeDayBig: { fontSize: 18, lineHeight: 20 },
-  badgeMonth: { fontFamily: fonts.semibold, fontSize: 9, lineHeight: 11, letterSpacing: 0.8, color: colors.accent, marginTop: 1 },
-  badgeMonthBig: { fontSize: 10, lineHeight: 12 },
+  badge: { minWidth: 40, alignItems: 'center', paddingHorizontal: 5, paddingVertical: 4, borderRadius: 8, backgroundColor: colors.white, shadowColor: '#111018', shadowOpacity: 0.08, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
+  badgeBig: { minWidth: 52, paddingHorizontal: 8, paddingVertical: 6, borderRadius: 10 },
+  badgeDay: { fontFamily: fonts.bold, fontSize: 16, lineHeight: 18, color: colors.text },
+  badgeDayBig: { fontSize: 19, lineHeight: 22 },
+  badgeMonth: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 13, letterSpacing: 0.6, color: colors.accent, marginTop: 1 },
+  badgeMonthBig: { fontSize: 12, lineHeight: 14 },
 
   sale: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 999, shadowColor: '#111018', shadowOpacity: 0.25, shadowRadius: 6, shadowOffset: { width: 0, height: 3 }, elevation: 2 },
   saleBorder: { borderWidth: 1, borderColor: '#d9d9de' },
-  saleText: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 13, letterSpacing: 0.2 },
+  saleText: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 15 },
 
   body: { paddingTop: 8, paddingHorizontal: 2 },
-  title: { fontFamily: fonts.display, fontSize: 15, lineHeight: 19, minHeight: 38, color: colors.text, letterSpacing: -0.1 },
+  title: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 21, minHeight: 42, color: colors.text, letterSpacing: -0.2 },
   meta: { gap: 3, marginTop: 4, marginBottom: 8 },
   line: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  lineText: { flex: 1, fontFamily: fonts.regular, fontSize: 12, lineHeight: 16, color: colors.muted },
+  lineText: { flex: 1, fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.muted },
   foot: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 8, borderTopWidth: 1, borderTopColor: colors.border },
-  priceLabel: { fontFamily: fonts.regular, fontSize: 11, lineHeight: 13, color: colors.muted },
-  priceValue: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 18, color: colors.text },
+  priceLabel: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 15, color: colors.muted },
+  priceValue: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.text },
   go: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center' },
 
   list: { flexDirection: 'row', gap: space.lg, padding: 12, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   listArt: { width: 110, height: 128, borderRadius: 12 },
   listBody: { flex: 1, gap: 5 },
   listHead: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  listTitle: { flex: 1, fontFamily: fonts.display, fontSize: 17, lineHeight: 21, color: colors.text },
-  listLine: { flex: 1, fontFamily: fonts.regular, fontSize: 13, lineHeight: 18, color: colors.muted },
-  listFoot: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: 'auto', paddingTop: 4 },
+  listTitle: { flex: 1, fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, color: colors.text },
+  listLine: { flex: 1, fontFamily: fonts.regular, fontSize: 14, lineHeight: 19, color: colors.muted },
+  listFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, marginTop: 'auto', paddingTop: 6 },
+  listPrice: { flexShrink: 1, fontFamily: fonts.bold, fontSize: 16, lineHeight: 22, color: colors.text },
+  listPriceLabel: { fontFamily: fonts.regular, fontSize: 13, color: colors.muted },
   listInfo: { paddingHorizontal: 9, paddingVertical: 5, borderRadius: 8, backgroundColor: colors.bgSunken },
-  listInfoText: { fontFamily: fonts.medium, fontSize: 12, color: colors.muted },
-  listBuy: { paddingHorizontal: 12, paddingVertical: 7, borderRadius: 8, backgroundColor: colors.accent },
-  listBuyText: { fontFamily: fonts.bold, fontSize: 13, color: colors.white },
+  listInfoText: { fontFamily: fonts.medium, fontSize: 13, color: colors.muted },
 });

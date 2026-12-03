@@ -7,7 +7,7 @@ import { messageFor } from '@/api/client';
 import { savedEvents } from '@/api/endpoints';
 import { useToken } from '@/auth/session';
 import { useSaved } from '@/hooks/useSaved';
-import { Empty, Failed } from '@/ui/bits';
+import { Empty, Failed, ScreenTitle, Section } from '@/ui/bits';
 import { EventPoster, EventRow } from '@/ui/EventCard';
 import { Container, useLayout } from '@/ui/layout';
 import { RowSkeleton } from '@/ui/motion';
@@ -30,32 +30,52 @@ export default function Saved() {
     enabled: Boolean(token),
   });
 
-  const list = [...(q.data ?? [])].sort((a, b) => Number(a.isPast) - Number(b.isPast) || Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const all = q.data ?? [];
+  const soon = all.filter((e) => !e.isPast).sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  const past = all.filter((e) => e.isPast).sort((a, b) => Date.parse(b.startsAt) - Date.parse(a.startsAt));
+  // Past ones after a "Past events" heading, not mixed in at the end (2026-12-02).
+  type Item = { kind: 'event'; e: (typeof all)[number] } | { kind: 'head' };
+  const items: Item[] = [...soon.map((e) => ({ kind: 'event' as const, e })), ...(past.length ? [{ kind: 'head' as const }] : []), ...past.map((e) => ({ kind: 'event' as const, e }))];
   const n = tablet ? Math.max(2, columns(240, space.lg)) : 1;
   const w = columnWidth(n, space.lg);
+  const list = n > 1 ? [...soon, ...past] : null;
 
   return (
     <View style={[styles.root, { paddingTop: insets.top }]}>
-      <Text variant="title" align="center" accessibilityRole="header" style={styles.title}>Saved Events</Text>
+      {/* The same big title as Explore (2026-12-02: the tabs had two styles). */}
+      <Container>
+        <ScreenTitle title="Saved" />
+        {token && all.length ? <Text variant="small" color={colors.muted} style={styles.count}>{soon.length} coming up{past.length ? ` · ${past.length} past` : ''}</Text> : null}
+      </Container>
       {!token ? (
         <Empty icon="heart" title="Keep the ones you love" body="Sign in and tap the heart on any event to keep it here." action="Sign In" onAction={() => router.push('/sign-in')} />
       ) : q.isLoading ? (
         <Container>{[0, 1, 2].map((i) => <RowSkeleton key={i} />)}</Container>
       ) : q.isError ? (
         <Failed message={messageFor(q.error)} onRetry={() => { void q.refetch(); }} />
-      ) : (
+      ) : list ? (
         <FlatList
           key={`cols-${n}`}
           data={list}
           numColumns={n}
           keyExtractor={(e) => e.id}
           contentContainerStyle={[styles.list, { paddingHorizontal: gutter }]}
-          columnWrapperStyle={n > 1 ? { gap: space.lg } : undefined}
-          ItemSeparatorComponent={() => <View style={{ height: n > 1 ? space.lg : space.md }} />}
+          columnWrapperStyle={{ gap: space.lg }}
+          ItemSeparatorComponent={() => <View style={{ height: space.lg }} />}
           refreshControl={<RefreshControl tintColor={colors.accent} refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}
-          renderItem={({ item }) => (n > 1
-            ? <View style={{ width: w }}><EventPoster event={item} saved={isSaved(item.id)} onHeart={() => flip(item.id)} /></View>
-            : <EventRow big event={item} saved={isSaved(item.id)} onHeart={() => flip(item.id)} />)}
+          renderItem={({ item }) => <View style={{ width: w }}><EventPoster event={item} saved={isSaved(item.id)} onHeart={() => flip(item.id)} /></View>}
+          ListEmptyComponent={<Empty icon="heart" title="Nothing saved yet" body="Tap the heart on an event to keep it here." action="Explore Events" onAction={() => router.push('/(tabs)/explore')} />}
+        />
+      ) : (
+        <FlatList
+          data={items}
+          keyExtractor={(it) => (it.kind === 'head' ? 'past-head' : it.e.id)}
+          contentContainerStyle={[styles.list, { paddingHorizontal: gutter }]}
+          ItemSeparatorComponent={() => <View style={{ height: space.md }} />}
+          refreshControl={<RefreshControl tintColor={colors.accent} refreshing={q.isRefetching} onRefresh={() => { void q.refetch(); }} />}
+          renderItem={({ item }) => (item.kind === 'head'
+            ? <Section title="Past events" style={{ marginTop: space.lg, marginBottom: 0 }} />
+            : <EventRow big event={item.e} saved={isSaved(item.e.id)} onHeart={() => flip(item.e.id)} />)}
           ListEmptyComponent={<Empty icon="heart" title="Nothing saved yet" body="Tap the heart on an event to keep it here." action="Explore Events" onAction={() => router.push('/(tabs)/explore')} />}
         />
       )}
@@ -65,6 +85,6 @@ export default function Saved() {
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  title: { paddingVertical: space.md },
+  count: { marginTop: -space.sm, marginBottom: space.xs },
   list: { paddingTop: space.sm, paddingBottom: space.xxl, flexGrow: 1 },
 });

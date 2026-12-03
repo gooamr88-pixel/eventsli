@@ -200,6 +200,9 @@ const JOBS = [
   // services/appBroadcasts.js). Each is claimed before it is sent, so two
   // runs never send one twice.
   { name: 'app-broadcasts', everyMs: 60_000, run: () => withLeaderLock('app-broadcasts', () => require('./appBroadcasts').sendDue(), 300), immediate: false },
+  // Expo push receipts: dead phones retired, refusals subtracted from a
+  // notification's "Phones" (services/attendeeNotifications.js, 2026-12-03).
+  { name: 'push-receipts', everyMs: 5 * 60_000, run: () => withLeaderLock('push-receipts', () => require('./attendeeNotifications').checkReceipts(), 240), immediate: false },
   { name: 'scan-retention', everyMs: 24 * 3_600_000, run: () => require('./scanRetention').scheduled(withLeaderLock), immediate: false },
   // Daily. Archives each log a super admin gave a rule to in Admin › Logs
   // (services/logService.js, 2026-11-29). No rule, nothing happens.

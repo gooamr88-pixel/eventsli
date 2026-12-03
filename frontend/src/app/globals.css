@@ -22125,6 +22125,8 @@ button.es-vb-doc__tile:focus-visible { outline: 3px solid var(--es-accent); outl
   .es-appnote-status--ok { background: #e7f6ec; color: var(--es-success); }
   .es-appnote-status--danger { background: #fdecec; color: var(--es-danger); }
   .es-appnote-status--muted { color: var(--es-text-muted); }
+  /* "Partly sent": reached some people, then stopped (2026-12-03). */
+  .es-appnote-status--warning { background: color-mix(in srgb, var(--es-warning) 14%, transparent); color: var(--es-warning); }
 }
 
 /* App notifications, round two (2026-12-02): the kind choice, template and

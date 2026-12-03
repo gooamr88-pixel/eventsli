@@ -78,7 +78,9 @@ type PushData = {
 function open(data: PushData) {
   openTap({
     notificationId: data.notificationId, kind: data.kind, action: data.action, eventSlug: data.eventSlug,
-    organizerSlug: data.organizerSlug, url: data.url, orderId: null,
+    // The order too, so "Your tickets are ready" opens that ticket from the
+    // lock screen as it does from the inbox (review, 2026-12-03).
+    organizerSlug: data.organizerSlug, url: data.url, orderId: data.orderId ?? null,
   }, 'inbox');
 }
 

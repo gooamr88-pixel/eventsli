@@ -15,6 +15,7 @@
  *   android-icon-foreground.png  1024  the card inside Android's safe circle
  *   android-icon-monochrome.png  1024  white card, the E cut out (themed icons)
  *   splash-icon.png              1024  the icon as a rounded tile, for the white splash
+ *   notification-icon.png          96  white card on clear, Android's status bar
  *   favicon.png                    48  the web build
  *
  * Needs Google Chrome installed (headless, to draw the SVG) and pngjs.
@@ -60,6 +61,8 @@ const JOBS = [
   { file: 'android-icon-foreground.png', size: 1024, svg: (s) => mark(s, 3.6) },
   { file: 'android-icon-monochrome.png', size: 1024, svg: (s) => mark(s, 3.6, true) },
   { file: 'splash-icon.png', size: 1024, svg: (s) => `<rect width="${s}" height="${s}" rx="225" fill="${INK}"/>${mark(s, 5.1)}` },
+  // Android's status bar draws only the white shape (2026-12-02); without it the app icon shows as a white square.
+  { file: 'notification-icon.png', size: 96, svg: (s) => mark(s, 0.66, true) },
   { file: 'favicon.png', size: 48, svg: (s) => `<rect width="${s}" height="${s}" rx="10" fill="${INK}"/>${mark(s, 0.25)}` },
 ];
 

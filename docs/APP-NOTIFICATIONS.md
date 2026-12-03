@@ -66,9 +66,19 @@ offers "150 of 240 said yes to news & offers · 120 on a phone now".
 
 ## Limits
 
-- Organizers: **3 per rolling 24 hours**. Cancelled ones and ones that failed
-  on our side don't count. The limit is re-checked after saving, so two sends
-  at once can't make a fourth.
+- Organizers: **3 in any 24 hours, counted by when they go out** (2026-12-03:
+  it used to count when they were written, so three scheduled for next week
+  blocked tonight's update). Cancelled ones and ones that reached nobody don't
+  count; one that reached people and then stopped does. A new one is saved
+  **held**, re-checked, and only then released to be sent, so two sends at
+  once can't make a fourth (before, the sender could pick it up in the moment
+  before the re-check cancelled it). When it's full right now, the page still
+  lets you schedule one for later.
+- **A send cut off part way** (some people reached) stays "Sending" and is
+  finished by the resume below; it is never marked Failed while people still
+  wait, because sending it again by hand would reach the first ones twice. If
+  it gives up after three tries, the history says **Partly sent** with how
+  many got it.
 - Every person: at most **one news & offers notification a day**, from all
   senders together. The database enforces it (one `offer-day:<date>` inbox
   key per person per day), so two offers sent at the same moment can't both
@@ -80,8 +90,21 @@ offers "150 of 240 said yes to news & offers · 120 on a phone now".
 
 ## Results (history)
 
+**Who "ticket holders" are** (2026-12-03): the people going. Whoever a ticket
+was transferred to gets event updates (by the verified account on their
+address); a buyer who gave every ticket away no longer does. The same rule
+serves the automatic notices (reminder, cancelled, moved):
+`attendeeNotifications.holdersOfEvents`.
+
+**"Send me a test"** says why it failed: switched off on the server, the
+phone's registration expired, the push setup for that kind of phone not
+finished (for example Android before Firebase), or the push service
+unreachable.
+
 For each sent notification: **Got it** (inbox rows written), **Phones** (pushes
-Expo accepted), **Opened** (tapped on the lock screen or in the inbox; the app
+Expo accepted, less the ones Apple or Google refused afterwards: the
+`push-receipts` job reads Expo's receipts every 5 minutes, retires phones whose
+app was deleted, and adds refusals to `app_broadcasts.push_failed`), **Opened** (tapped on the lock screen or in the inbox; the app
 reports it, `user_notifications.opened_at`) and **Open rate**. Offers also show
 how many were **skipped** (no yes, or already had one today). A send whose inbox
 could not be written shows **Failed**, never "Sent · 0".
@@ -105,7 +128,14 @@ could not be written shows **Failed**, never "Sent · 0".
 
 1. **Apply the migrations** in Supabase **before** deploying the server, in
    order: `20261228090000_app_broadcasts.sql`, then
-   `20261229090000_app_broadcasts_resume.sql` (resuming cut-off sends). The
+   `20261229090000_app_broadcasts_resume.sql` (resuming cut-off sends), then
+   `20261230090000_app_broadcasts_catch_up.sql` (2026-12-03: production had
+   run the FIRST version of the first file, whose table lacks `kind`,
+   `action`, `audience_size` and `skipped`; this adds them, and is safe to run
+   anywhere), then `20261231090000_app_notifications_review.sql` (2026-12-03:
+   the `held` status, `push_failed`, the `push_receipts` table). The server
+   code that saves organizer notifications as `held` must not run before
+   this one. The
    app's notifications list reads the new columns, so without them that list
    fails.
 2. Deploy: commit, push, `deploy-eventsli`.
@@ -115,3 +145,4 @@ could not be written shows **Failed**, never "Sent · 0".
    notifications screen, and opens are not counted.
 4. Try it: sign in to the app on your phone → Admin › App notifications →
    write one → **Send me a test**.
+5. Android phones need Firebase set up once: `docs/ANDROID-PUSH.md`.

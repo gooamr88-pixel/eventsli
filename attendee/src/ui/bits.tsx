@@ -113,13 +113,14 @@ export function IconButton({ icon, label, onPress, color, filled, variant = 'pla
 
 // ─── Section title ──────────────────────────────────────────────────────────
 
-/** "Explore Categories          See all →" */
 /**
- * A section's heading. As the website (2026-11-28): with a 'kicker', the
- * coral "— NEAR YOU" line above a big Urbanist heading; with 'bar', a coral
- * bar before the heading ("| Popular Events Near You"). The action is coral.
+ * "▌Explore Categories          See all →" — a section's heading, the SAME
+ * everywhere (2026-12-02, owner: "make headings differentiation"): the
+ * yellow bar, then the title in the `section` size, the action in coral.
+ * With a 'kicker', the coral "— NEAR YOU" line sits above it. `bar={false}`
+ * is for the rare heading inside a card that must not carry the bar.
  */
-export function Section({ title, action, onAction, style, kicker, bar = false }: {
+export function Section({ title, action, onAction, style, kicker, bar = true }: {
   title: string; action?: string; onAction?: () => void; style?: ViewStyle; kicker?: string; bar?: boolean;
 }) {
   return (
@@ -132,7 +133,7 @@ export function Section({ title, action, onAction, style, kicker, bar = false }:
       ) : null}
       <View style={styles.section}>
         {bar ? <View style={styles.sectionBar} /> : null}
-        <Text variant={kicker || bar ? 'heading' : 'title'} accessibilityRole="header" style={{ flex: 1 }} numberOfLines={2}>{title}</Text>
+        <Text variant={bar || kicker ? 'section' : 'title'} accessibilityRole="header" style={{ flex: 1 }} numberOfLines={2}>{title}</Text>
         {action && onAction ? (
           <Pressable accessibilityRole="link" onPress={onAction} hitSlop={10} style={styles.sectionAction}>
             <Text variant="small" weight="bold" color={colors.accent}>{action}</Text>
@@ -267,17 +268,25 @@ export function Segmented<T extends string>({ options, value, onChange, style }:
 
 // ─── Lists of rows (Settings, Profile) ──────────────────────────────────────
 
-/** Rows on white with air between them, as the mockup's Profile and Settings: no box, no lines (2026-11-28). */
+/**
+ * A group of rows (Profile, Settings): a small grey label over a white card
+ * with a hairline between rows (2026-12-02, owner: "UX-UI very terrible" —
+ * the old one long run of rows on white had no groups to scan by; it was
+ * the mockup's "no box, no lines", 2026-11-28).
+ */
 export function ListGroup({ children, title, style }: { children: ReactNode; title?: string; style?: ViewStyle }) {
   const rows = Children.toArray(children).filter(isValidElement);
   return (
     <View style={style}>
-      {title ? <Text variant="overline" color={colors.muted} style={styles.groupTitle}>{title.toUpperCase()}</Text> : null}
-      {rows.map((row, i) => (
-        <Fragment key={row.key ?? i}>
-          {row}
-        </Fragment>
-      ))}
+      {title ? <Text variant="overline" color={colors.muted} style={styles.groupTitle} accessibilityRole="header">{title.toUpperCase()}</Text> : null}
+      <View style={styles.group}>
+        {rows.map((row, i) => (
+          <Fragment key={row.key ?? i}>
+            {i > 0 ? <View style={styles.groupLine} /> : null}
+            {row}
+          </Fragment>
+        ))}
+      </View>
     </View>
   );
 }
@@ -289,7 +298,8 @@ export function ListRow({ icon, label, detail, sub, onPress, right, danger = fal
   const ink = danger ? colors.accent : colors.text;
   const body = (
     <>
-      <Icon name={icon} size={24} color={ink} />
+      {/* The tinted square, as the event page's facts (2026-12-02). */}
+      <View style={[styles.rowIcon, danger && { backgroundColor: colors.coral50 }]}><Icon name={icon} size={20} color={danger ? colors.accent : colors.text} strokeWidth={1.9} /></View>
       <View style={{ flex: 1 }}>
         <Text variant="label" weight="semibold" color={ink} numberOfLines={2} style={styles.rowLabel}>{label}</Text>
         {sub ? <Text variant="caption" color={colors.muted} numberOfLines={2}>{sub}</Text> : null}
@@ -400,10 +410,10 @@ const styles = StyleSheet.create({
   iconPressed: { backgroundColor: colors.bgSunken },
   iconGlassPressed: { backgroundColor: 'rgba(17,16,24,0.6)' },
 
-  sectionWrap: { marginBottom: space.md, gap: 6 },
-  section: { flexDirection: 'row', alignItems: 'center', gap: space.md },
+  sectionWrap: { marginBottom: space.md + 2, gap: 6 },
+  section: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   // The owner's Home (2026-11-28): a yellow bar before a section's heading.
-  sectionBar: { width: 5, alignSelf: 'stretch', borderRadius: 3, backgroundColor: colors.highlight },
+  sectionBar: { width: 4, height: 22, borderRadius: 2, backgroundColor: colors.highlight },
   kicker: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   kickerDash: { width: 16, height: 2, borderRadius: 1, backgroundColor: colors.accent },
   sectionAction: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 },
@@ -430,9 +440,12 @@ const styles = StyleSheet.create({
   segmentOn: { backgroundColor: colors.accent },
   segmentOff: { backgroundColor: colors.bgSunken },
 
-  groupTitle: { marginTop: space.lg, marginBottom: space.xs },
+  groupTitle: { marginBottom: space.sm, paddingLeft: space.xs },
+  group: { paddingHorizontal: space.lg, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  groupLine: { height: StyleSheet.hairlineWidth * 2, marginLeft: 36 + space.md, backgroundColor: colors.border },
+  rowIcon: { width: 36, height: 36, borderRadius: 10, backgroundColor: colors.bgSunken, alignItems: 'center', justifyContent: 'center' },
   rule: { height: StyleSheet.hairlineWidth * 2, backgroundColor: colors.border, marginLeft: 38 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: space.lg, minHeight: 58, paddingVertical: space.sm },
+  row: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 58, paddingVertical: space.md },
   rowDetail: { maxWidth: 170, textAlign: 'right' },
   rowLabel: { fontSize: 16 },
 

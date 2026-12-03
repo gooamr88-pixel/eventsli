@@ -17,11 +17,17 @@ import type { AppSession } from '../api/types';
  *   ?demo=fresh      first launch: no account, welcome not yet seen
  *   ?demo=splash     the launch frame held on screen (ui/LaunchSplash.tsx)
  *   ?demo=browse     signed out, welcome seen, no city chosen (a new user's Home)
+ *   ?demo=verify     as browse, with a sign-up waiting for its email code (/verify)
  */
-export function renderDemoMode(): 'signedin' | 'fresh' | 'splash' | 'browse' | null {
+export function renderDemoMode(): 'signedin' | 'fresh' | 'splash' | 'browse' | 'verify' | null {
   if (!__DEV__ || Platform.OS !== 'web' || typeof window === 'undefined') return null;
   const mode = new URLSearchParams(window.location.search).get('demo');
-  return mode === 'signedin' || mode === 'fresh' || mode === 'splash' || mode === 'browse' ? mode : null;
+  return mode === 'signedin' || mode === 'fresh' || mode === 'splash' || mode === 'browse' || mode === 'verify' ? mode : null;
+}
+
+/** The email the code screen shows, in a `?demo=verify` render only. */
+export function renderDemoPendingEmail(): string | null {
+  return renderDemoMode() === 'verify' ? 'yousef@email.com' : null;
 }
 
 type DemoSession = { account: AppSession | null; onboarded: boolean; city: { city: string; country: string } | null };
@@ -32,7 +38,7 @@ export function renderDemoSession(): DemoSession | null {
   if (!mode) return null;
   // The development error toasts would cover the tab bar in every frame.
   LogBox.ignoreAllLogs(true);
-  if (mode === 'browse') return { account: null, onboarded: true, city: null };
+  if (mode === 'browse' || mode === 'verify') return { account: null, onboarded: true, city: null };
   if (mode === 'fresh' || mode === 'splash') return { account: null, onboarded: false, city: { city: 'Cairo', country: 'EG' } };
   return {
     account: {

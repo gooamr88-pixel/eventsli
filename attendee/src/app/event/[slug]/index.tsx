@@ -15,7 +15,7 @@ import type { EventCard as EventCardType, EventDetail, Tier } from '@/api/types'
 import { useSession, useToken } from '@/auth/session';
 import { useSaved } from '@/hooks/useSaved';
 import { countdownParts, useNow } from '@/lib/countdown';
-import { eventDate, eventTime, listedTime, price } from '@/lib/format';
+import { eventHours, eventLongDay, eventTime, price } from '@/lib/format';
 import { imageUrl } from '@/lib/images';
 import { splitAbout } from '@/lib/about';
 import { useRecent } from '@/lib/recent';
@@ -128,6 +128,8 @@ export default function EventScreen() {
   const photos = (e.gallery ?? []).filter((m) => m.kind !== 'video' && m.url);
   const cost = priceLine(e);
   const about = splitAbout(e.description);
+  const fullAddress = e.venueAddressFull || e.venueAddress || [e.city].filter(Boolean).join('');
+  const address = placeLine(e.venue, fullAddress);
   // The page carries ticket types, not the listing's from-price: the lowest on sale.
   const lowest = tiers.filter((t) => t.onSale && !t.soldOut).reduce<number | null>((m, t) => (m === null || t.priceCents < m ? t.priceCents : m), null);
   const fromPrice = priceBlock({ ...e, fromPriceCents: e.fromPriceCents ?? lowest });
@@ -137,69 +139,83 @@ export default function EventScreen() {
     <View style={styles.root}>
       <Header right={<IconButton icon="share" label="Share event" size={22} onPress={share} />} />
       <Animated.ScrollView onScroll={onScroll} scrollEventThrottle={16} contentContainerStyle={{ paddingBottom: 120 + insets.bottom }} showsVerticalScrollIndicator={false}>
-        {/* ── AS THE WEBSITE (2026-11-28): the flyer whole in a rounded card ── */}
+        {/* ── The flyer whole, rounded, no frame round it (2026-12-02: the grey
+            mat made the top heavy). ── */}
         <Container style={{ paddingTop: space.xs }}>
-          <View style={styles.posterWrap}>
-            <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={width} style={styles.poster}>
-              {!e.isPrivate ? <View style={styles.posterHeart}><Heart saved={isSaved(e.id)} onPress={() => flip(e.id)} size={40} /></View> : null}
-              <SaleTag e={e} style={styles.posterTag} />
-            </PosterArt>
-          </View>
+          <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={width} style={styles.poster}>
+            {!e.isPrivate ? <View style={styles.posterHeart}><Heart saved={isSaved(e.id)} onPress={() => flip(e.id)} size={40} /></View> : null}
+            <SaleTag e={e} style={styles.posterTag} />
+          </PosterArt>
         </Container>
 
         <View>
           <Container style={tablet ? [styles.body, styles.bodyTablet] : styles.body}>
-            {/* The name, the organizer's own line in coral, and the story — one soft panel, as on the site. */}
-            <Animated.View entering={FadeInDown.duration(300)} style={styles.panel}>
-              <Text variant={tablet ? 'display' : 'heading'} accessibilityRole="header">{e.title}</Text>
-              {about.tagline ? <Text style={styles.tagline}>{about.tagline}</Text>
-                : e.categoryLabel ? <Text style={styles.tagline}>{e.categoryLabel}</Text> : null}
-              {preview ? (
-                <View style={{ gap: space.sm }}>
-                  <Skeleton height={14} />
-                  <Skeleton height={14} width="80%" />
-                </View>
-              ) : about.body ? (
-                <View style={{ gap: space.xs }}>
-                  <Text variant="body" color={colors.text} style={styles.story} numberOfLines={more ? undefined : 4}>{about.body}</Text>
-                  {about.body.length > 160 ? (
-                    <Pressable accessibilityRole="button" onPress={() => setMore((v) => !v)} hitSlop={8} style={styles.more}>
-                      <Text variant="label" weight="bold" color={colors.accent}>{more ? 'See less' : 'See more'}</Text>
-                    </Pressable>
-                  ) : null}
-                </View>
-              ) : null}
+            {/* The name, then the three facts a buyer looks for — when, where,
+                who — each with its own tinted icon (2026-12-02, "UX-UI very
+                terrible": the old grey panels said "Event starts at …"). */}
+            <Animated.View entering={FadeInDown.duration(300)} style={{ gap: space.lg }}>
+              <View style={{ gap: 6 }}>
+                {e.categoryLabel ? <Text variant="overline" color={colors.accent}>{e.categoryLabel.toUpperCase()}</Text> : null}
+                <Text style={tablet ? styles.titleBig : styles.title} accessibilityRole="header">{e.title}</Text>
+                {about.tagline ? <Text variant="body" color={colors.muted} style={styles.tagline}>{about.tagline}</Text> : null}
+              </View>
+
+              <View style={styles.facts}>
+                <Fact icon="calendar" title={eventLongDay(e.startsAt, e.timezone)} sub={eventHours(e.startsAt, e.endsAt, e.timezone)} />
+                {e.venue || fullAddress ? (
+                  <Fact icon="pin" title={e.venue || fullAddress} sub={e.venue && address && !sameText(address, e.venue) ? address : undefined}
+                    onPress={() => openMaps(e)} hint="Opens the venue in Maps" />
+                ) : null}
+                {e.organizer ? (
+                  <Fact
+                    icon="user"
+                    logo={e.organizerProfile?.logoUrl}
+                    initials={initialsOf(e.organizer.name)}
+                    title={e.organizer.name}
+                    sub={e.organizerProfile ? 'Organizer · see all their events' : 'Organizer'}
+                    onPress={e.organizerProfile ? () => router.push({ pathname: '/organizer/[slug]', params: { slug: e.organizerProfile!.slug } }) : undefined}
+                  />
+                ) : null}
+                {cost === 'Listing' ? <Fact icon="ticket" title="Tickets are sold by the organizer" /> : null}
+              </View>
+
+              {!e.isPast && !e.comingSoon ? <Countdown startsAt={e.startsAt} /> : null}
             </Animated.View>
 
-            {/* The site's details list: when, where, who, what it costs. */}
-            <View style={styles.panel}>
-              <Detail icon="clock" text={`Event starts at ${eventDate(e.startsAt, e.timezone)}${listedTime(e.startsAt, e.timezone) ? `, ${listedTime(e.startsAt, e.timezone)}` : ''}`} />
-              {e.endsAt ? <Detail icon="clock" text={`Ends at ${eventDate(e.endsAt, e.timezone)}${listedTime(e.endsAt, e.timezone) ? `, ${listedTime(e.endsAt, e.timezone)}` : ''}`} /> : null}
-              {e.venue || e.city ? <Detail icon="pin" text={e.venue || e.city || ''} onPress={() => openMaps(e)} /> : null}
-              {e.venueAddressFull && e.venueAddressFull !== e.venue ? <Detail icon="building" text={e.venueAddressFull} onPress={() => openMaps(e)} /> : null}
-              {e.organizer ? (
-                <Detail icon="tag" text="Presented by " link={e.organizer.name}
-                  onPress={e.organizerProfile ? () => router.push({ pathname: '/organizer/[slug]', params: { slug: e.organizerProfile!.slug } }) : undefined} />
-              ) : null}
-              {cost ? <Detail icon="ticket" text={cost === 'Listing' ? 'Tickets are sold by the organizer' : cost} /> : null}
-            </View>
-
-            {photos.length ? (
-              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }}>
-                {photos.map((m, i) => (
-                  <Pressable key={m.id} accessibilityRole="imagebutton" accessibilityLabel={m.caption || `Photo ${i + 1} of ${photos.length}`} onPress={() => setViewer(i)}>
-                    <Image source={{ uri: imageUrl(m.url, 120) ?? undefined }} style={styles.thumb} contentFit="cover" transition={150} />
-                  </Pressable>
-                ))}
-              </ScrollView>
+            {preview ? (
+              <View style={{ gap: space.sm }}>
+                <Skeleton height={14} />
+                <Skeleton height={14} width="80%" />
+              </View>
+            ) : about.body || photos.length ? (
+              <Block title="About">
+                {about.body ? (
+                  <View style={{ gap: space.xs }}>
+                    <Text variant="body" color={colors.text} style={styles.story} numberOfLines={more ? undefined : 5}>{about.body}</Text>
+                    {about.body.length > 200 ? (
+                      <Pressable accessibilityRole="button" onPress={() => setMore((v) => !v)} hitSlop={8} style={styles.more}>
+                        <Text variant="label" weight="semibold" color={colors.accent}>{more ? 'Show less' : 'Read more'}</Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                ) : null}
+                {photos.length ? (
+                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: space.sm }} style={{ marginTop: space.md }}>
+                    {photos.map((m, i) => (
+                      <Pressable key={m.id} accessibilityRole="imagebutton" accessibilityLabel={m.caption || `Photo ${i + 1} of ${photos.length}`} onPress={() => setViewer(i)}>
+                        <Image source={{ uri: imageUrl(m.url, 180) ?? undefined }} style={styles.thumb} contentFit="cover" transition={150} />
+                      </Pressable>
+                    ))}
+                  </ScrollView>
+                ) : null}
+              </Block>
             ) : null}
-
-            {/* ── More, under the mockup's part ── */}
-            {!e.isPast && !e.comingSoon ? <Countdown startsAt={e.startsAt} /> : null}
 
             {tiers.length ? (
               <Block title="Tickets">
-                {tiers.map((t, i) => <TierRow key={t.id} t={t} currency={e.currency} last={i === tiers.length - 1} />)}
+                <View style={styles.card}>
+                  {tiers.map((t, i) => <TierRow key={t.id} t={t} currency={e.currency} last={i === tiers.length - 1} />)}
+                </View>
               </Block>
             ) : null}
 
@@ -242,8 +258,6 @@ export default function EventScreen() {
             ) : null}
 
             <Venue e={e} />
-
-            {e.organizerProfile ? <Organizer e={e} /> : null}
 
             {e.sponsors?.length ? (
               <Block title="Sponsors">
@@ -294,17 +308,45 @@ export default function EventScreen() {
   );
 }
 
-/** One line of the website's details list: an icon, the words, and maybe a coral link. */
-function Detail({ icon, text, link, onPress }: { icon: IconName; text: string; link?: string; onPress?: () => void }) {
+/**
+ * One of the facts under the title: a tinted square with the icon (or the
+ * organizer's logo / initials), a bold line and a quiet one, and a chevron
+ * when it opens something.
+ */
+function Fact({ icon, title, sub, onPress, hint, logo, initials }: {
+  icon: IconName; title: string; sub?: string; onPress?: () => void; hint?: string; logo?: string | null; initials?: string;
+}) {
   const body = (
-    <View style={styles.detail}>
-      <Icon name={icon} size={20} color={colors.muted} />
-      <Text variant="body" color={colors.text} style={{ flex: 1 }}>
-        {text}{link ? <Text variant="body" weight="semibold" color={colors.accent} style={styles.link}>{link}</Text> : null}
-      </Text>
+    <View style={styles.fact}>
+      {logo ? <Image source={{ uri: imageUrl(logo, 44) ?? undefined }} style={styles.factIcon} contentFit="cover" />
+        : initials ? <View style={[styles.factIcon, styles.factInitials]}><Text variant="label" weight="bold" color={colors.onHighlight}>{initials}</Text></View>
+          : <View style={styles.factIcon}><Icon name={icon} size={20} color={colors.accent} strokeWidth={2} /></View>}
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text variant="label" weight="semibold">{title}</Text>
+        {sub ? <Text variant="small" color={colors.muted}>{sub}</Text> : null}
+      </View>
+      {onPress ? <Icon name="chevronRight" size={18} color={colors.subtle} /> : null}
     </View>
   );
-  return onPress ? <Pressable accessibilityRole={link ? 'link' : 'button'} onPress={onPress}>{body}</Pressable> : body;
+  return onPress
+    ? <Pressable accessibilityRole="button" accessibilityHint={hint} onPress={onPress} style={({ pressed }) => pressed && { opacity: 0.6 }}>{body}</Pressable>
+    : body;
+}
+
+/** "Sawa Entertainment" → "SE". */
+function initialsOf(name: string): string {
+  return name.split(/\s+/).filter(Boolean).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
+}
+
+/** The address adds nothing when it is the venue's name again ("3312 Peachtree Industrial Blvd"). */
+function sameText(a: string, b: string): boolean {
+  return a.trim().toLowerCase() === b.trim().toLowerCase();
+}
+
+/** "3312 Peachtree Industrial Blvd, Duluth" under a venue of the same street: just ", Duluth"'s part. */
+function placeLine(venue: string | null | undefined, address: string): string {
+  if (venue && address.toLowerCase().startsWith(venue.toLowerCase())) return address.slice(venue.length).replace(/^[\s,·-]+/, '');
+  return address;
 }
 
 function whyNot(e: EventDetail): string | null {
@@ -332,15 +374,20 @@ function Countdown({ startsAt }: { startsAt: string }) {
   if (!parts) {
     return <View style={styles.live}><View style={styles.liveDot} /><Text variant="small" weight="bold" color={colors.accent}>Happening now</Text></View>;
   }
-  const cells: [number, string][] = [[parts.days, 'Days'], [parts.hours, 'Hours'], [parts.minutes, 'Mins'], [parts.seconds, 'Secs']];
+  const cells: [number, string][] = [[parts.days, 'days'], [parts.hours, 'hrs'], [parts.minutes, 'min'], [parts.seconds, 'sec']];
+  // One slim strip, "Starts in  09 days 07 hrs 13 min 11 sec" — the four
+  // big boxes it replaces weighed as much as the title (2026-12-02).
   return (
     <View style={styles.countdown} accessible accessibilityLabel={`Starts in ${parts.days} days, ${parts.hours} hours and ${parts.minutes} minutes`}>
-      {cells.map(([n, label]) => (
-        <View key={label} style={styles.cell}>
-          <Text variant="heading" style={{ fontVariant: ['tabular-nums'] }}>{String(n).padStart(2, '0')}</Text>
-          <Text variant="caption" color={colors.muted}>{label}</Text>
-        </View>
-      ))}
+      <Text variant="small" weight="semibold" color={colors.accent}>Starts in</Text>
+      <View style={styles.cells}>
+        {cells.map(([n, label]) => (
+          <View key={label} style={styles.cell}>
+            <Text variant="label" weight="bold" style={{ fontVariant: ['tabular-nums'] }}>{String(n).padStart(2, '0')}</Text>
+            <Text variant="caption" color={colors.muted}>{label}</Text>
+          </View>
+        ))}
+      </View>
     </View>
   );
 }
@@ -395,25 +442,6 @@ function Venue({ e }: { e: EventDetail }) {
         <Button label="Directions" icon="map" size="sm" onPress={() => openMaps(e)} style={{ flex: 1 }} />
         <Button label="Share" icon="share" size="sm" variant="soft" onPress={() => { void Share.share({ message: [e.venue, address].filter(Boolean).join(', ') }); }} style={{ flex: 1 }} />
       </View>
-    </Block>
-  );
-}
-
-function Organizer({ e }: { e: EventDetail }) {
-  const o = e.organizerProfile!;
-  const initials = o.name.split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
-  return (
-    <Block title="Organizer">
-      <Pressable accessibilityRole="button" accessibilityLabel={`${o.name}. See their events`} onPress={() => router.push({ pathname: '/organizer/[slug]', params: { slug: o.slug } })}
-        style={({ pressed }) => [styles.organizer, pressed && { opacity: 0.7 }]}>
-        {o.logoUrl ? <Image source={{ uri: imageUrl(o.logoUrl, 52) ?? undefined }} style={styles.orgLogo} contentFit="cover" />
-          : <View style={[styles.orgLogo, styles.orgInitials]}><Text variant="label" weight="bold" color={colors.onHighlight}>{initials}</Text></View>}
-        <View style={{ flex: 1 }}>
-          <Text variant="label" weight="bold" numberOfLines={1}>{o.name}</Text>
-          <Text variant="small" color={colors.muted}>See all their events</Text>
-        </View>
-        <Icon name="chevronRight" size={20} color={colors.subtle} />
-      </Pressable>
     </Block>
   );
 }
@@ -505,31 +533,33 @@ function NotifySheet({ visible, onClose, slug, title }: { visible: boolean; onCl
 const hairline = StyleSheet.hairlineWidth * 2;
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  posterWrap: { padding: 10, borderRadius: 28, backgroundColor: colors.bgSunken },
-  poster: { width: '100%', aspectRatio: 4 / 5, borderRadius: 20 },
+  poster: { width: '100%', aspectRatio: 4 / 5, borderRadius: 22 },
   posterHeart: { position: 'absolute', right: 12, top: 12 },
   posterTag: { position: 'absolute', left: 12, bottom: 12 },
-  panel: { gap: space.md, padding: space.lg, borderRadius: 22, backgroundColor: '#f8f7f8' },
-  tagline: { fontFamily: fonts.display, fontSize: 19, lineHeight: 24, color: colors.accent },
+  title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.6, color: colors.text },
+  titleBig: { fontFamily: fonts.display, fontSize: 32, lineHeight: 38, letterSpacing: -0.8, color: colors.text },
+  tagline: { fontFamily: fonts.medium, lineHeight: 23 },
   story: { fontSize: 16, lineHeight: 25 },
-  detail: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
-  link: { textDecorationLine: 'underline' },
-  fromLabel: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1, color: colors.accent },
+  facts: { gap: space.md },
+  fact: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
+  factIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
+  factInitials: { backgroundColor: colors.highlight },
+  card: { paddingHorizontal: space.lg, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
+  fromLabel: { fontFamily: fonts.semibold, fontSize: 12, letterSpacing: 1, color: colors.accent },
   fromValue: { fontFamily: fonts.display, fontSize: 22, lineHeight: 26, color: colors.text },
   pill: { flex: 1, borderRadius: 999 },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: space.lg },
   sheet: { marginTop: -24, borderTopLeftRadius: 24, borderTopRightRadius: 24, backgroundColor: colors.bg },
-  body: { paddingTop: space.xl, gap: space.xl },
+  // The same rhythm as Home: 32 between sections.
+  body: { paddingTop: space.xl, gap: space.xxl },
   bodyTablet: { maxWidth: 760 },
-  titleRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.md },
-  facts: { flexDirection: 'row', gap: space.lg },
-  fact: { flex: 1, flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
-  countdown: { flexDirection: 'row', gap: space.sm },
-  cell: { flex: 1, alignItems: 'center', paddingVertical: space.md, borderRadius: 14, backgroundColor: colors.bgSunken },
+  countdown: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, paddingVertical: space.md, paddingHorizontal: space.lg, borderRadius: 16, backgroundColor: colors.bgSunken },
+  cells: { flexDirection: 'row', gap: space.md },
+  cell: { flexDirection: 'row', alignItems: 'baseline', gap: 3 },
   live: { flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', paddingHorizontal: space.md, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.coral50 },
   liveDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: colors.accent },
   more: { flexDirection: 'row', alignItems: 'center', gap: 2, alignSelf: 'flex-start', minHeight: 44 },
-  thumb: { width: 64, height: 48, borderRadius: 8 },
+  thumb: { width: 104, height: 78, borderRadius: 12 },
   hair: { borderBottomWidth: hairline, borderBottomColor: colors.border },
   tier: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.md },
   mapCard: { borderRadius: 16, overflow: 'hidden', borderWidth: hairline, borderColor: colors.border },
@@ -545,9 +575,6 @@ const styles = StyleSheet.create({
   park: { position: 'absolute', left: 40, top: 54, width: 80, height: 46, borderRadius: 8, backgroundColor: '#d4e8cf' },
   pin: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.accent, alignItems: 'center', justifyContent: 'center', borderWidth: 4, borderColor: colors.white },
   venueButtons: { flexDirection: 'row', gap: space.sm, marginTop: space.md },
-  organizer: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs },
-  orgLogo: { width: 52, height: 52, borderRadius: 26 },
-  orgInitials: { backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center' },
   sponsor: { width: 110, height: 64, borderRadius: 12, backgroundColor: colors.bgSunken, alignItems: 'center', justifyContent: 'center', padding: space.sm },
   sponsorLogo: { width: 90, height: 44 },
   policy: { gap: space.sm, paddingVertical: space.md },

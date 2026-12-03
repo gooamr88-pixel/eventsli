@@ -7,7 +7,8 @@ import { describeAction } from './ActionPicker';
  * how many people the audience held, how many got it, on how many phones,
  * how many opened it (tapped it on the lock screen or in the inbox) and the
  * open rate. An offer also says how many were skipped — no yes to news &
- * offers, or already sent one in the last day.
+ * offers, or already sent one in the last day. "Phones" leaves out pushes
+ * Apple or Google refused after Expo took them (push receipts, 2026-12-03).
  */
 const STATUS = {
   scheduled: { label: 'Scheduled', tone: 'info' },
@@ -41,8 +42,11 @@ export default function HistoryList({ items, onCancel }) {
   return (
     <ul className="fx-stack fx-stack--sm">
       {items.map((b) => {
-        const s = STATUS[b.status] || STATUS.scheduled;
-        const rate = b.status === 'sent' && b.opened !== null && b.recipients ? Math.round((b.opened / b.recipients) * 100) : null;
+        // Reached somebody: the results show, whatever happened after (a send
+        // cut off part way is resumed; one that gave up still reached these).
+        const reached = Number(b.recipients) > 0;
+        const s = b.status === 'failed' && reached ? { label: 'Partly sent', tone: 'warning' } : STATUS[b.status] || STATUS.scheduled;
+        const rate = reached && b.opened !== null ? Math.round((b.opened / b.recipients) * 100) : null;
         return (
           <li key={b.id} className="es-card fx-stack fx-stack--sm p-4">
             <div className="fx-row fx-row--between items-start gap-2">
@@ -57,7 +61,7 @@ export default function HistoryList({ items, onCancel }) {
               <span className={`es-appnote-status es-appnote-status--${s.tone}`}>{s.label}</span>
             </div>
             <p className="text-sm text-ink fx-break">{b.body}</p>
-            {b.status === 'sent' && (
+            {(b.status === 'sent' || reached) && (
               <dl className="es-appnote-results">
                 <div><dt>Got it</dt><dd>{n(b.recipients)}</dd></div>
                 <div><dt>Phones</dt><dd>{n(b.pushed)}</dd></div>
@@ -68,7 +72,7 @@ export default function HistoryList({ items, onCancel }) {
             <p className="es-smsmeta">
               <span>{b.status === 'sent' ? `Sent ${fmtTime(b.sentAt)}` : b.status === 'scheduled' ? `For ${fmtTime(b.scheduledAt)}` : fmtTime(b.createdAt)}</span>
               <span>{describeAction(b.action, b.event?.title)}</span>
-              {b.status === 'sent' && b.kind === 'offer' && b.skipped > 0 && (
+              {reached && b.kind === 'offer' && b.skipped > 0 && (
                 <span title="Not opted in to news & offers, or already got one in the last day">{n(b.skipped)} skipped</span>
               )}
             </p>

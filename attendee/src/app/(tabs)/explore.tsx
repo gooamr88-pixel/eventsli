@@ -9,18 +9,18 @@ import { messageFor } from '@/api/client';
 import { categories, eventsNear, listEvents } from '@/api/endpoints';
 import type { EventCard } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
-import { useCategoryCovers } from '@/hooks/useCategoryCovers';
+import { upcomingQuery } from '@/hooks/useCategoryCovers';
 import { useSaved } from '@/hooks/useSaved';
 import { countryName } from '@/lib/format';
 import { dateLabel, eventQueryFor, filterCount, fromParams, type Filters } from '@/lib/filters';
 import { approximatePosition, distanceText, positionIfAllowed } from '@/lib/location';
-import { Chip, Empty, Failed, IconButton, ScreenTitle } from '@/ui/bits';
-import { CategoryTile } from '@/ui/CategoryTile';
+import { Chip, Empty, Failed, IconButton, ScreenTitle, Section } from '@/ui/bits';
+import { categoryLook } from '@/ui/categoryLook';
 import { EventPoster, EventRow } from '@/ui/EventCard';
 import { FilterSheet } from '@/ui/FilterSheet';
 import { Icon } from '@/ui/Icon';
 import { Container, useLayout } from '@/ui/layout';
-import { RowSkeleton, Skeleton } from '@/ui/motion';
+import { Pressy, RowSkeleton, Skeleton } from '@/ui/motion';
 import { Text } from '@/ui/Text';
 import { colors, fonts, space } from '@/ui/theme';
 
@@ -96,7 +96,19 @@ export default function Explore() {
   }, [text]);
 
   const cats = useQuery({ queryKey: ['categories'], queryFn: categories, staleTime: 3_600_000 });
-  const covers = useCategoryCovers();
+  // Which categories have something on, and how much (Home's own list of the
+  // next 30 events, already cached): those come first with a count; the rest
+  // sit under "More categories" — twenty identical dark tiles, most of them
+  // empty, were the whole screen before (2026-12-02).
+  const upcoming = useQuery(upcomingQuery(city?.city, token));
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const e of upcoming.data ?? []) if (!e.isPast && e.category) m.set(e.category, (m.get(e.category) ?? 0) + 1);
+    return m;
+  }, [upcoming.data]);
+  const allCats = cats.data ?? [];
+  const liveCats = allCats.filter((c) => counts.get(c.slug)).sort((a, b) => (counts.get(b.slug) ?? 0) - (counts.get(a.slug) ?? 0));
+  const quietCats = allCats.filter((c) => !counts.get(c.slug));
   const extraOn = Boolean(extra.venue || extra.place || extra.country || extra.when || extra.onSale);
   const browsing = Boolean(category || q || extraOn);
   const current: Filters = { name: text, category, ...extra };
@@ -118,6 +130,7 @@ export default function Explore() {
     setNearNote(null);
     const pos = await approximatePosition();
     if (pos === 'denied') setNearNote('Location is off for Eventsli. Turn it on in Settings, or choose a city on Home.');
+    else if (pos === 'off') setNearNote('Your phone’s location is off. Turn it on to use Near me, or choose a city on Home.');
     else if (!pos) setNearNote('We could not find where you are just now. Try again, or choose a city.');
     else { setCategory(null); setText(''); setNear(pos); }
   }
@@ -126,7 +139,8 @@ export default function Explore() {
   const active = near ? nearby : list;
   const n = tablet ? Math.max(2, columns(240, space.lg)) : 1;
   const cellW = columnWidth(n, space.lg);
-  const tileCols = Math.max(2, columns(170, space.md));
+  // Three across on a phone, more on a tablet — small enough to see them all.
+  const tileCols = Math.max(3, columns(120, space.md));
   const tileW = columnWidth(tileCols, space.md);
   const clear = () => { setCategory(null); setText(''); setNear(null); setExtra(NO_EXTRA); };
   // "This weekend · Canada · Venue “Golden Tree”" under the chips.
@@ -172,7 +186,7 @@ export default function Explore() {
         ) : null}
       </Container>
 
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]} style={{ flexGrow: 0 }}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]} style={{ flexGrow: 0, flexShrink: 0 }}>
         {/* All, then Near me, then the categories. Near me sat after the last
             category until 2026-12-02 — off the screen, so the owner read it as
             missing ("Add the near me filter here also"); it is second now. */}
@@ -192,11 +206,33 @@ export default function Explore() {
 
       {!browsing && !near ? (
         <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} showsVerticalScrollIndicator={false}>
-          <Container style={styles.tiles}>
-            {cats.isLoading ? [0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} width={tileW} height={Math.round(tileW * 0.94)} round={16} />)
-              : (cats.data ?? []).map((c, i) => (
-                <CategoryTile key={c.slug} category={c} index={i} size="large" width={tileW} photo={covers.get(c.slug)} onPress={() => setCategory(c.slug)} />
-              ))}
+          <Container style={{ paddingTop: space.sm }}>
+            {cats.isLoading ? (
+              <View style={styles.tiles}>{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} width={tileW} height={Math.round(tileW * 0.8)} round={18} />)}</View>
+            ) : (
+              <>
+                {liveCats.length ? (
+                  <>
+                    <Section title="Happening soon" />
+                    <View style={styles.tiles}>
+                      {liveCats.map((c) => (
+                        <CatTile key={c.slug} slug={c.slug} label={c.label} index={allCats.indexOf(c)} width={tileW} count={counts.get(c.slug) ?? 0} onPress={() => setCategory(c.slug)} />
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+                {quietCats.length ? (
+                  <>
+                    <Section title={liveCats.length ? 'More categories' : 'Categories'} style={liveCats.length ? { marginTop: space.xxl } : undefined} />
+                    <View style={styles.tiles}>
+                      {quietCats.map((c) => (
+                        <CatTile key={c.slug} slug={c.slug} label={c.label} index={allCats.indexOf(c)} width={tileW} count={0} onPress={() => setCategory(c.slug)} />
+                      ))}
+                    </View>
+                  </>
+                ) : null}
+              </>
+            )}
           </Container>
         </ScrollView>
       ) : active.isLoading ? (
@@ -237,14 +273,37 @@ export default function Explore() {
   );
 }
 
+/**
+ * A category, as Home draws them: the soft colour square with its picture,
+ * the name under it, and how many events are on ("No events yet" dims it).
+ */
+function CatTile({ slug, label, index, width, count, onPress }: {
+  slug: string; label: string; index: number; width: number; count: number; onPress: () => void;
+}) {
+  const look = categoryLook(slug, index);
+  const words = count ? `${count} ${count === 1 ? 'event' : 'events'}` : 'No events yet';
+  return (
+    <Pressy accessibilityRole="button" accessibilityLabel={`${label}, ${words}`} onPress={onPress} scale={0.95} style={{ width, gap: 6 }}>
+      <View style={[styles.catBox, { height: Math.round(width * 0.8), backgroundColor: look.bg }, !count && { opacity: 0.6 }]}>
+        <Icon name={look.icon} size={30} color={look.ink} strokeWidth={2} />
+      </View>
+      <View style={{ gap: 1 }}>
+        <Text variant="small" weight="semibold" align="center" numberOfLines={2}>{label}</Text>
+        <Text variant="caption" color={count ? colors.accent : colors.muted} align="center">{words}</Text>
+      </View>
+    </Pressy>
+  );
+}
+
 const styles = StyleSheet.create({
+  catBox: { borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   headActions: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   badge: { position: 'absolute', top: 2, right: 2, minWidth: 18, height: 18, borderRadius: 9, paddingHorizontal: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
   applied: { flexDirection: 'row', alignItems: 'center', gap: space.md, marginBottom: space.sm },
   root: { flex: 1, backgroundColor: colors.bg },
   search: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, marginBottom: space.xs, paddingHorizontal: space.lg, borderRadius: 12, backgroundColor: colors.bgSunken },
-  input: { flex: 1, fontFamily: fonts.regular, fontSize: 15, color: colors.text, paddingVertical: space.sm },
+  input: { flex: 1, fontFamily: fonts.regular, fontSize: 16, color: colors.text, paddingVertical: space.sm },
   chips: { gap: space.sm, paddingVertical: space.md },
-  tiles: { flexDirection: 'row', flexWrap: 'wrap', gap: space.md, paddingTop: space.xs },
+  tiles: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.md, rowGap: space.lg },
   list: { paddingBottom: space.xxl, flexGrow: 1 },
 });

@@ -29,8 +29,10 @@ const { AUDIENCES, ONE_EVENT, audienceUsers, withApp, offerEligible } = require(
  * own phones first.
  *
  * Organizers: only their own people (scope checks below), at most
- * ORGANIZER_DAILY_LIMIT a rolling 24 hours (cancelled and failed ones don't
- * count; re-checked after saving, so two at once cannot make a fourth).
+ * ORGANIZER_DAILY_LIMIT in any 24 hours, counted by when they go out
+ * (cancelled ones and ones that reached nobody don't count). A new one is
+ * saved HELD and re-checked before it can be sent, so two at once cannot
+ * make a fourth.
  * Admin sends are audited by the controller.
  * ─────────────────────────────────────────────────────────────────────────────
  */
@@ -180,23 +182,64 @@ function checkWhen(scheduledAt, now = new Date()) {
   return at.toISOString();
 }
 
+const DAY_MS = 86_400_000;
+/** A held notification older than this was left by a crash between saving and the re-check. */
+const HELD_STALE_MS = 10 * 60_000;
+
 /**
- * An organizer's notifications that count toward today's limit, oldest first:
- * the last 24 hours, except cancelled ones and ones that failed on our side.
+ * THE ORGANIZER'S DAILY LIMIT is counted by when notifications GO OUT, not
+ * when they were written (review, 2026-12-03): three scheduled for next week
+ * no longer block tonight's "change of plans". The rule: no 24 hours may hold
+ * more than ORGANIZER_DAILY_LIMIT.
+ *
+ * Counted: everything except cancelled ones and ones that failed before
+ * reaching anybody. A send that reached people and then failed counts — they
+ * got it.
  */
-async function countedInLastDay(organizerId, now = new Date()) {
-  const since = new Date(now.getTime() - 86_400_000).toISOString();
+async function countedAround(organizerId, atMs) {
   const { data, error } = await supabase.from('app_broadcasts')
-    .select('id, created_at')
-    .eq('organizer_id', organizerId).not('status', 'in', '(cancelled,failed)').gte('created_at', since)
+    .select('id, created_at, scheduled_at, status, recipients')
+    .eq('organizer_id', organizerId).neq('status', 'cancelled')
+    .gt('scheduled_at', new Date(atMs - DAY_MS).toISOString())
+    .lt('scheduled_at', new Date(atMs + DAY_MS).toISOString())
     .order('created_at', { ascending: true }).order('id', { ascending: true })
-    .limit(50);
+    .limit(200);
   if (error) throw new Error(error.message);
-  return data || [];
+  return (data || []).filter((b) => !(b.status === 'failed' && !(Number(b.recipients) > 0)));
 }
 
-async function sentInLastDay(organizerId, now = new Date()) {
-  return (await countedInLastDay(organizerId, now)).length;
+/**
+ * Would one more at `atMs` make some 24 hours hold more than `limit`? Only
+ * windows containing `atMs` can change, and the fullest of them starts at one
+ * of the notifications in it, so those starts are the ones to try.
+ */
+function overLimit(otherTimes, atMs, limit = ORGANIZER_DAILY_LIMIT) {
+  const times = [...otherTimes, atMs];
+  for (const start of times) {
+    if (start > atMs || start <= atMs - DAY_MS) continue;
+    if (times.filter((t) => t >= start && t < start + DAY_MS).length > limit) return true;
+  }
+  return false;
+}
+
+const timeOf = (b) => new Date(b.scheduled_at).getTime();
+
+function limitFail(scheduled) {
+  return fail(429, 'RATE_LIMITED', scheduled
+    ? `You can send ${ORGANIZER_DAILY_LIMIT} app notifications in any 24 hours, and that time would make one more. Choose another time.`
+    : `You can send ${ORGANIZER_DAILY_LIMIT} app notifications in any 24 hours. Schedule this one for later, or try again later.`);
+}
+
+/** For the page: sent in the last 24 hours, scheduled for the next 24, and whether one can go now. */
+async function limitNow(organizerId, now = new Date()) {
+  const nowMs = now.getTime();
+  const rows = await countedAround(organizerId, nowMs);
+  return {
+    perDay: ORGANIZER_DAILY_LIMIT,
+    used: rows.filter((b) => timeOf(b) <= nowMs).length,
+    upcoming: rows.filter((b) => timeOf(b) > nowMs).length,
+    canSendNow: !overLimit(rows.map(timeOf), nowMs),
+  };
 }
 
 /** Everyone a message would reach now: the audience, then (offers) the opt-in and the daily cap. */
@@ -223,9 +266,10 @@ async function create(scope, input, userId) {
   const { audience, event: audienceEvent } = await checkAudience(scope, { audience: input.audience, kind });
   const { action, event: tapEvent } = await checkAction(scope, input.action, audienceEvent);
   const at = checkWhen(input.scheduledAt);
-  if (scope.sender === 'organizer' && await sentInLastDay(scope.organizerId) >= ORGANIZER_DAILY_LIMIT) {
-    throw fail(429, 'RATE_LIMITED', `You can send ${ORGANIZER_DAILY_LIMIT} app notifications a day. Try again tomorrow.`);
-  }
+  const scheduledAt = at || new Date().toISOString();
+  const atMs = new Date(scheduledAt).getTime();
+  const organizer = scope.sender === 'organizer';
+  if (organizer && overLimit((await countedAround(scope.organizerId, atMs)).map(timeOf), atMs)) throw limitFail(Boolean(at));
   const { data, error } = await supabase.from('app_broadcasts').insert({
     sender_type: scope.sender,
     organizer_id: scope.sender === 'organizer' ? scope.organizerId : null,
@@ -235,25 +279,35 @@ async function create(scope, input, userId) {
     audience,
     action,
     event_id: tapEvent?.id || null,
-    status: 'scheduled',
-    scheduled_at: at || new Date().toISOString(),
+    // An organizer's is HELD until the re-check below: nothing sends a held one.
+    status: organizer ? 'held' : 'scheduled',
+    scheduled_at: scheduledAt,
   }).select('*').single();
   if (error) throw new Error(error.message);
+  let row = data;
   // The count above and the insert are two steps, so two sends at the same
-  // moment could both pass it. Checked again now that this row exists: by
-  // age, only the first ORGANIZER_DAILY_LIMIT stand, the rest are cancelled
-  // before anything is sent (review, 2026-12-02).
-  if (scope.sender === 'organizer') {
-    const counted = await countedInLastDay(scope.organizerId);
-    if (counted.findIndex((b) => b.id === data.id) >= ORGANIZER_DAILY_LIMIT) {
-      await supabase.from('app_broadcasts').update({ status: 'cancelled' }).eq('id', data.id).eq('status', 'scheduled');
-      throw fail(429, 'RATE_LIMITED', `You can send ${ORGANIZER_DAILY_LIMIT} app notifications a day. Try again tomorrow.`);
+  // moment could both pass it. Checked again now that this row exists: the
+  // ones saved earlier stand, a later one that would break the limit is
+  // cancelled. It was held all along, so it cannot have gone out in between
+  // (review, 2026-12-03 — it used to be 'scheduled' already, and the
+  // scheduler could send it before this check cancelled it).
+  if (organizer) {
+    const rows = await countedAround(scope.organizerId, atMs);
+    const earlier = rows.filter((b) => b.id !== row.id
+      && (b.created_at < row.created_at || (b.created_at === row.created_at && b.id < row.id)));
+    if (overLimit(earlier.map(timeOf), atMs)) {
+      await supabase.from('app_broadcasts').update({ status: 'cancelled' }).eq('id', row.id).eq('status', 'held');
+      throw limitFail(Boolean(at));
     }
+    const { data: released, error: releaseError } = await supabase.from('app_broadcasts')
+      .update({ status: 'scheduled' }).eq('id', row.id).eq('status', 'held').select('*').maybeSingle();
+    if (releaseError || !released) throw new Error(releaseError?.message || 'held notification was not released');
+    row = released;
   }
   // Now: sent in the background — a large audience takes a while, and the
   // page shows "Sending…" until the list is reloaded.
-  if (!at) setImmediate(() => { send(data.id).catch(() => undefined); });
-  return shape(data, { event: tapEvent });
+  if (!at) setImmediate(() => { send(row.id).catch(() => undefined); });
+  return shape(row, { event: tapEvent });
 }
 
 /** The push's `data`: what the phone does on a tap (attendee/src/lib/push.ts). */
@@ -285,12 +339,26 @@ async function test(scope, input, userId) {
   // Pushed only — no inbox row, so a test never clutters the sender's own
   // notifications (review, 2026-12-02). Its tap has no notification to mark.
   const live = await liveAction(action, tapEvent?.id || null);
-  const pushed = await notify.pushOnly([{
+  const result = await notify.pushOnly([{
     id: null, user_id: userId, kind: kind === 'offer' ? 'offer' : 'broadcast',
     title: `Test · ${words.title}`.slice(0, 120), body: words.body, event_id: null, order_id: null,
   }], pushExtra(live));
-  if (!pushed) throw fail(409, 'CONFLICT', 'The test could not be delivered to your phone just now. Check notifications are allowed for Eventsli, then try again.');
-  return { phones: pushed };
+  if (!result.sent) throw fail(409, 'CONFLICT', testFailure(result));
+  return { phones: result.sent };
+}
+
+/**
+ * Why a test did not go out, in the sender's words (review, 2026-12-03): it
+ * used to always blame the phone's settings, even when the cause was ours.
+ */
+function testFailure({ disabled = false, errors = [], unreachable = false } = {}) {
+  if (disabled) return 'Phone notifications are switched off on Eventsli’s server right now. This is on our side, not your phone.';
+  if (errors.includes('DeviceNotRegistered')) return 'Your phone’s sign-up for notifications has expired. Open the Eventsli app on it again, then try again.';
+  if (errors.includes('InvalidCredentials')) return 'Eventsli’s notification setup for your kind of phone is not finished yet. This is on our side, not your phone.';
+  if (errors.includes('MessageRateExceeded') || errors.includes('MessageTooBig')) return 'Too many tests at once. Wait a minute, then try again.';
+  if (unreachable) return 'We could not reach the notification service just now. Try again in a minute.';
+  if (errors.length) return `Apple or Google refused the test (${errors[0]}). Try again in a minute.`;
+  return 'The test could not be delivered to your phone just now. Check notifications are allowed for Eventsli, then try again.';
 }
 
 /**
@@ -371,6 +439,16 @@ async function send(id, { resume = false } = {}) {
     };
     // `deliver` never throws, so a refused inbox write (or notifications
     // switched off) comes back as a reason — never "Sent · 0 reached" (review).
+    // Cut off PART WAY (some people reached): it stays 'sending', so the
+    // scheduler resumes it after RESUME_AFTER_MS and reaches the rest; the
+    // people already reached are skipped by their inbox key. Marking it
+    // failed used to let it be sent again by hand, twice to those people
+    // (review, 2026-12-03).
+    if (failed && items.length && reached > 0) {
+      logger.warn({ broadcast: row.id, reason: failed, recipients: reached }, 'app broadcast cut off part way; it will be resumed');
+      await supabase.from('app_broadcasts').update({ ...counts }).eq('id', row.id).eq('status', 'sending');
+      return null;
+    }
     if (failed && items.length) {
       logger.error({ broadcast: row.id, reason: failed, recipients: reached }, 'app broadcast failed');
       await supabase.from('app_broadcasts').update({ status: 'failed', ...counts, error: String(failed).slice(0, 500) }).eq('id', row.id);
@@ -423,6 +501,10 @@ async function sendDue(now = new Date()) {
     // eslint-disable-next-line no-await-in-loop
     if (await send(b.id, { resume: true })) sent += 1;
   }
+  // A held one this old was left by a crash between saving and the limit
+  // re-check: it never went out, so it is cancelled and stops counting.
+  await supabase.from('app_broadcasts').update({ status: 'cancelled', error: 'Not sent: saving was interrupted.' })
+    .eq('status', 'held').lt('created_at', new Date(now.getTime() - HELD_STALE_MS).toISOString());
   return sent;
 }
 
@@ -464,15 +546,15 @@ async function list(scope) {
     const { data: os } = await supabase.from('organizers').select('id, display_name').in('id', orgIds);
     for (const o of os || []) orgs.set(o.id, o.display_name);
   }
-  const opened = await openedCounts(rows.filter((b) => b.status === 'sent').slice(0, RESULTS_FOR).map((b) => b.id));
-  const usedToday = scope.sender === 'organizer' ? await sentInLastDay(scope.organizerId) : null;
+  const opened = await openedCounts(rows.filter((b) => Number(b.recipients) > 0).slice(0, RESULTS_FOR).map((b) => b.id));
   return {
-    items: rows.map((b) => ({
+    // A held one is mid-save (or about to be cancelled): not shown.
+    items: rows.filter((b) => b.status !== 'held').map((b) => ({
       ...shape(b, { event: events.get(b.event_id) || null, opened: opened.has(b.id) ? opened.get(b.id) : null }),
       audienceEvent: events.get(b.audience?.eventId)?.title || null,
       organizerName: orgs.get(b.organizer_id) || null,
     })),
-    limit: scope.sender === 'organizer' ? { perDay: ORGANIZER_DAILY_LIMIT, used: usedToday } : null,
+    limit: scope.sender === 'organizer' ? await limitNow(scope.organizerId) : null,
   };
 }
 
@@ -507,9 +589,14 @@ function shape(b, { event = null, opened = null } = {}) {
     audienceSize: b.audience_size,
     recipients: b.recipients,
     skipped: b.skipped,
-    pushed: b.pushed,
+    // Phones: what Expo accepted, less what Apple/Google refused afterwards
+    // (push receipts, attendeeNotifications.checkReceipts).
+    pushed: b.pushed == null ? b.pushed : Math.max(0, Number(b.pushed) - (Number(b.push_failed) || 0)),
     opened,
-    error: b.status === 'failed' ? 'It could not be sent. Try again, or contact support.' : null,
+    error: b.status !== 'failed' ? null
+      : Number(b.recipients) > 0
+        ? `It stopped part way: ${Number(b.recipients).toLocaleString('en-US')} people got it, the rest did not. Don’t send it again to everyone; contact support.`
+        : 'It could not be sent. Try again, or contact support.',
     createdAt: b.created_at,
   };
 }
@@ -517,5 +604,5 @@ function shape(b, { event = null, opened = null } = {}) {
 module.exports = {
   preview, create, test, send, sendDue, cancel, list, events,
   // For tests.
-  checkWords, checkWhen, checkKind, checkAction, pushExtra, AUDIENCES, ACTIONS, ORGANIZER_DAILY_LIMIT, TITLE_MAX, BODY_MAX,
+  checkWords, checkWhen, checkKind, checkAction, pushExtra, overLimit, testFailure, AUDIENCES, ACTIONS, ORGANIZER_DAILY_LIMIT, TITLE_MAX, BODY_MAX,
 };

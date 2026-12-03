@@ -145,7 +145,7 @@ export default function TicketScreen() {
             <Text variant="caption" weight="semibold" style={{ flex: 1 }}>Turn your screen brightness up at the door. This code works offline.</Text>
           </View>
           <View style={styles.row}>
-            <Button label="Add to Calendar" variant="secondary" icon="calendarPlus" size="sm" onPress={() => { void addToCalendar(); }} style={{ flex: 1 }} />
+            <Button label="Calendar" variant="secondary" icon="calendarPlus" size="sm" onPress={() => { void addToCalendar(); }} style={{ flex: 1 }} />
             <Button label="Directions" variant="secondary" icon="map" size="sm" onPress={directions} style={{ flex: 1 }} />
           </View>
           {canGive(current) ? (

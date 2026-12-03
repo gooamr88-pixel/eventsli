@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
 import { eventsNear } from '../api/endpoints';
-import { approximatePosition, locationStatus, positionIfAllowed, type Position } from '../lib/location';
+import { approximatePosition, locationStatus, positionIfAllowed, servicesOn, type Position } from '../lib/location';
 
 const REFRESH_MS = 10 * 60_000;
 
@@ -14,10 +14,15 @@ const REFRESH_MS = 10 * 60_000;
  *            the app comes back to the front after ten minutes, so the row
  *            follows the person from one part of town to another;
  *   ask      nothing is read until they tap "Turn on location";
- *   denied   only the phone's Settings can change it, and the row says so.
+ *   denied   only the phone's Settings can change it, and the row says so;
+ *   off      allowed, but the phone's own location switch is off: nothing is
+ *            read and nothing pops up (Android's "Turn on device location"
+ *            dialog only ever follows a tap).
  */
+export type NearStatus = 'checking' | 'granted' | 'ask' | 'denied' | 'off';
+
 export function useNearMe() {
-  const [status, setStatus] = useState<'checking' | 'granted' | 'ask' | 'denied'>('checking');
+  const [status, setStatus] = useState<NearStatus>('checking');
   const [pos, setPos] = useState<Position | null>(null);
   const [busy, setBusy] = useState(false);
   const readAt = useRef(0);
@@ -25,7 +30,9 @@ export function useNearMe() {
   useEffect(() => {
     let alive = true;
     // Everything set here is set when the phone answers, never synchronously.
-    const read = () => locationStatus().then((s) => {
+    const read = () => locationStatus().then(async (s): Promise<NearStatus> => (
+      s === 'granted' && !(await servicesOn()) ? 'off' : s
+    )).then((s) => {
       if (!alive) return undefined;
       setStatus(s);
       return s === 'granted' ? positionIfAllowed() : null;
@@ -44,7 +51,7 @@ export function useNearMe() {
     setBusy(true);
     const p = await approximatePosition();
     setBusy(false);
-    if (p === 'denied') { setStatus('denied'); return; }
+    if (p === 'denied' || p === 'off') { setStatus(p); return; }
     if (p) { readAt.current = Date.now(); setStatus('granted'); setPos(p); }
   }, []);
 
