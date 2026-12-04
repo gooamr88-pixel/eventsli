@@ -310,6 +310,10 @@ export function ListRow({ icon, label, detail, sub, onPress, right, danger = fal
       {detail ? <Text variant="small" color={colors.muted} numberOfLines={2} style={styles.rowDetail}>{detail}</Text> : null}
       {right}
       {onPress && chevron && !right ? <Icon name="chevronRight" size={18} color={colors.subtle} /> : null}
+      {/* A detail on a row that cannot be tapped (Language "English") keeps the
+          chevron's room, so it lines up with the details above it instead of
+          sitting further right (2026-12-04, owner's Settings screenshot). */}
+      {detail && !right && !(onPress && chevron) ? <View style={{ width: 18 }} /> : null}
     </>
   );
   if (!onPress) return <View style={styles.row} accessible accessibilityLabel={detail ? `${label}, ${detail}` : label}>{body}</View>;
