@@ -45,7 +45,11 @@ export default function HistoryList({ items, onCancel }) {
         // Reached somebody: the results show, whatever happened after (a send
         // cut off part way is resumed; one that gave up still reached these).
         const reached = Number(b.recipients) > 0;
-        const s = b.status === 'failed' && reached ? { label: 'Partly sent', tone: 'warning' } : STATUS[b.status] || STATUS.scheduled;
+        // Went out to nobody (2026-12-05): never "Sent" — that read as lost in the app.
+        const nobody = b.status === 'sent' && !reached;
+        const s = b.status === 'failed' && reached ? { label: 'Partly sent', tone: 'warning' }
+          : nobody ? { label: 'Reached nobody', tone: 'warning' }
+            : STATUS[b.status] || STATUS.scheduled;
         const rate = reached && b.opened !== null ? Math.round((b.opened / b.recipients) * 100) : null;
         return (
           <li key={b.id} className="es-card fx-stack fx-stack--sm p-4">
@@ -77,6 +81,13 @@ export default function HistoryList({ items, onCancel }) {
               )}
             </p>
             {b.error && <p className="text-sm text-danger">{b.error}</p>}
+            {nobody && (
+              <p className="text-sm text-muted">
+                {b.kind === 'offer'
+                  ? 'Nobody in this audience had turned on News & offers in the app (or each already got one that day), so it went to no phone and no inbox.'
+                  : 'Nobody held a ticket for this event, or saved it, when it went out, so it went to no phone and no inbox.'}
+              </p>
+            )}
             {b.status === 'scheduled' && (
               <div><button type="button" className="es-btn es-btn--ghost es-btn--sm" onClick={() => onCancel(b)}>Cancel</button></div>
             )}

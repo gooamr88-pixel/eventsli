@@ -242,6 +242,16 @@ async function limitNow(organizerId, now = new Date()) {
   };
 }
 
+/** Why a send now would reach nobody, in the sender's words. */
+function nobodyFail(kind, people, type) {
+  if (kind === 'offer' && people > 0) {
+    return fail(409, 'CONFLICT', `Nobody would get this. None of the ${people.toLocaleString('en-US')} people in this audience has turned on News & offers in the Eventsli app (Notifications › News & offers › Turn on), or each already got one today. Send it as an event update if it is about one event, or use "Send me a test" to see it on your own phone.`);
+  }
+  return fail(409, 'CONFLICT', kind === 'offer'
+    ? 'Nobody would get this: nobody is in this audience yet. Choose another audience, or use "Send me a test" to see it on your own phone.'
+    : `Nobody would get this: nobody ${type === 'event_savers' ? 'has saved' : type === 'event_all' ? 'holds a ticket for, or has saved,' : 'holds a paid ticket for'} this event yet. Use "Send me a test" to see it on your own phone.`);
+}
+
 /** Everyone a message would reach now: the audience, then (offers) the opt-in and the daily cap. */
 async function recipients(audience, kind, organizerId) {
   const all = await audienceUsers(audience, { organizerId });
@@ -270,6 +280,13 @@ async function create(scope, input, userId) {
   const atMs = new Date(scheduledAt).getTime();
   const organizer = scope.sender === 'organizer';
   if (organizer && overLimit((await countedAround(scope.organizerId, atMs)).map(timeOf), atMs)) throw limitFail(Boolean(at));
+  // Sent now to nobody: refused, saying why (owner, 2026-12-05: "I sent a
+  // notification and it is not in the app" — it went out as "Sent · 0").
+  // A scheduled one may wait for its audience to grow.
+  if (!at) {
+    const { all, eligible } = await recipients(audience, kind, scope.organizerId);
+    if (!eligible.size) throw nobodyFail(kind, all.size, audience.type);
+  }
   const { data, error } = await supabase.from('app_broadcasts').insert({
     sender_type: scope.sender,
     organizer_id: scope.sender === 'organizer' ? scope.organizerId : null,
@@ -336,14 +353,28 @@ async function test(scope, input, userId) {
   if (!phones.size) {
     throw fail(409, 'CONFLICT', 'Sign in to the Eventsli app on your phone first, with this same account, and allow notifications.');
   }
-  // Pushed only — no inbox row, so a test never clutters the sender's own
-  // notifications (review, 2026-12-02). Its tap has no notification to mark.
+  // Also written to the sender's own inbox (owner, 2026-12-05: the test
+  // arrived on the lock screen but was "not in the application"). It used to
+  // be push-only. Not linked to any notification, so it counts nowhere.
   const live = await liveAction(action, tapEvent?.id || null);
-  const result = await notify.pushOnly([{
+  const note = {
     id: null, user_id: userId, kind: kind === 'offer' ? 'offer' : 'broadcast',
-    title: `Test · ${words.title}`.slice(0, 120), body: words.body, event_id: null, order_id: null,
-  }], pushExtra(live));
-  if (!result.sent) throw fail(409, 'CONFLICT', testFailure(result));
+    title: `Test · ${words.title}`.slice(0, 120), body: words.body,
+    event_id: live.type === 'event' ? tapEvent?.id || null : null, order_id: null,
+  };
+  const { data: saved, error: saveError } = await supabase.from('user_notifications').insert({
+    user_id: userId, kind: note.kind, title: note.title, body: note.body, event_id: note.event_id,
+    dedupe_key: `test:${Date.now()}:${Math.random().toString(36).slice(2, 10)}`,
+  }).select('id').maybeSingle();
+  // Best effort: the push still goes when the inbox write fails.
+  if (saveError) logger.warn({ err: saveError.message }, 'test notification not written to the inbox');
+  else note.id = saved?.id || null;
+  const result = await notify.pushOnly([note], pushExtra(live));
+  if (!result.sent) {
+    // Not delivered: the inbox copy goes too, so "failed" means nothing arrived.
+    if (note.id) await supabase.from('user_notifications').delete().eq('id', note.id).eq('user_id', userId);
+    throw fail(409, 'CONFLICT', testFailure(result));
+  }
   return { phones: result.sent };
 }
 
@@ -560,7 +591,7 @@ async function list(scope) {
 
 /** Events to pick from: an organizer's own, or (admin) any by name. With what templates fill in. */
 async function events(scope, q = '') {
-  let query = supabase.from('events').select('id, slug, title, starts_at, timezone, city, venue_name, status')
+  let query = supabase.from('events').select('id, slug, title, starts_at, timezone, city, venue_name, status, cover_url')
     .order('starts_at', { ascending: false }).limit(50);
   if (scope.sender === 'organizer') query = query.eq('organizer_id', scope.organizerId);
   else query = query.in('status', ['published', 'completed', 'cancelled']);
@@ -570,6 +601,8 @@ async function events(scope, q = '') {
   if (error) throw new Error(error.message);
   return (data || []).map((e) => ({
     id: e.id, slug: e.slug, title: e.title, startsAt: e.starts_at, timezone: e.timezone, city: e.city, venue: e.venue_name, status: e.status,
+    // The picker shows each event's picture (owner, 2026-12-05).
+    coverUrl: e.cover_url || null,
   }));
 }
 

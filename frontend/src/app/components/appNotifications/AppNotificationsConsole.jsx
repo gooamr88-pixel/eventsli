@@ -131,8 +131,10 @@ export default function AppNotificationsConsole({ scope = 'admin' }) {
   const bodyLeft = BODY_MAX - f.body.length;
   const wordsReady = Boolean(f.title.trim() && f.body.trim() && titleLeft >= 0 && bodyLeft >= 0);
   const tapReady = actionReady(f.action, audienceEvent, scope);
-  const ready = audienceReady && wordsReady && tapReady && (f.when === 'now' ? !limitReached : Boolean(f.at));
   const gets = reachNow.state === 'done' ? reachNow.eligible : null;
+  // Sent now to nobody is refused (2026-12-05): it used to go out as "Sent · 0".
+  const nobodyNow = f.when === 'now' && gets === 0;
+  const ready = audienceReady && wordsReady && tapReady && !nobodyNow && (f.when === 'now' ? !limitReached : Boolean(f.at));
 
   const payload = () => ({
     kind: f.kind, title: f.title.trim(), body: f.body.trim(), audience,
@@ -267,7 +269,7 @@ export default function AppNotificationsConsole({ scope = 'admin' }) {
                 <span>
                   {reachNow.state === 'counting' && 'Counting…'}
                   {reachNow.state === 'error' && reachNow.message}
-                  {reachNow.state === 'done' && (reachNow.people === 0 ? 'Nobody matches this yet.' : (
+                  {reachNow.state === 'done' && (reachNow.people === 0 ? 'Nobody matches this yet, so nobody would get it.' : (
                     <>
                       {f.kind === 'offer'
                         ? `${reachNow.eligible.toLocaleString()} of ${reachNow.people.toLocaleString()} said yes to news & offers`
@@ -277,6 +279,18 @@ export default function AppNotificationsConsole({ scope = 'admin' }) {
                   ))}
                 </span>
               </p>
+            )}
+            {reachNow.state === 'done' && reachNow.eligible === 0 && (
+              <Notice tone="warning" title="Nobody would get this right now.">
+                <p>
+                  {f.kind === 'offer' && reachNow.people > 0
+                    ? 'News & offers only reach people who turned them on in the Eventsli app (Notifications › News & offers › Turn on), at most one a day each. Nobody in this audience has yet. '
+                    : f.kind === 'offer'
+                      ? 'Nobody is in this audience yet. '
+                      : 'Nobody holds a paid ticket for this event, or saved it, yet. '}
+                  Use “Send me a test” to see it on your own phone.
+                </p>
+              </Notice>
             )}
 
             <fieldset className="es-appnote-group">

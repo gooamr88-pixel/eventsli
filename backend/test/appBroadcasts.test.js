@@ -179,6 +179,7 @@ test('a new one is saved HELD, re-checked, and only then released to be sent', a
 
 test('two sends at once cannot make a fourth: the one saved after the limit is cancelled while still held', async () => {
   handlers.events = () => ({ data: ORG_EVENT, error: null });
+  handlers.orders = () => ({ data: [{ id: 'o1', user_id: 'u9' }], count: 1, error: null });
   const mineAt = iso(Date.now());
   let reads = 0;
   handlers.app_broadcasts = (op) => {
@@ -197,6 +198,32 @@ test('two sends at once cannot make a fourth: the one saved after the limit is c
   assert.ok(cancelledMine, 'the extra one is cancelled');
   assert.deepEqual(did(cancelledMine, 'eq'), [['id', 'mine'], ['status', 'held']]);
   assert.ok(!calls.some((op) => did(op, 'update')[0]?.[0]?.status === 'scheduled'), 'never released');
+});
+
+test('sent now to nobody is refused with the reason, and nothing is saved (owner, 2026-12-05)', async () => {
+  handlers.events = () => ({ data: ORG_EVENT, error: null });
+  handlers.app_broadcasts = (op) => (did(op, 'insert').length ? { data: { id: 'new' }, error: null } : { data: [], error: null });
+  handlers.orders = () => ({ data: [], count: 0, error: null });
+  // An event update to an event nobody holds tickets for.
+  await assert.rejects(
+    svc.create(organizer, { title: 'Hi', body: 'There', audience: { type: 'event_holders', eventId: EVENT } }, 'u1'),
+    (err) => { assert.equal(err.code, 'CONFLICT'); assert.match(err.message, /holds a paid ticket/); return true; },
+  );
+  // News & offers to people who have not turned them on.
+  handlers.push_devices = () => ({ data: [{ user_id: 'u1' }, { user_id: 'u2' }], count: 2, error: null });
+  handlers.profiles = () => ({ data: [], error: null });
+  handlers.user_notifications = () => ({ data: [], error: null });
+  await assert.rejects(
+    svc.create(admin, { kind: 'offer', title: 'Hi', body: 'There', audience: { type: 'all_app' } }, 'u1'),
+    (err) => { assert.equal(err.code, 'CONFLICT'); assert.match(err.message, /None of the 2 people/); assert.match(err.message, /News & offers/); return true; },
+  );
+  assert.ok(!calls.some((op) => op.table === 'app_broadcasts' && did(op, 'insert').length), 'no row inserted');
+
+  // Scheduled for later: allowed — the audience may grow by then.
+  handlers.app_broadcasts = (op) => (did(op, 'insert').length ? { data: { id: 'later', status: 'scheduled' }, error: null } : { data: [], error: null });
+  const later = new Date(Date.now() + 2 * 24 * HOUR).toISOString();
+  const made = await svc.create(admin, { kind: 'offer', title: 'Hi', body: 'There', audience: { type: 'all_app' }, scheduledAt: later }, 'u1');
+  assert.equal(made.status, 'scheduled');
 });
 
 test('a held one left by a crash is cancelled by the scheduler', async () => {
@@ -421,18 +448,33 @@ test('news & offers reach only people who said yes, and the database allows one 
   assert.deepEqual([done.audience_size, done.recipients, done.skipped], [3, 1, 2]);
 });
 
-test('"send me a test" reaches only the sender’s own phones, writes no inbox row, and says so when there are none', async () => {
+test('"send me a test" reaches only the sender’s own phones and inbox, and says so when there are none (owner, 2026-12-05)', async () => {
   handlers.push_devices = () => ({ data: [], error: null });
   await refused(svc.test(admin, { title: 'Hi', body: 'There' }, 'me'), 'CONFLICT');
+  assert.ok(!calls.some((op) => op.table === 'user_notifications'), 'no phone: nothing written');
 
   handlers.push_devices = () => ({ data: [{ token: 'ExponentPushToken[mmmmmmmmmmmm]', user_id: 'me' }], error: null });
+  handlers.user_notifications = (op) => (did(op, 'insert').length ? { data: { id: 't1' }, error: null } : { data: null, error: null });
   const { out, sent } = await withExpo(() => [{ status: 'ok' }], () => svc.test(admin, { title: 'Hi', body: 'There', action: { type: 'tickets' } }, 'me'));
   assert.deepEqual(out, { phones: 1 });
-  assert.ok(!calls.some((op) => op.table === 'user_notifications'), 'nothing in the sender’s inbox');
+  // In the app's Notifications too — it used to be push-only and looked lost.
+  const write = calls.find((op) => op.table === 'user_notifications' && did(op, 'insert').length);
+  const row = did(write, 'insert')[0][0];
+  assert.equal(row.user_id, 'me');
+  assert.equal(row.title, 'Test · Hi');
+  assert.match(row.dedupe_key, /^test:/);
+  assert.equal(row.broadcast_id, undefined, 'counted in no notification’s results');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].title, 'Test · Hi');
   assert.equal(sent[0].data.action, 'tickets');
-  assert.equal(sent[0].data.notificationId, null);
+  assert.equal(sent[0].data.notificationId, 't1', 'a tap marks the inbox copy read');
+
+  // Refused by Apple/Google: the inbox copy is removed again.
+  calls.length = 0;
+  await withExpo(() => [{ status: 'error', details: { error: 'DeviceNotRegistered' } }], () => refused(svc.test(admin, { title: 'Hi', body: 'There' }, 'me'), 'CONFLICT'));
+  const removed = calls.find((op) => op.table === 'user_notifications' && did(op, 'delete').length);
+  assert.ok(removed, 'inbox copy deleted');
+  assert.deepEqual(did(removed, 'eq'), [['id', 't1'], ['user_id', 'me']]);
 });
 
 test('opened: the person’s own notification, first tap only; offers: yes and no are saved with when', async () => {

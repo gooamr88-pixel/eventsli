@@ -57,8 +57,14 @@ offers "150 of 240 said yes to news & offers · 120 on a phone now".
   (an organizer: their own; an admin: the chosen event's organizer), a web
   link (admin only, https only), or the app's notifications.
 - **Send me a test**: to the sender's own phones (signed in to the app with
-  the same account). Marked "Test ·", pushed only: no inbox row, not counted,
-  not capped.
+  the same account). Marked "Test ·", pushed AND written to the sender's own
+  in-app Notifications (2026-12-05; it used to be push-only and looked lost),
+  not counted, not capped. If no phone takes it, the inbox copy is removed.
+- **Reaching nobody**: "Send now" is refused when nobody would get it (an
+  event with no ticket holders, or news & offers to people who have not
+  turned them on), and the page says why before Send. A scheduled one is
+  allowed (the audience may grow); if it still reaches nobody the history
+  says "Reached nobody", not "Sent".
 - What a tap opens is checked when it goes out: an event no longer published
   opens the app's notifications instead.
 - **Send now**, or **schedule** up to 30 days ahead. A time already gone is
