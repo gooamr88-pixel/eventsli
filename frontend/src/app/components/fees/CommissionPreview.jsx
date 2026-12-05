@@ -125,7 +125,7 @@ export default function CommissionPreview({ country, compact = false }) {
         </tbody>
       </table>
       <p className="es-fees__note">
-        Before card processing, which depends on who pays the booking fees and on your Stripe account. Every ticket type is priced in full before you publish.
+        Before card processing, which depends on who pays the card processing fee and on your Stripe account. Every ticket type is priced in full before you publish.
       </p>
     </section>
   );

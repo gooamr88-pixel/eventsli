@@ -101,10 +101,28 @@ describe('choosing quantities', () => {
   test('the fee warning appears only when there is something to add fees to', async () => {
     const user = userEvent.setup();
     render(<TicketPicker slug="gala" />);
-    expect(screen.queryByText(/booking fees/i)).toBeNull();
+    expect(screen.queryByText(/fees and tax/i)).toBeNull();
 
     await user.click(plus());
-    expect(screen.getByText(/booking fees/i)).toBeInTheDocument();
+    expect(screen.getByText(/fees and tax/i)).toBeInTheDocument();
+  });
+
+  // Owner, 2026-12-05: name only what the checkout really adds.
+  test('buyers paying the card fee are told about the card fee, not "booking fees"', async () => {
+    payload = event([tier()], { payments: { card: true, manual: false, cardFee: true, tax: false } });
+    const user = userEvent.setup();
+    render(<TicketPicker slug="gala" />);
+    await user.click(plus());
+    expect(screen.getByText('Before the card processing fee, which is shown at the checkout.')).toBeInTheDocument();
+    expect(screen.queryByText(/booking fees/i)).toBeNull();
+  });
+
+  test('when the organizer pays the card fee and there is no tax, nothing is promised on top', async () => {
+    payload = event([tier()], { payments: { card: true, manual: false, cardFee: false, tax: false } });
+    const user = userEvent.setup();
+    render(<TicketPicker slug="gala" />);
+    await user.click(plus());
+    expect(screen.getByText('No fees are added at the checkout.')).toBeInTheDocument();
   });
 });
 

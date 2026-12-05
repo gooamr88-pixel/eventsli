@@ -52,7 +52,7 @@ const toPayload = (form, currency) => ({
 });
 
 const PERCENT_FIELDS = [
-  ['commissionPct', 'Eventsli commission', 'Of the ticket price, borne by the organizer.'],
+  ['commissionPct', 'Eventsli commission', 'Eventsli’s own fee. Of the ticket price, always paid by the organizer, never by the buyer.'],
   ['commissionTaxPct', 'Tax on the commission', 'Charged on our commission, and remitted by us.'],
   ['eventTaxPct', 'Event tax', 'Added to the buyer’s total; the organizer remits it.'],
 ];
@@ -147,7 +147,13 @@ export default function FeeEditor({ event, onSaved }) {
         ))}
 
         <fieldset className="fx-stack fx-stack--sm">
-          <legend className="text-sm text-ink">Payment fee</legend>
+          <legend className="text-sm text-ink">Card processing fee (Stripe)</legend>
+          {/* Not Eventsli's money (owner, 2026-12-05): it recovers Stripe's
+              cost, and who pays it is the organizer's choice on the event. */}
+          <p className="text-xs text-subtle">
+            Stripe’s cost of the card payment, separate from the commission above.
+            On this event it is paid by <b className="text-ink">{event.fees.feeBearer === 'organizer' ? 'the organizer' : 'buyers'}</b> (the organizer’s choice).
+          </p>
           {[
             ['auto', 'Automatic — matched to what the card costs'],
             ['manual', 'Manual — a fixed rate I set'],
@@ -202,7 +208,7 @@ export default function FeeEditor({ event, onSaved }) {
               { key: 'face', label: 'Ticket', primary: true, render: (r) => formatMoney(r.faceCents, currency) },
               { key: 'buyer', label: 'Buyer pays', align: 'end', render: (r) => formatMoney(r.buyerTotalCents, currency) },
               { key: 'commission', label: 'Commission', align: 'end', render: (r) => formatMoney(r.commissionCents, currency) },
-              { key: 'fee', label: 'Payment fee', align: 'end', render: (r) => formatMoney(r.paymentFeeCents, currency) },
+              { key: 'fee', label: 'Card fee', align: 'end', render: (r) => formatMoney(r.paymentFeeCents, currency) },
               { key: 'card', label: 'Card cost', align: 'end', render: (r) => formatMoney(r.stripeCostCents, currency) },
               {
                 key: 'keep',

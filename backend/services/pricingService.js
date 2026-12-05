@@ -274,9 +274,19 @@ function publicBreakdown(q) {
   };
 }
 
+/**
+ * Whether the total a buyer was shown is no longer the price (2026-12-05).
+ * `shown` is what their page sent; nothing sent (an older page or app) is
+ * never "moved" — they pay the current quote, as before this check existed.
+ */
+function priceMoved(shown, breakdown) {
+  if (shown === undefined || shown === null || shown === '') return false;
+  return Number(shown) !== Number(breakdown.buyerTotalCents);
+}
+
 function fail(code, message) {
   return Object.assign(new Error(message), { code });
 }
 
 // `stripeCostModel` lives in feeService; re-exported for older imports.
-module.exports = { quoteReservation, publicBreakdown, stripeCostModel };
+module.exports = { quoteReservation, publicBreakdown, stripeCostModel, priceMoved };

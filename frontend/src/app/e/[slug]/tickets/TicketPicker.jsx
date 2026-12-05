@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { describeError, isSelectionLost, messageFor } from '../../../utils/errors';
 import { formatMoney } from '../../../utils/money';
+import { checkoutAdds } from '../../../lib/fees';
 import { useExtras, attachExtras } from './useExtras';
 import { useApi } from '../../../hooks/useApi';
 import { useReservation } from '../../../hooks/useReservation';
@@ -201,7 +202,7 @@ export default function TicketPicker({ slug, event: given = null, focusTierId = 
               {extrasChosen > 0 && <span> · {extrasChosen} {extrasChosen === 1 ? 'extra' : 'extras'}</span>}
             </p>
             {subtotal > 0 && (
-              <p className="es-book__fine">Before booking fees and tax, which are shown at the checkout.</p>
+              <p className="es-book__fine">{checkoutAdds(event?.payments).sentence}</p>
             )}
           </div>
           <p className="es-book__total es-nums">{figure}</p>

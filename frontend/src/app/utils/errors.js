@@ -183,6 +183,8 @@ export const ERRORS = Object.freeze(Object.fromEntries([
     'Add a payment method of your own — bank transfer, cash, mobile money — and confirm each payment when it arrives.'),
   E('TICKETS_NOT_SOLD_ONLINE', 'Tickets are not sold online for this event',
     'Contact the organizer to buy. Their details are on the event page.', 'fatal'),
+  E('PRICE_CHANGED', 'The total has changed',
+    'Nothing was charged. Check the new total, then continue to payment.'),
   E('CURRENCY_LOCKED_AFTER_SALE', 'The currency cannot change',
     'Tickets have already sold, so this event has to stay in the currency they were sold in.'),
   E('SCANNER_LOCKED', 'Scanning is locked for this event',
@@ -378,7 +380,7 @@ export function describeBoundaryError(err) {
  * The sentence to show for a failure.
  *
  * The server's own message when there is one — it names the field, the number
- * or the rule ("Tickets have already sold, so feeBearer can no longer change").
+ * or the rule ("Tickets have already sold, so purchaseMode can no longer change").
  * `describeError`'s recovery line is the fallback, for a network failure or a
  * response with nothing more specific to say. Showing only the recovery line
  * turned every one of those refusals into "Something in the form needs fixing."

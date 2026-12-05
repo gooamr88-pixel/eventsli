@@ -117,6 +117,8 @@ const ERROR_STATUS = {
   // is refused rather than leading to a checkout that cannot take payment.
   TICKETS_NOT_SOLD_ONLINE: 403,
   CURRENCY_LOCKED_AFTER_SALE: 409,
+  // The checkout total moved after the buyer's page loaded (2026-12-05).
+  PRICE_CHANGED: 409,
   SCANNER_LOCKED: 403,
 
   // tickets

@@ -113,14 +113,17 @@ export default function SaveStep({
               </div>
             )}
           </fieldset>
-          <fieldset className="es-ai-group">
-            <legend className="es-ai-label">Booking fees</legend>
-            <div className="es-ai-opts">
-              {FEE_BEARERS.map(([value, title, desc]) => (
-                <Option key={value} name="feeBearer" value={value} current={form.feeBearer} onChange={() => set({ feeBearer: value })} icon="receipt" title={title} desc={desc} />
-              ))}
-            </div>
-          </fieldset>
+          {/* No card, no card fee: not asked for manual payment only (2026-12-05). */}
+          {form.paymentOption !== 'manual' && (
+            <fieldset className="es-ai-group">
+              <legend className="es-ai-label">Card processing fee</legend>
+              <div className="es-ai-opts">
+                {FEE_BEARERS.map(([value, title, desc]) => (
+                  <Option key={value} name="feeBearer" value={value} current={form.feeBearer} onChange={() => set({ feeBearer: value })} icon="receipt" title={title} desc={desc} />
+                ))}
+              </div>
+            </fieldset>
+          )}
           <CommissionPreview country={form.country} compact />
           <Field
             label="Most tickets in one order" type="number" name="maxTicketsPerOrder" required min={1} max={100} inputMode="numeric"

@@ -132,7 +132,7 @@ test('a teaser card shows the city, not the venue or a way to pay', () => {
   assert.equal(card.venue, null);
   assert.equal(card.venueLocation, null);
   assert.equal(card.city, 'Toronto');
-  assert.deepEqual(card.payments, { card: false, manual: false });
+  assert.deepEqual(card.payments, { card: false, manual: false, cardFee: false, tax: false });
 
   const onSale = discovery.shape({ id: 'e2', venue_name: 'The Rex', accepts_stripe: true });
   assert.equal(onSale.comingSoon, false);

@@ -165,17 +165,24 @@ test('a live event refuses what the reviewer approved, by the name the client se
   assert.equal(apiFieldName('venue_name'), 'venueName');
 });
 
-test('after a sale, how tickets sell and who pays the fee are fixed', () => {
+test('after a sale, how tickets sell is fixed', () => {
   const r = editConsequence({
     status: 'suspended', columns: ['purchase_mode', 'fee_bearer'], isAdmin: false, hasPaidOrders: true,
   });
-  assert.deepEqual(r.refused, ['purchase_mode', 'fee_bearer']);
+  assert.deepEqual(r.refused, ['purchase_mode']);
   assert.equal(r.reason, 'LOCKED_AFTER_SALE');
 
   const before = editConsequence({
     status: 'draft', columns: ['purchase_mode', 'fee_bearer'], isAdmin: false, hasPaidOrders: false,
   });
   assert.deepEqual(before.refused, [], 'before a sale they are ordinary settings');
+});
+
+test('who pays the card fee stays the organizer\'s on a live event with sales (owner, 2026-12-05)', () => {
+  for (const status of ['published', 'suspended']) {
+    const r = editConsequence({ status, columns: ['fee_bearer'], isAdmin: false, hasPaidOrders: true });
+    assert.deepEqual(r.refused, [], status);
+  }
 });
 
 test('an admin is held to neither rule', () => {

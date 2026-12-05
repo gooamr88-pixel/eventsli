@@ -522,6 +522,14 @@ async function update(req, res, next) {
           after: Object.fromEntries(changed.map((c) => [c, data[c] ?? null])),
         },
       });
+    } else if ('fee_bearer' in allowed && current.fee_bearer !== data.fee_bearer) {
+      // Who pays the card fee now changes on a live event with sales, without
+      // review (owner, 2026-12-05), so the organizer's change is on the record:
+      // a buyer asking why their fee differs from a friend's has an answer.
+      await writeAudit(req, {
+        action: 'event.fee_bearer_changed', targetType: 'event', targetId: req.params.eventId,
+        payload: { before: current.fee_bearer ?? null, after: data.fee_bearer ?? null, status: current.status },
+      });
     }
 
     // A live event's page changed: drop the cached copies — its page, the

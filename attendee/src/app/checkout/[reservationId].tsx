@@ -240,7 +240,10 @@ export default function Checkout() {
         router.replace({ pathname: '/checkout/offline/[id]', params: { id: r.id, token: r.accessToken, fresh: '1' } });
         return;
       }
-      const session = await startCheckout(reservationId, hold.reservationToken, b, token);
+      // The total on screen goes with it (2026-12-05): if the price moved since
+      // (who pays the card fee changed), the API says PRICE_CHANGED instead of
+      // opening Stripe at a total this person never saw.
+      const session = await startCheckout(reservationId, hold.reservationToken, { ...b, expectedTotalCents: qd.totalCents }, token);
       useReservation.getState().setSession(session.sessionId);
       // Android resolves openBrowserAsync when the tab OPENS, not when it
       // closes (lib/browserReturn.ts); wait for the person to come back.
@@ -255,6 +258,8 @@ export default function Checkout() {
       await confirm(session.sessionId);
     } catch (err) {
       haptic.error();
+      // Nothing was charged: show the new total, and they pay again from it.
+      if (err instanceof ApiError && err.code === 'PRICE_CHANGED') await q.refetch();
       setError(messageFor(err));
       setStage('idle');
     }

@@ -120,6 +120,8 @@ export type Buyer = {
   holders?: HolderInput[];
   /** "Whose guest are you?" (guestOfService.saveChoice). */
   guestOfHostId?: string | null;
+  /** The total this screen showed; the API answers PRICE_CHANGED if it moved (2026-12-05). */
+  expectedTotalCents?: number;
 };
 
 // ─── Coming soon, organizers ────────────────────────────────────────────────

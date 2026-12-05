@@ -177,7 +177,7 @@ test('phase 1: a paid event where card payments are off has no Buy, and a hold i
   const page = await client()('GET', `/public/events/${slug}`);
   assert.equal(page.status, 200, JSON.stringify(page.body));
   assert.equal(page.body.data.purchasable, false);
-  assert.deepEqual(page.body.data.payments, { card: false, manual: false });
+  assert.deepEqual(page.body.data.payments, { card: false, manual: false, cardFee: false, tax: false });
 
   const hold = await client()('POST', `/public/events/${slug}/hold`, { lines: [{ tierId, quantity: 1 }] });
   assert.equal(hold.status, 403, JSON.stringify(hold.body));

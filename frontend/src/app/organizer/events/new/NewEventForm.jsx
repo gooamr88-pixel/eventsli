@@ -540,12 +540,16 @@ function EventWizard({ type, organizer, template = null }) {
                   columns={2}
                 />
               )}
-              <RadioCards
-                legend="Who pays the booking fees?" name="feeBearer" required
-                value={form.feeBearer} onChange={set('feeBearer')}
-                options={FEE_BEARERS.map(([value, title, desc]) => ({ value, title, desc }))}
-                columns={2}
-              />
+              {/* No card, no card fee: not asked when the event takes manual
+                  payment only (2026-12-05). The default stays on the form. */}
+              {form.paymentOption !== 'manual' && (
+                <RadioCards
+                  legend="Who pays the card processing fee?" name="feeBearer" required
+                  value={form.feeBearer} onChange={set('feeBearer')}
+                  options={FEE_BEARERS.map(([value, title, desc]) => ({ value, title, desc }))}
+                  columns={2}
+                />
+              )}
               {/* The exact commission, before the event exists (2026-11-24). */}
               <CommissionPreview country={form.country} />
               <Field

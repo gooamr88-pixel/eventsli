@@ -39,7 +39,7 @@ const SELECT = `
   country, timezone, starts_at, ends_at, currency,
   listing_type, purchase_mode, admission_type, category, cover_url, logo_url,
   highlights, venue_lat, venue_lng, max_tickets_per_order,
-  accepts_stripe, accepts_manual, coming_soon, organizer_id,
+  accepts_stripe, accepts_manual, fee_bearer, event_tax_pct, coming_soon, organizer_id,
   is_private, access_password_set_at, access_password_min, access_password_max,
   locked_preview, locked_reveal,
   updated_at, spam_screen,
@@ -615,7 +615,7 @@ async function eventBySlug(req, res, next) {
       const content = await eventContent.publicBundle(event.id);
       return sendOk(res, {
         ...shape(event),
-        payments: { card: false, manual: false },
+        payments: { card: false, manual: false, cardFee: false, tax: false },
         purchasable: false,
         description: event.description,
         venueAddress: null,
@@ -672,7 +672,14 @@ async function eventBySlug(req, res, next) {
       ...shaped,
       // `manual` means a buyer can reserve and pay the organizer online — phase 2.
       // Accepting door payments is not that, so it no longer shows a badge.
-      payments: { card: ways.card, manual: ways.offline },
+      // `cardFee` follows the card answer HERE, not the column: a market
+      // without card payments adds no card fee (see `shape`, 2026-12-05).
+      payments: {
+        card: ways.card,
+        manual: ways.offline,
+        cardFee: Boolean(ways.card) && event.fee_bearer !== 'organizer',
+        tax: shaped.payments.tax,
+      },
       purchasable: ways.online,
       description: event.description,
       venueAddress: event.venue_address,
@@ -940,9 +947,20 @@ function shape(e) {
     // How a buyer can pay, for the seat page's payment badges (2026-11-10).
     // Card follows checkoutController: refused only when accepts_stripe is
     // false. Manual is the organizer's own e-Transfer, bank or cash methods.
+    //
+    // `cardFee` and `tax` (2026-12-05) say what the checkout ADDS on top of
+    // the ticket prices, for the "before …" line under a running total: the
+    // card fee only when card payments are on and buyers pay it, tax only when
+    // the event has one. Eventsli's commission is never the buyer's, so it is
+    // never here.
     payments: teaser
-      ? { card: false, manual: false }
-      : { card: e.accepts_stripe !== false, manual: e.accepts_manual === true },
+      ? { card: false, manual: false, cardFee: false, tax: false }
+      : {
+        card: e.accepts_stripe !== false,
+        manual: e.accepts_manual === true,
+        cardFee: e.accepts_stripe !== false && e.fee_bearer !== 'organizer',
+        tax: Number(e.event_tax_pct) > 0,
+      },
     // The name only. An organizer's email, country of registration and Stripe
     // state are theirs, and none of it belongs on a public page.
     organizer: organizer ? { name: organizer.display_name } : null,

@@ -23,11 +23,19 @@ export default function FeeSummary({ event, compact = false, rich = false }) {
       note: compact ? null : commissionNote(fees, event.currency),
     },
     ...(fees.commissionTaxPct > 0 ? [{ term: 'Tax on commission', icon: 'receipt', value: `${fees.commissionTaxPct}%` }] : []),
+    /**
+     * THE CARD FEE IS NOT EVENTSLI'S (owner, 2026-12-05: "differentiate
+     * between card tx and Eventsli commission"). It is what Stripe charges for
+     * the card payment; the organizer chooses who pays it. The commission
+     * above is Eventsli's own and always the organizer's.
+     */
     {
-      term: 'Payment fee',
+      term: 'Card processing fee (Stripe)',
       icon: 'card',
       value: paymentFeeRate(fees, event.currency),
-      note: fees.feeBearer === 'buyer' ? 'Added to the buyer’s total.' : 'Taken from your proceeds.',
+      note: fees.feeBearer === 'buyer'
+        ? 'Stripe’s cost of each card payment, not Eventsli’s. Paid by buyers: added to their total.'
+        : 'Stripe’s cost of each card payment, not Eventsli’s. Paid by you: taken from your proceeds.',
     },
     ...(fees.eventTaxPct > 0 ? [{
       term: 'Event tax',

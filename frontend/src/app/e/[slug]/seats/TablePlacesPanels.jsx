@@ -4,6 +4,7 @@ import Link from 'next/link';
 import NavIcon from '../../../components/shell/NavIcon';
 import PaymentBadges from '../../../components/PaymentBadges';
 import { formatMoney } from '../../../utils/money';
+import { checkoutAdds } from '../../../lib/fees';
 import Stepper from '../tickets/Stepper';
 
 /**
@@ -93,7 +94,10 @@ export function PlacesBasket({
         {extrasCount > 0 && (
           <div><dt>Extras ({extrasCount})</dt><dd className="es-nums">{extrasCents === 0 ? 'Free' : formatMoney(extrasCents, currency)}</dd></div>
         )}
-        <div className="es-basket__fees"><dt>Fees and tax</dt><dd>At checkout</dd></div>
+        {/* Only what the checkout really adds (2026-12-05, lib/fees checkoutAdds). */}
+        {checkoutAdds(payments).label && (
+          <div className="es-basket__fees"><dt>{checkoutAdds(payments).label}</dt><dd>At checkout</dd></div>
+        )}
       </dl>
 
       {error}

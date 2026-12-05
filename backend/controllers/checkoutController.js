@@ -269,6 +269,22 @@ async function createSession(req, res, next) {
 
     const q = await pricing.quoteReservation(req.params.reservationId);
 
+    /**
+     * THE TOTAL THE BUYER WAS SHOWN (2026-12-05). Who pays the card fee can now
+     * change on a live event, so a buyer who loaded this page before the switch
+     * would otherwise meet a different total on Stripe's page. The page sends
+     * the total it displayed; if the price has moved since, nothing is opened
+     * or recorded and the page shows the new total first. Optional: an older
+     * page or app that does not send it pays the current quote, as before.
+     */
+    if (pricing.priceMoved(req.body.expectedTotalCents, q.breakdown)) {
+      return sendFail(res, {
+        status: 409, error: 'PRICE_CHANGED',
+        message: 'The total changed while you were on this page. Check the new total, then continue to payment.',
+        meta: { totalCents: q.breakdown.buyerTotalCents },
+      });
+    }
+
     // Guests must identify themselves — the ticket has to reach someone, and a
     // refund conversation with the organizer needs a name attached to it.
     const buyer = {

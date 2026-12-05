@@ -54,6 +54,12 @@ function Fact({ term, value }) {
 
 const CHOOSE = PURCHASE_MODE_LABELS;
 
+// Only the card fee: Eventsli's commission is always the organizer's.
+const FEE_BEARER_OPTIONS = [
+  ['buyer', 'Buyers — added to their total at checkout'],
+  ['organizer', 'You — taken from your payout'],
+];
+
 export function BasicSection({ f }) {
   const { event, form, set, setForm, live, listing, venueOptional, venueNote, categories } = f;
   return (
@@ -257,15 +263,17 @@ export function DescriptionSection({ f }) {
 
 export function FormatSection({ f }) {
   const { event, form, set, live } = f;
+  // The same free test as QuickSettings: derived by the API from the prices.
+  const free = Boolean(event.needs && !event.needs.payment);
+  const cardFee = !free && form.acceptsStripe !== false;
   return (
     <section className="es-dcard" aria-label="Tickets and format">
-      <CardHead icon="ticket" title="Tickets & format" lede="How tickets work, who pays the fees, and the order limit." />
+      <CardHead icon="ticket" title="Tickets & format" lede="How tickets work, who pays the card fee, and the order limit." />
 
       {live ? (
         <dl className="es-facts rounded-(--es-radius-md) bg-bg-sunken p-4">
           <Fact term="How tickets work" value={event.admissionType === 'general' ? 'General admission' : 'Reserved seating'} />
           {event.admissionType !== 'general' && <Fact term="How buyers choose" value={CHOOSE[event.purchaseMode]} />}
-          <Fact term="Booking fees" value={event.fees?.feeBearer === 'organizer' ? 'Paid by you' : 'Paid by buyers'} />
         </dl>
       ) : (
         <>
@@ -301,18 +309,29 @@ export function FormatSection({ f }) {
             </p>
           </fieldset>
 
-          <div className="es-dgrid">
-            {/* Only reserved seating has anything to choose BETWEEN. On a
-                general-admission event there are no seats and no tables, so this
-                question has no answer rather than a default one. */}
-            {form.admissionType === 'reserved' && (
-              <SelectField label="How buyers choose" required value={form.purchaseMode} onChange={set('purchaseMode')}
-                options={Object.entries(CHOOSE)} />
-            )}
-            <SelectField label="Who pays the booking fees" required value={form.feeBearer} onChange={set('feeBearer')}
-              options={[['buyer', 'Buyers — added at checkout'], ['organizer', 'You — taken from your payout']]} />
-          </div>
+          {/* Only reserved seating has anything to choose BETWEEN. On a
+              general-admission event there are no seats and no tables, so this
+              question has no answer rather than a default one. */}
+          {form.admissionType === 'reserved' && (
+            <SelectField label="How buyers choose" required value={form.purchaseMode} onChange={set('purchaseMode')}
+              options={Object.entries(CHOOSE)} />
+          )}
         </>
+      )}
+
+      {/* Who pays the card fee stays the organizer's choice on a live event,
+          sales or not (owner, 2026-12-05; backend eventRules.LIVE_EDITABLE).
+          Asked only when there IS a card fee: never on free tickets, and
+          never when the event takes no card payments. The stored value is
+          kept, so turning cards back on finds the old choice. */}
+      {cardFee ? (
+        <SelectField label="Who pays the card processing fee" required value={form.feeBearer} onChange={set('feeBearer')}
+          options={FEE_BEARER_OPTIONS}
+          hint={`Stripe’s charge for taking the card payment. Eventsli’s commission is separate and always yours.${live ? ' A change applies to tickets sold from now on; orders already placed keep what they paid.' : ''}`} />
+      ) : (
+        <p className="text-sm text-muted">
+          No card processing fee: {free ? 'every ticket on this event is free.' : 'this event does not take card payments.'}
+        </p>
       )}
 
       <Field label="Most tickets in one order" type="number" name="maxTicketsPerOrder" min={1} max={100} required

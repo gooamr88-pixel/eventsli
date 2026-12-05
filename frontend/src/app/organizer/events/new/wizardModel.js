@@ -134,8 +134,8 @@ export const PURCHASE_MODES = [
 ];
 
 export const FEE_BEARERS = [
-  ['buyer', 'Buyers pay the fees', 'Added at checkout, shown as its own line.'],
-  ['organizer', 'I pay the fees', 'Taken from your payout. Buyers see one price.'],
+  ['buyer', 'Buyers pay the card fee', 'Stripe’s card processing fee is added at checkout as its own line.'],
+  ['organizer', 'I pay the card fee', 'Stripe’s card processing fee comes out of your payout. Buyers see one price.'],
 ];
 
 export const PAYMENT_OPTIONS = {

@@ -125,14 +125,14 @@ export default function MoneyLines({ lines, fees, currency, isFree, listingOnly 
         </div>
         <div className="es-deflist__row">
           <dt className="fx-min0">
-            <span className="block text-ink">Payment fee</span>
+            <span className="block text-ink">Card processing fee</span>
             <span className="block text-xs text-subtle">
-              {buyerPaysFee ? 'Added to the buyer’s total.' : 'Taken from your proceeds.'}
+              {buyerPaysFee ? 'Stripe’s cost of the card payment, added to the buyer’s total. Not Eventsli’s.' : 'Stripe’s cost of the card payment, taken from your proceeds. Not Eventsli’s.'}
             </span>
           </dt>
           <dd className="es-nums text-right text-ink">
             {fees.paymentFeeMode === 'auto'
-              ? 'Matched to the card cost'
+              ? 'Matched to Stripe’s cost'
               : `${fees.paymentFeePct}% + ${formatMoney(fees.paymentFeeFixedCents, currency)}`}
           </dd>
         </div>
@@ -140,7 +140,7 @@ export default function MoneyLines({ lines, fees, currency, isFree, listingOnly 
           <dt className="fx-min0">
             <span className="block text-ink">Card cost (Stripe)</span>
             <span className="block text-xs text-subtle">
-              What Stripe bills on each charge. The payment fee above is what covers it.
+              What Stripe bills on each charge. The card processing fee above is what covers it.
             </span>
           </dt>
           <dd className="es-nums text-right text-ink">

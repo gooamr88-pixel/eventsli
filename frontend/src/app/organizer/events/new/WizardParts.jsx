@@ -278,7 +278,8 @@ export function Review({ form, ticketed, startIso, endIso = null, choices, onEdi
       ...(form.admissionType === 'reserved'
         ? [['tickets', 'Buyers choose', PURCHASE_MODES.find(([v]) => v === form.purchaseMode)?.[1]]]
         : []),
-      ['tickets', 'Booking fees', form.feeBearer === 'buyer' ? 'Paid by buyers' : 'Paid by you'],
+      ['tickets', 'Card processing fee', form.paymentOption === 'manual' ? 'None — no card payments'
+        : form.feeBearer === 'buyer' ? 'Paid by buyers' : 'Paid by you'],
       ['payment', 'Payments', choices.includes(form.paymentOption) ? PAYMENT_OPTIONS[form.paymentOption][0] : 'None yet — add one before going on sale'],
     ] : [
       ['basics', 'Tickets', 'None — display only'],

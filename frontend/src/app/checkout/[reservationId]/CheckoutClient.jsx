@@ -310,7 +310,10 @@ export default function CheckoutClient({ reservationId }) {
       }
 
       const { checkoutUrl } = await post(
-        `/public/reservations/${reservationId}/checkout`, body,
+        // The total on this page goes with it (2026-12-05): if it has moved
+        // since (who pays the card fee changed), the API says PRICE_CHANGED
+        // instead of opening Stripe at a total the buyer never saw.
+        `/public/reservations/${reservationId}/checkout`, { ...body, expectedTotalCents: Number(quote.totalCents) },
         { headers: token(reservation), noRedirect: true },
       );
       // A full navigation, not router.push: Stripe Checkout is a different
@@ -319,6 +322,11 @@ export default function CheckoutClient({ reservationId }) {
     } catch (err) {
       if (String(err?.code || '').startsWith('SIGNATURE_')) {
         setSignError(err);
+      } else if (err?.code === 'PRICE_CHANGED') {
+        // Show the new total, then let them continue. Nothing was charged.
+        setSigning(false);
+        await loadQuote();
+        setError(err);
       } else if (err?.meta?.field === 'guestOf') {
         setSigning(false);
         setGuestOfError(err.message);

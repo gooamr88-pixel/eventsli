@@ -237,6 +237,10 @@ const LIVE_EDITABLE = Object.freeze([
   // Adding a way to pay changes nothing a buyer already agreed to, and an
   // organizer whose Stripe account is restricted mid-sale needs to switch.
   'accepts_stripe', 'accepts_manual', 'offline_payment_hours',
+  // Who pays the card fee (owner, 2026-12-05). It never changes what Eventsli
+  // collects, and it applies only to sales made after the change — orders
+  // already placed keep what they paid. Not locked after a sale either.
+  'fee_bearer',
   // Content, not terms. Highlights and a pin on a map describe the event an
   // admin already approved; they do not change what anybody bought, and
   // correcting "doors at 7" on a live listing is exactly the kind of fix that
@@ -250,13 +254,18 @@ const LIVE_EDITABLE = Object.freeze([
 
 /**
  * Fixed once a ticket has sold, in any status. Each changes what an existing
- * buyer bought or agreed to: whether tickets are sold at all, how a seat is
- * bought, and who carries the fee on the order they already paid.
+ * buyer bought or agreed to: whether tickets are sold at all, and how a seat
+ * is bought.
  */
 const LOCKED_AFTER_SALE = Object.freeze([
-  'listing_type', 'purchase_mode', 'fee_bearer',
+  'listing_type', 'purchase_mode',
+  // NOT `fee_bearer` (owner, 2026-12-05: the organizer must be able to choose
+  // who pays the card fee on a live event). Every order keeps its own
+  // `fee_bearer` and amounts, and a buyer mid-checkout is charged the quote
+  // snapshotted when Stripe opened (checkoutSessions.breakdownForFulfilment),
+  // so a change reaches only sales made after it. See LIVE_EDITABLE.
   /**
-   * `admission_type` is locked for a harder reason than the other three.
+   * `admission_type` is locked for a harder reason than the other two.
    *
    * Those change what a buyer agreed to. This changes what their ticket IS. A
    * reserved ticket points at a seat; a general-admission one points at a

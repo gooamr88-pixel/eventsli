@@ -638,6 +638,8 @@ router.post(
   // page happened to send it.
   // Per-ticket holders (2026-11-19); each one checked in services/ticketHolders.js.
   body('holders').optional().isArray({ max: 500 }),
+  // The total the page showed (2026-12-05); see checkoutController.createSession.
+  body('expectedTotalCents').optional({ values: 'null' }).isInt({ min: 0 }),
   body('acceptTerms').custom((v) => v === true)
     .withMessage('Accept the terms to continue to payment.'),
   // Signed under the terms (2026-11-15). Only the shape here; the points are
