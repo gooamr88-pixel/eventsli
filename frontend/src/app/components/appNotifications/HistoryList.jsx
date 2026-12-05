@@ -1,14 +1,18 @@
 'use client';
 
+import NavIcon from '../shell/NavIcon';
 import { describeAction } from './ActionPicker';
 
 /**
  * Sent and scheduled app notifications, with their results (2026-12-02):
- * how many people the audience held, how many got it, on how many phones,
- * how many opened it (tapped it on the lock screen or in the inbox) and the
- * open rate. An offer also says how many were skipped — no yes to news &
- * offers, or already sent one in the last day. "Phones" leaves out pushes
- * Apple or Google refused after Expo took them (push receipts, 2026-12-03).
+ * how many people got it, on how many phones, how many opened it (tapped it
+ * on the lock screen or in the inbox) and the open rate. An offer also says
+ * how many were skipped — no yes to news & offers, or already sent one in the
+ * last day. "Phones" leaves out pushes Apple or Google refused after Expo took
+ * them (push receipts, 2026-12-03).
+ *
+ * 2026-12-05 (owner: "professional and amazing"): one row each — the kind's
+ * icon, the words, who and when, then the figures with an open-rate bar.
  */
 const STATUS = {
   scheduled: { label: 'Scheduled', tone: 'info' },
@@ -38,9 +42,17 @@ const n = (v) => Number(v || 0).toLocaleString();
 const fmtTime = (iso) => (iso ? new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' }) : '');
 
 export default function HistoryList({ items, onCancel }) {
-  if (!items.length) return <p className="text-sm text-muted">Nothing sent yet.</p>;
+  if (!items.length) {
+    return (
+      <div className="es-anh-empty">
+        <span className="es-anh-empty__icon" aria-hidden="true"><NavIcon name="bell" size={28} /></span>
+        <p className="font-medium text-ink">Nothing sent yet</p>
+        <p className="text-sm text-muted">Your notifications show up here with who got them and how many opened them.</p>
+      </div>
+    );
+  }
   return (
-    <ul className="fx-stack fx-stack--sm">
+    <ul className="es-anh">
       {items.map((b) => {
         // Reached somebody: the results show, whatever happened after (a send
         // cut off part way is resumed; one that gave up still reached these).
@@ -50,47 +62,58 @@ export default function HistoryList({ items, onCancel }) {
         const s = b.status === 'failed' && reached ? { label: 'Partly sent', tone: 'warning' }
           : nobody ? { label: 'Reached nobody', tone: 'warning' }
             : STATUS[b.status] || STATUS.scheduled;
-        const rate = reached && b.opened !== null ? Math.round((b.opened / b.recipients) * 100) : null;
+        const rate = reached && b.opened !== null && b.opened !== undefined ? Math.round((b.opened / b.recipients) * 100) : null;
+        const when = b.status === 'sent' ? fmtTime(b.sentAt) : b.status === 'scheduled' ? `For ${fmtTime(b.scheduledAt)}` : fmtTime(b.createdAt);
         return (
-          <li key={b.id} className="es-card fx-stack fx-stack--sm p-4">
-            <div className="fx-row fx-row--between items-start gap-2">
-              <div className="fx-min0">
-                <p className="font-medium text-ink fx-break">{b.title}</p>
-                <p className="text-sm text-muted">
-                  <span className={`es-appnote-kind es-appnote-kind--${b.kind}`}>{b.kind === 'offer' ? 'News & offers' : 'Event update'}</span>{' '}
-                  {describeAudience(b.audience, b.audienceEvent)}
-                  {b.organizerName && ` · by ${b.organizerName}`}
-                </p>
+          <li key={b.id} className="es-anh-row">
+            <span className={`es-anh-row__icon es-anh-row__icon--${b.kind}`} aria-hidden="true">
+              <NavIcon name={b.kind === 'offer' ? 'sparkle' : 'bell'} size={20} />
+            </span>
+
+            <div className="es-anh-row__main">
+              <div className="es-anh-row__top">
+                <p className="es-anh-row__title">{b.title}</p>
+                <span className={`es-appnote-status es-appnote-status--${s.tone}`}>{s.label}</span>
               </div>
-              <span className={`es-appnote-status es-appnote-status--${s.tone}`}>{s.label}</span>
-            </div>
-            <p className="text-sm text-ink fx-break">{b.body}</p>
-            {(b.status === 'sent' || reached) && (
-              <dl className="es-appnote-results">
-                <div><dt>Got it</dt><dd>{n(b.recipients)}</dd></div>
-                <div><dt>Phones</dt><dd>{n(b.pushed)}</dd></div>
-                <div><dt>Opened</dt><dd>{b.opened === null ? '—' : n(b.opened)}</dd></div>
-                <div><dt>Open rate</dt><dd>{rate === null ? '—' : `${rate}%`}</dd></div>
-              </dl>
-            )}
-            <p className="es-smsmeta">
-              <span>{b.status === 'sent' ? `Sent ${fmtTime(b.sentAt)}` : b.status === 'scheduled' ? `For ${fmtTime(b.scheduledAt)}` : fmtTime(b.createdAt)}</span>
-              <span>{describeAction(b.action, b.event?.title)}</span>
-              {reached && b.kind === 'offer' && b.skipped > 0 && (
-                <span title="Not opted in to news & offers, or already got one in the last day">{n(b.skipped)} skipped</span>
-              )}
-            </p>
-            {b.error && <p className="text-sm text-danger">{b.error}</p>}
-            {nobody && (
-              <p className="text-sm text-muted">
-                {b.kind === 'offer'
-                  ? 'Nobody in this audience had turned on News & offers in the app (or each already got one that day), so it went to no phone and no inbox.'
-                  : 'Nobody held a ticket for this event, or saved it, when it went out, so it went to no phone and no inbox.'}
+              <p className="es-anh-row__body">{b.body}</p>
+              <p className="es-anh-row__meta">
+                <span className={`es-appnote-kind es-appnote-kind--${b.kind}`}>{b.kind === 'offer' ? 'News & offers' : 'Event update'}</span>
+                <span><NavIcon name="users" size={14} /> {describeAudience(b.audience, b.audienceEvent)}{b.organizerName && ` · by ${b.organizerName}`}</span>
+                <span><NavIcon name="clock" size={14} /> {when}</span>
+                <span><NavIcon name="pointer" size={14} /> {describeAction(b.action, b.event?.title)}</span>
               </p>
-            )}
-            {b.status === 'scheduled' && (
-              <div><button type="button" className="es-btn es-btn--ghost es-btn--sm" onClick={() => onCancel(b)}>Cancel</button></div>
-            )}
+              {b.error && <p className="text-sm text-danger">{b.error}</p>}
+              {nobody && (
+                <p className="text-sm text-muted">
+                  {b.kind === 'offer'
+                    ? 'Nobody in this audience had turned on News & offers in the app (or each already got one that day), so it went to no phone and no inbox.'
+                    : 'Nobody held a ticket for this event, or saved it, when it went out, so it went to no phone and no inbox.'}
+                </p>
+              )}
+            </div>
+
+            <div className="es-anh-row__side">
+              {reached ? (
+                <>
+                  <dl className="es-anh-stats">
+                    <div><dt>Got it</dt><dd>{n(b.recipients)}</dd></div>
+                    <div><dt title="Delivered to a phone's lock screen">Phones</dt><dd>{n(b.pushed)}</dd></div>
+                    <div><dt>Opened</dt><dd>{rate === null ? '—' : n(b.opened)}</dd></div>
+                  </dl>
+                  {rate !== null && (
+                    <div className="es-anh-rate">
+                      <span className="es-anh-rate__bar" aria-hidden="true"><span style={{ width: `${Math.min(100, rate)}%` }} /></span>
+                      <span className="es-anh-rate__label">{`${rate}% opened`}</span>
+                    </div>
+                  )}
+                  {b.kind === 'offer' && b.skipped > 0 && (
+                    <p className="es-anh-skipped" title="Not opted in to news & offers, or already got one in the last day">{`${n(b.skipped)} skipped`}</p>
+                  )}
+                </>
+              ) : b.status === 'scheduled' ? (
+                <button type="button" className="es-btn es-btn--secondary es-btn--sm" onClick={() => onCancel(b)}>Cancel</button>
+              ) : null}
+            </div>
           </li>
         );
       })}

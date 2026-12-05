@@ -60,7 +60,7 @@ export default function ActionPicker({ scope, base, value, onChange, audienceEve
   const usingAudienceEvent = Boolean(audienceEvent && !value.event && !value.pick);
   return (
     <fieldset className="es-appnote-group">
-      <legend className="text-sm font-medium text-ink">4. When someone taps it</legend>
+      <legend className="text-sm font-medium text-ink">When someone taps it</legend>
       <div className="es-appnote-pills" role="radiogroup" aria-label="When someone taps it">
         {OPTIONS[scope].map((o) => (
           <label key={o.type} className={`es-appnote-pill${value.type === o.type ? ' is-on' : ''}`}>
