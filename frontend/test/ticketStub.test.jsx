@@ -68,4 +68,13 @@ describe('TicketStub', () => {
     expect(screen.getByText('Comedy Bar')).toBeTruthy();
     expect(screen.getByText('Toronto Jazz Night')).toBeTruthy();
   });
+
+  // 2026-12-04: the API sends no code for a voided ticket; the stub says it is
+  // cancelled, never "reload" as if the code were merely missing.
+  test('a voided ticket with no code says it no longer gets in', () => {
+    render(<TicketStub ticket={{ ...base, status: 'void', qr: null }} event={event} qrSrc={null} />);
+    expect(screen.getByText(/no longer gets in/)).toBeTruthy();
+    expect(screen.queryByText(/reload/)).toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
 });

@@ -54,7 +54,7 @@ export function usePayOptions(reservationId, headers, enabled, refreshKey) {
  * what happens next. The radio stays a real radio: arrow keys and screen
  * readers work as they did.
  */
-export default function PayOptions({ options, mode, onMode, methodId, onMethod, timezone, cardTotalCents, currency }) {
+export default function PayOptions({ options, mode, onMode, methodId, onMethod, timezone, cardTotalCents, currency, bare = false }) {
   if (!options?.available) return null;
   const both = options.card !== false;
   const choices = [
@@ -78,7 +78,7 @@ export default function PayOptions({ options, mode, onMode, methodId, onMethod, 
 
   return (
     <fieldset className="es-paychoice">
-      <legend className="es-co__h2">How will you pay?</legend>
+      <legend className={bare ? 'sr-only' : 'es-co__h2'}>How will you pay?</legend>
       <div className="es-paychoice__options">
         {choices.map((c) => (
           <label key={c.key} className={`es-paychoice__opt ${mode === c.key ? 'is-on' : ''}`}>

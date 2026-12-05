@@ -250,6 +250,8 @@ export function organizerNavGroups({
       id: 'day',
       label: 'On the day',
       items: [
+        // What ticket holders read in the app on the day (2026-12-04).
+        item('guide', 'Event day guide', 'sparkle', '/guide'),
         item('attendees', 'Door list', 'users', '/attendees'),
         item('door', 'Door sales', 'cash', '/door'),
         item('staff', 'Door team', 'shield', '/staff', ['/devices']),

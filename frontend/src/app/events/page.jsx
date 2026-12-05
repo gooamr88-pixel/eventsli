@@ -1,5 +1,6 @@
 import { Suspense } from 'react';
 import Link from 'next/link';
+import { cookies } from 'next/headers';
 import { serverFetch } from '../utils/apiClient';
 import EventGridCard from './EventGridCard';
 import QuickFilters from './QuickFilters';
@@ -7,6 +8,9 @@ import { categoryLabel } from '../lib/categories';
 import NavIcon from '../components/shell/NavIcon';
 import EventsSearch from './EventsSearch';
 import { parseSearch, withoutPhrase, safeTimeZone } from '../lib/smartSearch';
+import { PREFER_COOKIE, preferFromCookie } from '../lib/recommendations';
+import RecommendationWhy from '../components/RecommendationWhy';
+import TrackedGrid from './TrackedGrid';
 
 /**
  * Browse.
@@ -27,9 +31,24 @@ export const metadata = {
 /** Display names for the API's enum — see lib/categories.js. */
 const label = categoryLabel;
 
+/**
+ * Which order (2026-12-05): what the visitor chose, else recommended for a
+ * search (best match first) and date for browsing (soonest first).
+ */
+function sortFor(param, q) {
+  if (param === 'recommended' || param === 'date') return param;
+  return q ? 'recommended' : 'date';
+}
+
 async function load(params) {
   const query = new URLSearchParams();
   if (params.q) query.set('q', params.q);
+  // Recommended or date order (2026-12-05) — see `sortFor`. Recommended
+  // carries the visitor's kinds of events from the cookie, never who they are.
+  if (params.sort === 'recommended') {
+    query.set('sort', 'recommended');
+    if (params.prefer) query.set('prefer', params.prefer);
+  }
   if (params.category) query.set('category', params.category);
   if (params.country) query.set('country', params.country);
   // `city` and `from` arrive from the homepage's search bar. Forwarded rather
@@ -134,6 +153,8 @@ export default async function EventsPage({ searchParams }) {
   const tz = safeTimeZone(params.tz);
   const onSale = params.onSale === 'true';
   const page = Math.min(Math.max(Number.parseInt(params.page, 10) || 1, 1), 500);
+  const sort = sortFor(params.sort, q);
+  const prefer = sort === 'recommended' ? preferFromCookie((await cookies()).get(PREFER_COOKIE)?.value) : '';
 
   const smart = await understand(q, tz, await liveCategories());
   const effective = {
@@ -144,6 +165,8 @@ export default async function EventsPage({ searchParams }) {
     to: to || smart?.to || '',
     maxPrice: smart?.maxPriceCents ?? null,
     onSale,
+    sort,
+    prefer,
   };
 
   let { events, categories, failed, pagination } = await load({ ...effective, country: params.country, page });
@@ -156,10 +179,24 @@ export default async function EventsPage({ searchParams }) {
    */
   let relaxed = false;
   if (smart?.understood.length && events.length === 0 && !failed) {
-    const plain = await load({ q, category: active, city, from, to, onSale, country: params.country, page });
+    const plain = await load({ q, category: active, city, from, to, onSale, sort, prefer, country: params.country, page });
     if (plain.events.length > 0) ({ events, categories, failed, pagination } = { ...plain, categories: plain.categories.length ? plain.categories : categories });
     relaxed = plain.events.length > 0;
   }
+
+  // Kept on every link only when the visitor chose it; otherwise each page
+  // picks its own default (a search: recommended; browsing: date).
+  const explicitSort = params.sort === 'recommended' || params.sort === 'date' ? params.sort : null;
+  /** This page with the other order, every filter kept, back on page 1. */
+  const sortHref = (to) => {
+    const base = href(active);
+    const url = new URL(base, 'https://x');
+    url.searchParams.set('sort', to);
+    url.searchParams.delete('page');
+    return `/events?${url.searchParams}`;
+  };
+  const surface = q ? 'search' : 'events';
+  const trackContext = { ...(prefer ? { prefer } : {}), ...(effective.city ? { nearCity: effective.city } : {}) };
 
   /** Every link on this page keeps the filters already applied. */
   const href = (category) => {
@@ -171,6 +208,7 @@ export default async function EventsPage({ searchParams }) {
     if (params.tz) next.set('tz', tz);
     if (category) next.set('category', category);
     if (onSale) next.set('onSale', 'true');
+    if (explicitSort) next.set('sort', explicitSort);
     const s = next.toString();
     return s ? `/events?${s}` : '/events';
   };
@@ -210,6 +248,7 @@ export default async function EventsPage({ searchParams }) {
     if (to && key !== 'from') next.set('to', to);
     if (params.tz && keptQ) next.set('tz', tz);
     if (onSale && key !== 'onSale') next.set('onSale', 'true');
+    if (explicitSort) next.set('sort', explicitSort);
     const s = next.toString();
     return s ? `/events?${s}` : '/events';
   }
@@ -287,6 +326,20 @@ export default async function EventsPage({ searchParams }) {
             )}
           </div>
 
+          {/* RECOMMENDED | DATE (owner, 2026-12-05): visible, one tap, kept in
+              the URL. Browsing opens in date order; a search in recommended. */}
+          <div className="es-evx__sortbar">
+            <nav className="es-sortswitch" aria-label="Sort events">
+              <Link href={sortHref('recommended')} className="es-sortswitch__opt" aria-current={sort === 'recommended' ? 'true' : undefined}>Recommended</Link>
+              <Link href={sortHref('date')} className="es-sortswitch__opt" aria-current={sort === 'date' ? 'true' : undefined}>Date</Link>
+            </nav>
+            <p className="es-evx__sorthint">
+              {sort === 'recommended'
+                ? `Best matches first: ${prefer ? 'the kinds of events you book and save, ' : ''}${effective.city ? 'this city, ' : ''}well-presented events and what is coming up soon.`
+                : 'Soonest first.'}
+            </p>
+          </div>
+
           {events.length > 0 ? (
             <>
               {/* Upcoming first, then COMPLETED under their own heading (owner,
@@ -294,13 +347,20 @@ export default async function EventsPage({ searchParams }) {
                   ones a visitor can still go to. The API orders them so; a
                   page may hold only one of the two. */}
               {upcoming.length > 0 ? (
-                <ul className="es-evx__grid">
+                <TrackedGrid
+                  className="es-evx__grid"
+                  surface={surface}
+                  sort={sort}
+                  context={trackContext}
+                  events={upcoming.filter((e) => !e.isPrivate).map((e) => ({ id: e.id, slug: e.slug }))}
+                >
                   {upcoming.map((event, i) => (
-                    <li key={event.id}>
+                    <li key={event.id} data-ev-id={event.isPrivate ? undefined : event.id} data-ev-pos={(page - 1) * PAGE_SIZE + i} className={sort === 'recommended' ? 'es-rec__item' : undefined}>
                       <EventGridCard event={event} priority={page === 1 && i < 3} />
+                      {sort === 'recommended' && <RecommendationWhy reasons={event.recommended?.reasons} />}
                     </li>
                   ))}
-                </ul>
+                </TrackedGrid>
               ) : page === 1 && (
                 <p className="es-evx__none-upcoming">
                   <NavIcon name="calendar" size={18} />

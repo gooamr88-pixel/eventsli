@@ -34,6 +34,8 @@ export async function loadEventForViewer(slug, { path = '', revalidate = 60, tag
     const data = await serverFetch(`${url}?locked=ok`, { tags: tags || [`event:${slug}`], revalidate });
     if (!data?.locked) return { data };
   } catch (err) {
+    // A free listing replaced by its ticketed event (2026-12-05): where it went.
+    if (err?.code === 'EVENT_MOVED' && err.meta?.slug) return { data: null, movedTo: err.meta.slug };
     if (err?.status === 404) return { data: null };
     if (err?.code !== 'EVENT_PRIVATE') throw err;
   }

@@ -6,6 +6,7 @@ import { post } from '../../utils/apiClient';
 import { messageFor } from '../../utils/errors';
 import { formatMoneyCompact } from '../../utils/money';
 import NavIcon from '../shell/NavIcon';
+import { LogoMark } from '../brand/Logo';
 import {
   MAX_INPUT, WELCOME, browserZone, cardWhen, loadConversation, requestFor, saveConversation,
 } from './assistantModel';
@@ -79,25 +80,40 @@ export default function AssistantPanel({ onClose }) {
   }
 
   const lastAssistant = [...messages].reverse().find((m) => m.role === 'assistant');
+  // A fresh conversation opens on a welcome screen (owner, 2026-12-04: "make
+  // it amazing"): the greeting in the header, the starter questions as cards.
+  const hello = !busy && messages.length === 1 && Boolean(messages[0]?.welcome);
 
   return (
-    <section className="es-asst" role="dialog" aria-modal="false" aria-labelledby={titleId}>
+    <section className={`es-asst${hello ? ' is-hello' : ''}`} role="dialog" aria-modal="false" aria-labelledby={titleId}>
       <header className="es-asst__head">
-        <span className="es-asst__orb" aria-hidden="true"><NavIcon name="sparkle" size={20} /></span>
-        <div className="fx-min0 flex-1">
-          <h2 id={titleId} className="es-asst__title">Eventsli Assistant</h2>
-          <p className="es-asst__status"><span className="es-asst__dot" aria-hidden="true" /> AI · answers in seconds</p>
+        <div className="es-asst__bar">
+          <span className="es-asst__brand" aria-hidden="true"><LogoMark /></span>
+          <div className="fx-min0 flex-1">
+            <h2 id={titleId} className="es-asst__title">Eventsli Assistant</h2>
+            <p className="es-asst__status"><span className="es-asst__dot" aria-hidden="true" /> Online · AI replies in seconds</p>
+          </div>
+          {!hello && (
+            <button type="button" className="es-asst__iconbtn" onClick={restart} title="New conversation">
+              <NavIcon name="refresh" size={18} /><span className="sr-only">Start a new conversation</span>
+            </button>
+          )}
+          <button type="button" className="es-asst__iconbtn" onClick={onClose} title="Close">
+            <NavIcon name="close" size={18} /><span className="sr-only">Close the assistant</span>
+          </button>
         </div>
-        <button type="button" className="es-asst__iconbtn" onClick={restart} title="New conversation">
-          <NavIcon name="undo" size={18} /><span className="sr-only">Start a new conversation</span>
-        </button>
-        <button type="button" className="es-asst__iconbtn" onClick={onClose} title="Close">
-          <NavIcon name="close" size={18} /><span className="sr-only">Close the assistant</span>
-        </button>
+        {hello && (
+          <div className="es-asst__hello">
+            <p className="es-asst__hi">How can we <span>help</span> you?</p>
+            <p className="es-asst__hello-text">{messages[0].text}</p>
+          </div>
+        )}
       </header>
 
       <div ref={logRef} className="es-asst__log" role="log" aria-live="polite" aria-relevant="additions">
-        {messages.map((m, i) => (
+        {hello ? (
+          <Starters suggestions={messages[0].suggestions || []} onPick={send} />
+        ) : messages.map((m, i) => (
           <Message
             key={i} message={m} last={m === lastAssistant && !busy}
             onPick={send} onRetry={() => send(m.retry)}
@@ -105,7 +121,7 @@ export default function AssistantPanel({ onClose }) {
         ))}
         {busy && (
           <div className="es-asst__row">
-            <span className="es-asst__avatar" aria-hidden="true"><NavIcon name="sparkle" size={14} /></span>
+            <span className="es-asst__avatar" aria-hidden="true"><LogoMark /></span>
             <div className="es-asst__bubble es-asst__typing">
               <span /><span /><span /><span className="sr-only">The assistant is writing…</span>
             </div>
@@ -114,23 +130,55 @@ export default function AssistantPanel({ onClose }) {
       </div>
 
       <form className="es-asst__composer" onSubmit={(e) => { e.preventDefault(); send(draft); }}>
-        <label className="sr-only" htmlFor={`${titleId}-input`}>Ask the Eventsli assistant</label>
-        <textarea
-          ref={inputRef} id={`${titleId}-input`} rows={1} maxLength={MAX_INPUT} value={draft}
-          placeholder="Ask about events, tickets or selling…"
-          onChange={(e) => setDraft(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(draft); } }}
-          className="es-asst__input"
-        />
-        <button type="submit" className="es-asst__send" disabled={busy || !draft.trim()}>
-          <NavIcon name="arrow" size={18} /><span className="sr-only">Send</span>
-        </button>
+        <div className="es-asst__field">
+          <label className="sr-only" htmlFor={`${titleId}-input`}>Ask the Eventsli assistant</label>
+          <textarea
+            ref={inputRef} id={`${titleId}-input`} rows={1} maxLength={MAX_INPUT} value={draft}
+            placeholder="Ask about events, tickets or selling…"
+            onChange={(e) => setDraft(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(draft); } }}
+            className="es-asst__input"
+          />
+          <button type="submit" className="es-asst__send" disabled={busy || !draft.trim()}>
+            <NavIcon name="arrowUp" size={18} /><span className="sr-only">Send</span>
+          </button>
+        </div>
+        <p className="es-asst__fine">
+          AI can make mistakes — check the event page. Don&rsquo;t share personal or payment details.{' '}
+          <Link href="/privacy">Privacy</Link> · <Link href="/contact">Talk to a person</Link>
+        </p>
       </form>
-      <p className="es-asst__fine">
-        AI answers can be wrong — check the event page. Don&rsquo;t share personal or payment details.{' '}
-        <Link href="/privacy">Privacy</Link> · <Link href="/contact">Talk to a person</Link>
-      </p>
     </section>
+  );
+}
+
+/** The welcome's starter questions as cards, each with the icon of its topic. */
+const STARTER_ICONS = [
+  [/weekend|on this|tonight|event/i, 'calendar'],
+  [/ticket/i, 'ticket'],
+  [/refund/i, 'receipt'],
+  [/sell|organi[sz]/i, 'store'],
+];
+function Starters({ suggestions, onPick }) {
+  if (!suggestions.length) return null;
+  return (
+    <div className="es-asst__starters">
+      <p className="es-asst__starters-label">Popular questions</p>
+      <ul>
+        {suggestions.map((s) => {
+          const icon = (STARTER_ICONS.find(([re]) => re.test(s)) || [null, 'sparkle'])[1];
+          return (
+            <li key={s}>
+              <button type="button" className="es-asst__starter" onClick={() => onPick(s)}>
+                <span className="es-asst__starter-icon" aria-hidden="true"><NavIcon name={icon} size={18} /></span>
+                <span className="fx-min0 flex-1">{s}</span>
+                <span className="es-asst__starter-go" aria-hidden="true"><NavIcon name="chevronRight" size={16} /></span>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </div>
   );
 }
 
@@ -140,7 +188,7 @@ function Message({ message: m, last, onPick, onRetry }) {
   }
   return (
     <div className="es-asst__row">
-      <span className="es-asst__avatar" aria-hidden="true"><NavIcon name="sparkle" size={14} /></span>
+      <span className="es-asst__avatar" aria-hidden="true"><LogoMark /></span>
       <div className="fx-min0 flex-1 fx-stack fx-stack--sm gap-2">
         <div className={`es-asst__bubble fx-break${m.error ? ' es-asst__bubble--error' : ''}`}>{m.text}</div>
 

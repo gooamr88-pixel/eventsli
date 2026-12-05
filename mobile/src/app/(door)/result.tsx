@@ -148,7 +148,9 @@ export default function Result() {
           {`The guest list on this phone was last updated ${doorTime(listSyncedAt)}, over 2 hours before this scan. Changes since then (another door, a refund) may be missed.`}
         </Note>
       )}
-      {a?.conflict && <Note icon="alert">Two doors let this ticket in while offline. The organizer can see it on the door list.</Note>}
+      {a?.conflict && (a.letInOffline
+        ? <Note icon="alert">This phone let the guest in with no signal, but the ticket had been cancelled, refunded or passed on after this phone last updated. The organizer has been told.</Note>
+        : <Note icon="alert">Two doors let this ticket in while offline. The organizer can see it on the door list.</Note>)}
 
       {canUndo && (
         <Pressable onPress={undo} disabled={undoing} accessibilityRole="button" style={styles.undo} hitSlop={6}>

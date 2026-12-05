@@ -42,6 +42,10 @@ const LABELS = Object.freeze({
   admission_type: 'How tickets work',
   purchase_mode: 'How buyers choose',
   fee_bearer: 'Who pays the booking fee',
+  // Live-editable, EXCEPT when the new text trips the content rule
+  // (eventController.update, 2026-12-04): then they wait here too.
+  description: 'Description',
+  highlights: 'Highlights',
 });
 
 const COLUMNS = 'id, event_id, organizer_id, requested_by, changes, previous, status, decision_note, decided_by, decided_at, created_at, updated_at';

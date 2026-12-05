@@ -24,6 +24,10 @@ const comingSoon = require('../services/comingSoonService');
 const { frontendOrigin } = require('../utils/frontendOrigin');
 const partnerSwitches = require('../services/partnerSwitches');
 const changeRequests = require('../services/eventChangeRequests');
+const contentRule = require('../services/contentRule');
+const contentReview = require('../services/contentReview');
+const trustService = require('../services/trustService');
+const spamCheck = require('../services/spamCheck');
 
 /**
  * `city` AND `venue_place_id` WERE BOTH MISSING FROM THIS LIST.
@@ -48,7 +52,8 @@ const SELECT = `
   suspended_at, suspended_reason, terms_accepted_id, created_at, updated_at,
   accepts_stripe, accepts_manual, offline_payment_hours, archived_at, archived_from,
   coming_soon, launch_requested_at, sales_opened_at,
-  is_private, access_password_set_at, access_password_min, access_password_max, locked_preview, locked_reveal
+  is_private, access_password_set_at, access_password_min, access_password_max, locked_preview, locked_reveal,
+  content_declared_at
 `;
 
 // Both moved to services/submissionService.js, where `submit` and its preview
@@ -411,6 +416,29 @@ async function update(req, res, next) {
       consequence = { ...consequence, refused: [], reason: null };
     }
 
+    /**
+     * THE CONTENT RULE ON A LIVE EVENT (2026-12-04). The description and the
+     * highlights change on a live event without review, so they are screened
+     * here: a field whose new text finds something its live text did not is
+     * not saved now — it goes to an admin as a change request, like a new
+     * title would. Words only (no AI): this runs on every save.
+     */
+    if (!isAdmin && current.status === 'published') {
+      const LIVE_TEXT = ['description', 'highlights'];
+      for (const column of LIVE_TEXT.filter((c) => c in allowed)) {
+        const before = contentRule.screenEventText({ [column]: current[column] }).hits.map((h) => h.label);
+        const after = contentRule.screenEventText({ [column]: allowed[column] });
+        const fresh = after.status === 'review' && after.hits.some((h) => !before.includes(h.label));
+        if (fresh) {
+          forReview = forReview || {};
+          forReview[column] = allowed[column];
+          delete allowed[column];
+          logger.info({ eventId: req.params.eventId, column }, 'live edit held for a content check');
+        }
+      }
+      if (Object.keys(allowed).length === 0) allowed.updated_at = new Date().toISOString();
+    }
+
     if (consequence.refused.length > 0) {
       const fields = consequence.refused.map(events.apiFieldName);
       const message = {
@@ -458,6 +486,13 @@ async function update(req, res, next) {
       .eq('status', current.status)
       .select(SELECT)
       .maybeSingle();
+    // A listing posted from the app stays a listing (20270105090000).
+    if (error && String(error.message).includes('events_app_listing_display_only')) {
+      return sendFail(res, {
+        status: 409, error: 'APP_LISTING_DISPLAY_ONLY',
+        message: 'This event was posted from the app as a listing, so it cannot sell tickets. To sell tickets, create a new event.',
+      });
+    }
     if (error) throw new Error(error.message);
     if (!data) {
       return sendFail(res, {
@@ -577,7 +612,19 @@ async function submitForReview(req, res, next) {
      * the event goes live at once and the admins are emailed to review it.
      * With `require_approval` switched on it waits in the queue as before.
      */
-    const direct = !(await publishing.requiresApproval());
+    // The content rule (2026-12-04): what the event says is screened now, and a
+    // finding holds it for an admin whatever the approval switch says.
+    const screen = await contentReview.screenEvent(event.id);
+    const heldForContent = screen.status === 'review';
+    // The spam check and the host's trust (2026-12-05): "likely spam" waits
+    // for a person whatever the approval switch says.
+    const hostTrust = await trustService.refreshQuietly(event.organizer_id);
+    const spam = await spamCheck.screenEvent(event.id, { trustLevel: hostTrust?.level ?? null });
+    const heldForSpam = !heldForContent && spam.level === 'likely';
+    // A listing turned into a ticketed event is a new way to take money from
+    // people who found it free: always reviewed (services/listingConversion.js).
+    const heldForConversion = !heldForContent && !heldForSpam && Boolean(event.converted_from);
+    const direct = !heldForContent && !heldForSpam && !heldForConversion && !(await publishing.requiresApproval());
     const { data, error } = await supabase
       .from('events')
       .update({
@@ -599,7 +646,29 @@ async function submitForReview(req, res, next) {
         eventId: event.id, origin: frontendOrigin(req.headers.origin), direct: true,
       }));
     }
-    return sendOk(res, { ...shape(data, { currentTermsId: termsId }), publishedDirectly: direct });
+    if (heldForContent) {
+      logger.info({ eventId: event.id, findings: screen.findings }, 'event held for a content check');
+      publishing.inBackground('content hold notice', publishing.notifyContentHold({
+        eventId: event.id, origin: frontendOrigin(req.headers.origin),
+        findings: [...contentReview.describe(screen), ...spamCheck.describe(spam).map((r) => `Spam check: ${r}`)],
+      }));
+    }
+    if (heldForSpam || heldForConversion) {
+      logger.info({ eventId: event.id, spam: spam.score, conversion: heldForConversion }, 'event held for review');
+      publishing.inBackground('review notice', publishing.notifyReview({
+        eventId: event.id,
+        origin: frontendOrigin(req.headers.origin),
+        kind: heldForSpam ? 'spam' : 'conversion',
+        notes: spamCheck.describe(spam),
+      }));
+    }
+    return sendOk(res, {
+      ...shape(data, { currentTermsId: termsId }),
+      publishedDirectly: direct,
+      heldForContentCheck: heldForContent,
+      heldForSpamCheck: heldForSpam,
+      heldForConversionReview: heldForConversion,
+    });
   } catch (err) {
     return next(err);
   }
@@ -646,7 +715,11 @@ async function openSales(req, res, next) {
       });
     }
 
-    const direct = !(await publishing.requiresApproval());
+    // Opening sales screens again: the teaser may have gained ticket types,
+    // add-ons and a description since it went live.
+    const screen = await contentReview.screenEvent(event.id);
+    const heldForContent = screen.status === 'review';
+    const direct = !heldForContent && !(await publishing.requiresApproval());
     const now = new Date().toISOString();
     const { data, error } = await supabase
       .from('events')
@@ -680,8 +753,42 @@ async function openSales(req, res, next) {
         eventId: event.id, origin: frontendOrigin(req.headers.origin), direct: true,
       }));
     }
-    return sendOk(res, { ...shape(data, { currentTermsId: termsId }), salesOpenedDirectly: direct });
+    if (heldForContent) {
+      publishing.inBackground('content hold notice', publishing.notifyContentHold({
+        eventId: event.id, origin: frontendOrigin(req.headers.origin), findings: contentReview.describe(screen),
+      }));
+    }
+    return sendOk(res, {
+      ...shape(data, { currentTermsId: termsId }), salesOpenedDirectly: direct, heldForContentCheck: heldForContent,
+    });
   } catch (err) {
+    return next(err);
+  }
+}
+
+// ─── POST /events/:eventId/convert ──────────────────────────────────────────
+/**
+ * A live free listing starts selling tickets (2026-12-05). Makes (or returns
+ * the open) ticketed draft copied from it; the listing stays live until an
+ * admin approves the ticketed version (services/listingConversion.js).
+ */
+async function convertListing(req, res, next) {
+  try {
+    const listingConversion = require('../services/listingConversion');
+    const { event, reused } = await listingConversion.convert({
+      listingId: req.params.eventId, organizerId: req.user.access.organizerId,
+    });
+    if (!reused) {
+      await writeAudit(req, {
+        action: 'listing.conversion_started', targetType: 'event', targetId: event.id,
+        payload: { from: req.params.eventId, via: 'dashboard' },
+      });
+    }
+    return sendOk(res, { eventId: event.id, slug: event.slug, status: event.status, reused }, { status: reused ? 200 : 201 });
+  } catch (err) {
+    if (err instanceof require('../services/listingConversion').ConversionError) {
+      return sendFail(res, { status: err.status, error: err.code, message: err.message });
+    }
     return next(err);
   }
 }
@@ -765,6 +872,73 @@ async function acceptTerms(req, res, next) {
     if (err.code === 'CONFLICT') {
       return sendFail(res, { status: 409, error: 'CONFLICT', message: err.message });
     }
+    return next(err);
+  }
+}
+
+// ─── POST /events/:eventId/content-declaration ──────────────────────────────
+/**
+ * THE CONTENT QUESTION (owner, 2026-12-04): is the event built around alcohol,
+ * gambling, adult content or drugs? Each of the four answered explicitly.
+ *
+ *   all "no"   stored on the event with who and when; the publish step's
+ *              CONTENT_NOT_DECLARED blocker clears.
+ *   any "yes"  refused with CONTENT_NOT_ALLOWED and NOT stored — such an event
+ *              cannot be on Eventsli, and the database refuses a stored yes
+ *              (events_content_declaration_clean).
+ *
+ * Like accepting the terms, answering is not an edit: `updated_at` is left
+ * alone, and it is allowed in the same states the terms are.
+ */
+async function declareContent(req, res, next) {
+  try {
+    const answer = contentRule.readDeclaration(req.body);
+    if (answer.state === 'missing') {
+      return sendFail(res, {
+        status: 400, error: 'VALIDATION_ERROR',
+        message: 'Answer each part of the content question.',
+      });
+    }
+    if (answer.state === 'declared_yes') {
+      logger.info({ eventId: req.params.eventId, yes: answer.yes }, 'content declaration: a prohibited answer, refused');
+      return sendFail(res, {
+        status: 422, error: 'CONTENT_NOT_ALLOWED',
+        message: 'Eventsli doesn’t carry events built around alcohol, gambling, adult content or drugs, so this event can’t be published. See our content guidelines for what is allowed.',
+        meta: { categories: answer.yes, guidelines: '/guidelines' },
+      });
+    }
+
+    const { data: event, error: readError } = await supabase
+      .from('events').select('id, status, coming_soon').eq('id', req.params.eventId).single();
+    if (readError) throw new Error(readError.message);
+    if (!rules.canAcceptTerms({ status: event.status, comingSoon: event.coming_soon === true })) {
+      return sendFail(res, {
+        status: 409, error: 'CONFLICT',
+        message: `This event is ${event.status.replace('_', ' ')}, so its content was already confirmed when it was submitted.`,
+      });
+    }
+
+    const declaredAt = new Date().toISOString();
+    const { data, error } = await supabase
+      .from('events')
+      .update({
+        content_declaration: { ...answer.answers, version: contentRule.RULE_VERSION },
+        content_declared_at: declaredAt,
+        content_declared_by: req.user.id,
+      })
+      .eq('id', event.id)
+      .eq('status', event.status)
+      .select(SELECT)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) {
+      return sendFail(res, {
+        status: 409, error: 'CONFLICT',
+        message: 'This event changed while you were answering. Reload and try again.',
+      });
+    }
+    return sendOk(res, { declared: true, declaredAt, event: shape(data) });
+  } catch (err) {
     return next(err);
   }
 }
@@ -863,6 +1037,9 @@ function shape(e, { currentTermsId = null } = {}) {
       rejectionReason: e.rejection_reason,
       reviewedAt: e.reviewed_at,
       termsAccepted: termsAcceptedFor(e, currentTermsId),
+      // The content rule (2026-12-04): the organizer confirmed the event is
+      // not built around alcohol, gambling, adult content or drugs.
+      contentDeclared: Boolean(e.content_declared_at),
     },
     cancelledAt: e.cancelled_at,
     cancelledReason: e.cancelled_reason,
@@ -919,7 +1096,7 @@ async function withdrawChange(req, res, next) {
 
 module.exports = {
   turnPartnersOn, turnPartnersOff, withdrawChange,
-  create, list, get, update, submitForReview, openSales, submissionPreview, acceptTerms, shape,
+  create, list, get, update, submitForReview, openSales, convertListing, submissionPreview, acceptTerms, declareContent, shape,
   shapeCancellationRequest,
   organizerReadiness, SELECT,
 };

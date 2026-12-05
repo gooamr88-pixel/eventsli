@@ -15,7 +15,7 @@ import AddonsPanel from '../src/app/organizer/events/[id]/tiers/AddonsPanel';
 import ExtrasList from '../src/app/e/[slug]/tickets/ExtrasList';
 import { useExtras, attachExtras } from '../src/app/e/[slug]/tickets/useExtras';
 import { ticketFacts } from '../src/app/components/TicketStub';
-import ExtrasAdded from '../src/app/checkout/[reservationId]/ExtrasAdded';
+import CheckoutExtras, { checkoutExtraRows } from '../src/app/checkout/[reservationId]/CheckoutExtras';
 
 /**
  * Ticket add-ons (2026-11-17) in the browser. Since 2026-11-22 "Make it
@@ -140,27 +140,41 @@ describe('add-on pictures', () => {
   });
 });
 
-describe('the checkout says whether extras were added (2026-11-22)', () => {
-  const base = { currency: 'CAD', addonsOffered: offered, addons: [] };
-
-  test('added: names each extra with its quantity and price, and who delivers it', () => {
-    render(<ExtrasAdded quote={{ ...base, addons: [{ addonId: 'p', name: 'Photo with the headliner', quantity: 2, unitPriceCents: 2000 }] }}
-      organizerName="Northlight Live" backHref="/e/gala/seats" />);
-    expect(screen.getByRole('heading', { name: 'Extras added to your order' })).toBeInTheDocument();
-    expect(screen.getByText('Photo with the headliner')).toBeInTheDocument();
-    expect(screen.getByText('× 2')).toBeInTheDocument();
-    expect(screen.getByText(/Northlight Live, who alone is responsible/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Change' })).toHaveAttribute('href', '/e/gala/seats');
+describe('extras are added right on the checkout (2026-12-04)', () => {
+  const quote = (addons = []) => ({
+    currency: 'CAD', admits: 2, tickets: [{ key: 't', name: 'VIP', quantity: 2, unitPriceCents: 15000 }],
+    addonsOffered: offered, addons,
   });
 
-  test('none added on an event that offers some: says so, with the way back', () => {
-    render(<ExtrasAdded quote={base} backHref="/e/gala#event-tickets" />);
-    expect(screen.getByRole('heading', { name: 'No extras added' })).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Add extras' })).toHaveAttribute('href', '/e/gala#event-tickets');
+  test('rows count what this hold already carries against the stock', () => {
+    // 5 left counts this hold's 1, so this buyer may still go to 2 (one per ticket).
+    const [photo, poster] = checkoutExtraRows(quote([{ addonId: 'p', name: 'Photo with the headliner', quantity: 1, unitPriceCents: 2000 }]));
+    expect(photo).toMatchObject({ mine: 1, ceiling: 2, soldOut: false });
+    expect(poster).toMatchObject({ mine: 0, soldOut: true });
+  });
+
+  test('a tap sends the whole choice onto the hold with its token, then re-reads the quote', async () => {
+    const onChanged = vi.fn().mockResolvedValue();
+    render(<CheckoutExtras quote={quote()} reservationId="r1" headers={{ 'x-access-token': 'tok' }}
+      organizerName="Northlight Live" onChanged={onChanged} />);
+    expect(screen.getByRole('heading', { name: 'Make it special' })).toBeInTheDocument();
+    expect(screen.getByText(/Northlight Live, who alone is responsible/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'One more Photo with the headliner' }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(put).toHaveBeenCalledWith('/public/reservations/r1/addons',
+      { lines: [{ addonId: 'p', quantity: 1 }] },
+      expect.objectContaining({ headers: { 'x-access-token': 'tok' } }));
+  });
+
+  test('taking the last one off sends an empty choice', async () => {
+    render(<CheckoutExtras quote={quote([{ addonId: 'p', name: 'Photo with the headliner', quantity: 1, unitPriceCents: 2000 }])}
+      reservationId="r1" headers={{}} onChanged={vi.fn().mockResolvedValue()} />);
+    await userEvent.click(screen.getByRole('button', { name: 'One fewer Photo with the headliner' }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/public/reservations/r1/addons', { lines: [] }, expect.anything()));
   });
 
   test('an event with no add-ons shows nothing', () => {
-    const { container } = render(<ExtrasAdded quote={{ currency: 'CAD', addons: [], addonsOffered: [] }} />);
+    const { container } = render(<CheckoutExtras quote={{ currency: 'CAD', addons: [], addonsOffered: [] }} reservationId="r1" onChanged={vi.fn()} />);
     expect(container).toBeEmptyDOMElement();
   });
 });

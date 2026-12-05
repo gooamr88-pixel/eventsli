@@ -8,7 +8,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useSession } from '@/auth/session';
 import { CodeCamera } from '@/gate/CodeCamera';
 import { signal } from '@/gate/feedback';
-import { listIsOld, useOfflineList } from '@/gate/offlineList';
+import { listIsOld, listIsStale, useOfflineList } from '@/gate/offlineList';
 import { describeScan, screenResult } from '@/gate/outcomes';
 import { pendingCount, useScanLog } from '@/gate/scanLog';
 import { useDoorExit, useMe } from '@/gate/useDoor';
@@ -46,6 +46,8 @@ export default function Scan() {
   const listSyncedAt = useOfflineList((s) => s.syncedAt);
   // Older than 2 h: still used, but said plainly (owner, 2026-11-20).
   const listOld = listIsOld(listSyncedAt);
+  // Older than 15 min: cancellations since are not on it (2026-12-04).
+  const listStale = listIsStale(listSyncedAt);
   // On an iPad the frame grows with the window (a ticket is held further from
   // a tablet on a stand), up to 380 pt, and the controls stay in a centred
   // column instead of the two far corners of a 13-inch screen.
@@ -115,14 +117,16 @@ export default function Scan() {
               {offline && (
                 <View
                   accessibilityRole="alert"
-                  style={[styles.badge, { backgroundColor: listReady && listOld ? 'rgba(185,28,28,0.92)' : 'rgba(245,158,11,0.92)' }]}
+                  style={[styles.badge, { backgroundColor: listReady && listStale ? 'rgba(185,28,28,0.92)' : 'rgba(245,158,11,0.92)' }]}
                 >
-                  <Icon name={listReady && listOld ? 'alert' : 'offline'} size={15} color={colors.white} />
+                  <Icon name={listReady && listStale ? 'alert' : 'offline'} size={15} color={colors.white} />
                   <Text variant="caption" weight="semibold" color={colors.white}>
                     {!listReady
                       ? 'Offline — check-ins are saved'
                       : listOld
                         ? `Offline — guest list is old (updated ${ago(listSyncedAt)}). Changes since may be missed`
+                        : listStale
+                          ? `Offline — list updated ${ago(listSyncedAt)}. Tickets cancelled since then can still scan as valid`
                         : `Offline — checking on this phone${listSyncedAt ? ` · list updated ${ago(listSyncedAt)}` : ''}`}
                   </Text>
                 </View>

@@ -101,6 +101,7 @@ export default function ClearAuditDialog({ onClose, onCleared }) {
           <h2 id="clear-audit-title" className="text-lg">Clear the audit log</h2>
           <p className="mt-1 text-sm text-muted">
             Removed entries cannot be brought back. Earlier clearings stay, and this one is recorded with your name and reason.
+            Content-rule moderation entries (reports and decisions) are kept for seven years and are not cleared.
           </p>
         </div>
 

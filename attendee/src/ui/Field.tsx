@@ -4,6 +4,7 @@ import { Pressable, StyleSheet, TextInput, View, type TextInputInstance, type Te
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
 import { colors, fonts, radius, space } from './theme';
+import { inputColors, inputText } from './inputLook';
 
 type Props = TextInputProps & {
   label: string;
@@ -22,11 +23,12 @@ export const Field = forwardRef<TextInputInstance, Props>(function Field({ label
       <View style={[styles.box, error ? styles.boxError : null]}>
         {icon ? <Icon name={icon} size={20} color={colors.muted} /> : null}
         <TextInput
+          {...inputColors}
           ref={ref}
           accessibilityLabel={label}
           placeholderTextColor={colors.placeholder}
           secureTextEntry={secret && !shown}
-          style={[styles.input, style]}
+          style={[styles.input, inputText, style]}
           maxFontSizeMultiplier={1.6}
           {...rest}
         />

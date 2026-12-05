@@ -44,6 +44,21 @@ export function listIsOld(syncedAt: string | null | undefined, now = Date.now())
   const t = Date.parse(syncedAt);
   return Number.isFinite(t) && now - t > LIST_OLD_MS;
 }
+
+/**
+ * Online, the list picks up a cancellation within 15 s (the sync loop). Past
+ * 15 min without a sync, a ticket cancelled or refunded since can still scan
+ * as good on this phone, so the offline badge says so in red (2026-12-04,
+ * owner: alert, don't block). The phone still decides; the server flags any
+ * such admission when it uploads, and the organizer is emailed.
+ */
+export const LIST_STALE_MS = 15 * 60e3;
+
+export function listIsStale(syncedAt: string | null | undefined, now = Date.now()): boolean {
+  if (!syncedAt) return false;
+  const t = Date.parse(syncedAt);
+  return Number.isFinite(t) && now - t > LIST_STALE_MS;
+}
 const KEEP_AFTER_END_MS = 24 * 3600e3;
 /** 2,000 tickets a page: an event of 100,000 is a long first pull, not an endless one. */
 const MAX_PAGES = 50;

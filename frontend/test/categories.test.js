@@ -29,6 +29,13 @@ function seededCategories() {
         seeds[values[slugAt]] = values[labelAt];
       }
     }
+    // A later migration may RENAME a seeded category (2026-12-04: Nightlife →
+    // Late night, for the content rule). Read in file order, a rename replaces
+    // the seed, exactly as it does in the database.
+    const rename = /update\s+(?:public\.)?event_categories\s+set\s+label\s*=\s*'((?:[^']|'')*)'[^;]*?where\s+slug\s*=\s*'([a-z0-9_]+)'/gi;
+    for (const [, label, slug] of sql.matchAll(rename)) {
+      if (slug in seeds) seeds[slug] = label.replace(/''/g, "'");
+    }
   }
   return seeds;
 }

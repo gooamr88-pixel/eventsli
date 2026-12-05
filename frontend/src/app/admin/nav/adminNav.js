@@ -20,6 +20,10 @@ export function adminNavGroups() {
         { key: 'approvals', label: 'Approvals', icon: 'check', href: '/admin', exact: true },
         { key: 'events', label: 'All events', icon: 'calendar', href: '/admin/events' },
         { key: 'cancellations', label: 'Cancellation requests', icon: 'ban', href: '/admin/cancellations' },
+        // The content rule (2026-12-04): reports from the public, restricted venues.
+        { key: 'content-rule', label: 'Content rule', icon: 'flag', href: '/admin/content-rule' },
+        // Discovery (2026-12-05): list engagement, ranking weights, the free-listing cap.
+        { key: 'discovery', label: 'Discovery', icon: 'trend', href: '/admin/discovery' },
       ],
     },
     {

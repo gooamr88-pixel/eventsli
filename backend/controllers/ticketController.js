@@ -62,6 +62,8 @@ function eventCard(ev) {
     city: ev.city || null,
     // The attendee app draws each ticket on its event's artwork.
     coverUrl: ev.cover_url || null,
+    // What kind of event: the app ranks what it shows by the kinds people book (2026-12-05).
+    category: ev.category || null,
     // BRD §17 — a cancelled event keeps its tickets and says so.
     cancelled: ev.status === 'cancelled',
   };
@@ -90,7 +92,7 @@ async function mine(req, res, next) {
 
     const { data: orders } = await supabase
       .from('orders')
-      .select('id, currency, buyer_total_cents, quantity, created_at, paid_at, guest_email, events ( id, title, slug, starts_at, ends_at, timezone, venue_name, city, cover_url, status, allow_ticket_resend )')
+      .select('id, currency, buyer_total_cents, quantity, created_at, paid_at, guest_email, events ( id, title, slug, starts_at, ends_at, timezone, venue_name, city, cover_url, category, status, allow_ticket_resend )')
       .eq('status', 'paid')
       .or(`user_id.eq.${req.user.id},guest_email.eq.${quoted}`)
       .order('created_at', { ascending: false })

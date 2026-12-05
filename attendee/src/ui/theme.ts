@@ -101,6 +101,27 @@ export const fonts = {
   mono: 'Menlo',
 } as const;
 
+/**
+ * ARABIC: IBM Plex Sans Arabic (2026-12-04), drawn to sit beside a Latin sans
+ * like Inter, at the same weights. Used for any Arabic text (ui/Text) and for
+ * whole screens shown in Arabic (lib/i18n.ts). Not a second family for
+ * English: Latin text stays Inter everywhere.
+ */
+export const arabicFonts = {
+  regular: 'IBMPlexSansArabic_400Regular',
+  medium: 'IBMPlexSansArabic_500Medium',
+  semibold: 'IBMPlexSansArabic_600SemiBold',
+  bold: 'IBMPlexSansArabic_700Bold',
+} as const;
+
+/** The Arabic face at the same weight as an Inter one. */
+export function arabicFont(interFamily: string): string {
+  if (/800|700/.test(interFamily)) return arabicFonts.bold;
+  if (/600/.test(interFamily)) return arabicFonts.semibold;
+  if (/500/.test(interFamily)) return arabicFonts.medium;
+  return arabicFonts.regular;
+}
+
 export const space = { xs: 4, sm: 8, md: 12, lg: 16, xl: 24, xxl: 32 } as const;
 export const radius = { sm: 8, md: 12, lg: 16, xl: 20, pill: 999 } as const;
 
@@ -111,26 +132,31 @@ export const radius = { sm: 8, md: 12, lg: 16, xl: 20, pill: 999 } as const;
  * for reading and 1.2–1.3 for headings; large sizes are tracked in slightly,
  * as Inter is meant to be.
  */
+/*
+ * 2026-12-04 (owner, on the phone: "fonts and UX-UI are very terrible" —
+ * too big and crowded, weights off; keep Inter): one step down everywhere,
+ * and headings SemiBold instead of Bold, so a screen holds more air and less
+ * shouting. Reading text stays 14–15 (the 12-02 complaint was 12–14).
+ */
 export const type = {
-  caption: { fontFamily: fonts.regular, fontSize: 13, lineHeight: 18 },
-  small: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 21 },
-  body: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 24 },
-  label: { fontFamily: fonts.semibold, fontSize: 16, lineHeight: 22 },
+  caption: { fontFamily: fonts.regular, fontSize: 12, lineHeight: 17 },
+  small: { fontFamily: fonts.regular, fontSize: 14, lineHeight: 20 },
+  body: { fontFamily: fonts.regular, fontSize: 15, lineHeight: 22 },
+  label: { fontFamily: fonts.semibold, fontSize: 15, lineHeight: 20 },
   // A centred header, a card's own title.
-  title: { fontFamily: fonts.display, fontSize: 20, lineHeight: 26, letterSpacing: -0.3 },
+  title: { fontFamily: fonts.semibold, fontSize: 18, lineHeight: 24, letterSpacing: -0.2 },
   // A SECTION of a page ("Popular Events", "About", "Tickets") — always with
-  // the yellow bar (ui/bits Section). A step above a card title and well
-  // above the 16pt content under it, so the page's parts stand apart
-  // (2026-12-02, owner: "make headings differentiation").
-  section: { fontFamily: fonts.display, fontSize: 22, lineHeight: 28, letterSpacing: -0.5 },
+  // the yellow bar (ui/bits Section). A step above a card title, so the
+  // page's parts stand apart (2026-12-02, "make headings differentiation").
+  section: { fontFamily: fonts.semibold, fontSize: 19, lineHeight: 25, letterSpacing: -0.3 },
   // An event's name on its page and on the Trending banner.
-  heading: { fontFamily: fonts.display, fontSize: 24, lineHeight: 30, letterSpacing: -0.4 },
+  heading: { fontFamily: fonts.bold, fontSize: 22, lineHeight: 28, letterSpacing: -0.4 },
   // The kicker over a section ("NEAR YOU"), coral, spaced capitals.
-  overline: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, letterSpacing: 1.2 },
+  overline: { fontFamily: fonts.semibold, fontSize: 11, lineHeight: 15, letterSpacing: 1 },
   // A tab's own title: Explore.
-  screenTitle: { fontFamily: fonts.display, fontSize: 28, lineHeight: 34, letterSpacing: -0.6 },
-  display: { fontFamily: fonts.display, fontSize: 30, lineHeight: 36, letterSpacing: -0.6 },
-  hero: { fontFamily: fonts.display, fontSize: 32, lineHeight: 38, letterSpacing: -0.7 },
+  screenTitle: { fontFamily: fonts.bold, fontSize: 26, lineHeight: 32, letterSpacing: -0.5 },
+  display: { fontFamily: fonts.bold, fontSize: 27, lineHeight: 33, letterSpacing: -0.5 },
+  hero: { fontFamily: fonts.bold, fontSize: 29, lineHeight: 35, letterSpacing: -0.6 },
 } as const;
 
 /**

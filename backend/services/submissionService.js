@@ -145,7 +145,24 @@ async function unpricedSeatCount(eventId) {
 const SUBMIT_SELECT = `id, organizer_id, status, listing_type, admission_type, purchase_mode,
                        starts_at, ends_at, timezone, title,
                        accepts_stripe, accepts_manual, venue_name, venue_address, city,
-                       coming_soon, cover_url, launch_requested_at`;
+                       coming_soon, cover_url, launch_requested_at, content_declaration, converted_from`;
+
+/**
+ * THE CONTENT RULE (owner, 2026-12-04): alcohol-centred, gambling, adult and
+ * drug events are not allowed on Eventsli at all. Before anything goes live the
+ * organizer answers the content question (POST /events/:id/content-declaration);
+ * an event without that answer cannot be published, a teaser included. What the
+ * event SAYS is screened at the publish itself (contentReview.js), which can
+ * hold it for an admin but never blocks it here.
+ */
+function contentBlocker(event) {
+  if (event.content_declaration) return null;
+  return {
+    status: 403,
+    error: 'CONTENT_NOT_DECLARED',
+    message: 'Confirm this event follows the Eventsli content guidelines before publishing it.',
+  };
+}
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -180,6 +197,9 @@ async function teaserBlockers({ event, userId }) {
       meta: { termsId, version },
     });
   }
+
+  const content = contentBlocker(event);
+  if (content) blockers.push(content);
 
   // Measured on the END: a teaser for "this month" is still worth publishing.
   if (new Date(event.ends_at) <= new Date()) {
@@ -287,6 +307,9 @@ async function submissionBlockers({ event, userId, launch = false }) {
       meta: { termsId, version },
     });
   }
+
+  const content = contentBlocker(event);
+  if (content) blockers.push(content);
 
   if (new Date(event.starts_at) <= new Date()) {
     blockers.push({
@@ -489,7 +512,8 @@ async function preview({ eventId, userId }) {
              starts_at, ends_at, timezone, currency, cover_url,
              max_tickets_per_order, allow_ticket_transfer,
              ${EVENT_FEE_COLUMNS},
-             accepts_stripe, accepts_manual, organizer_id, coming_soon, launch_requested_at`)
+             accepts_stripe, accepts_manual, organizer_id, coming_soon, launch_requested_at,
+             content_declaration, content_declared_at`)
     .eq('id', eventId)
     .single();
   if (error) throw new Error(error.message);
@@ -598,6 +622,12 @@ async function preview({ eventId, userId }) {
       accepted: state.termsAccepted,
       version: state.termsVersion ?? null,
     },
+    // The content question (2026-12-04): answered or not, so the dialog shows
+    // it as a step with its own state instead of only as a blocker.
+    content: {
+      declared: Boolean(event.content_declaration),
+      declaredAt: event.content_declared_at || null,
+    },
     isFree: state.isFree,
     needs: state.needs,
     blockers: state.blockers.map((b) => ({ code: b.error, message: b.message, meta: b.meta || null })),
@@ -607,5 +637,5 @@ async function preview({ eventId, userId }) {
 
 module.exports = {
   organizerReadiness, eventSetup, submissionBlockers, teaserBlockers, launchBlockers,
-  blockersFor, checkMode, preview, SUBMIT_SELECT,
+  blockersFor, checkMode, preview, SUBMIT_SELECT, contentBlocker,
 };

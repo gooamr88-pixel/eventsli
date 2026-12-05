@@ -99,6 +99,7 @@ export default function Approvals() {
     // What approving does depends on the request (coming soon, 2026-11-17).
     const opening = event.request === 'open_sales';
     const teaser = event.request === 'coming_soon';
+    const converting = event.request === 'convert';
     const ok = await confirm({
       title: opening ? `Open ticket sales for “${event.title}”?` : `Publish “${event.title}”?`,
       body: (
@@ -108,7 +109,9 @@ export default function Approvals() {
               ? 'Its coming-soon page becomes an event on sale straight away, and everyone on its notify list is emailed.'
               : teaser
                 ? 'Its coming-soon page goes live with a “Notify me” button. Nothing is sold until the organizer opens ticket sales, which comes back here.'
-                : 'It goes on sale straight away, at the prices and fees it was submitted with.'}
+                : converting
+                  ? 'It goes on sale straight away and REPLACES the free listing it came from: the listing comes down, its link leads here, and everyone who saved it has this one saved.'
+                  : 'It goes on sale straight away, at the prices and fees it was submitted with.'}
           </p>
           {!teaser && !payable && <p>The organizer&rsquo;s payout account is not set up, so buyers will not be able to pay yet.</p>}
         </>
@@ -124,7 +127,9 @@ export default function Approvals() {
       title: opening ? `Keep ticket sales closed for “${event.title}”?` : `Ask for changes to “${event.title}”?`,
       body: opening
         ? <p>The coming-soon page stays live. The organizer sees your note, can fix it and ask to open sales again.</p>
-        : <p>The organizer sees your note on their event, can fix it and submit again.</p>,
+        : event.request === 'convert'
+          ? <p>The free listing stays live as it is. The organizer sees your note on the ticketed version, can fix it and submit again.</p>
+          : <p>The organizer sees your note on their event, can fix it and submit again.</p>,
       confirmLabel: 'Send it back',
       reason: REASON,
     });
@@ -203,9 +208,40 @@ export default function Approvals() {
                     {e.listingType === 'display_only' && <span className="es-pill">Listing only</span>}
                     {e.request === 'coming_soon' && <span className="es-soon-badge">Coming soon</span>}
                     {e.request === 'open_sales' && <span className="es-pill es-pill--accent">Open ticket sales</span>}
+                    {/* A live listing's host wants to sell tickets (2026-12-05).
+                        Approving publishes this and retires the listing. */}
+                    {e.request === 'convert' && (
+                      <span className="es-pill es-pill--accent" title={`Replaces the free listing${e.convertedFrom?.title ? ` “${e.convertedFrom.title}”` : ''} once approved. Rejecting keeps the listing as it is.`}>
+                        Listing → tickets
+                      </span>
+                    )}
+                    {/* The spam check and the host's trust (2026-12-05). The
+                        reasons are in the tooltips. */}
+                    {e.spam && e.spam.level !== 'clean' && (
+                      <span className={`es-pill ${e.spam.level === 'likely' ? 'es-pill--danger' : 'es-pill--warning'}`} title={e.spam.signals.join(' · ')}>
+                        {e.spam.level === 'likely' ? 'Likely spam' : 'Possible spam'} · {e.spam.score}
+                      </span>
+                    )}
+                    {e.organizer?.trust && (
+                      <span
+                        className={`es-pill${e.organizer.trust.level === 'risky' ? ' es-pill--danger' : e.organizer.trust.level === 'trusted' ? ' es-pill--success' : ''}`}
+                        title={e.organizer.trust.reasons.join(' · ') || 'A new host with no record yet'}
+                      >
+                        Host: {e.organizer.trust.level} · {e.organizer.trust.score}
+                      </span>
+                    )}
                     {/* Drafted with the Smart Event Creator: its description
                         and highlights are AI-written copy the organizer kept. */}
                     {e.aiAssisted && <span className="es-pill es-pill--accent">AI-assisted</span>}
+                    {e.fromApp && <span className="es-pill es-pill--accent" title="Posted from the Eventsli app by its host. App listings wait for review unless trusted-host auto-publish is on.">From the app</span>}
+                    {/* The content rule (2026-12-04): held because the check
+                        found something. What it found is in the title tooltip
+                        and on the event's own page. */}
+                    {e.contentFindings?.length > 0 && (
+                      <span className="es-pill es-pill--warning" title={e.contentFindings.join(' · ')}>
+                        Content check: {e.contentFindings.length} finding{e.contentFindings.length === 1 ? '' : 's'}
+                      </span>
+                    )}
                     {e.listingType !== 'display_only' && !e.organizer?.canReceivePayouts && (
                       <span className="es-pill es-pill--warning">Payouts not set up</span>
                     )}

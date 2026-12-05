@@ -15,6 +15,7 @@ import { haptic } from './motion';
 import { Sheet } from './Sheet';
 import { Text } from './Text';
 import { colors, fonts, radius, space } from './theme';
+import { inputColors, inputText } from './inputLook';
 
 /** Days in the calendar strip: today and the next eight weeks. */
 const STRIP_DAYS = 56;
@@ -257,7 +258,7 @@ function SearchBox({ label, icon, value, onChange, placeholder }: {
       <Text variant="small" weight="semibold">{label}</Text>
       <View style={[styles.box, focused && styles.boxFocused]}>
         <Icon name={icon} size={20} color={focused ? colors.accent : colors.muted} />
-        <TextInput
+        <TextInput {...inputColors}
           value={value}
           onChangeText={onChange}
           placeholder={placeholder}
@@ -267,7 +268,7 @@ function SearchBox({ label, icon, value, onChange, placeholder }: {
           autoCorrect={false}
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
-          style={styles.input}
+          style={[styles.input, inputText]}
           maxFontSizeMultiplier={1.8}
         />
         {value ? (

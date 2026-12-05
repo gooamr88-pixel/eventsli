@@ -178,7 +178,7 @@ function LogDetail({ scan, onTicket, onClose }: { scan: RecentScan; onTicket?: (
         <InfoRow icon="scan" label="How" value={METHOD[scan.method] ?? scan.method} />
         {scan.device ? <InfoRow icon="tablet" label="Door" value={scan.device} /> : null}
         <InfoRow icon="user" label="Staff" value={scan.staff || '—'} last={!scan.conflict} />
-        {scan.conflict ? <InfoRow icon="alert" label="Flag" value="Let in at two doors offline" valueColor={colors.warning} last /> : null}
+        {scan.conflict ? <InfoRow icon="alert" label="Flag" value={scan.result === 'duplicate' ? 'Let in at two doors offline' : 'Let in offline after it was cancelled'} valueColor={colors.warning} last /> : null}
       </View>
 
       {scan.result !== 'admitted' && o.note ? <Text variant="small" color={colors.muted}>{o.note}</Text> : null}

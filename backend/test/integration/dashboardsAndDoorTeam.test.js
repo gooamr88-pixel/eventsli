@@ -172,6 +172,7 @@ test('event stats and the organizer dashboard answer in one shape', async () => 
 
 test('the event is published through the normal review loop', async () => {
   await organizer('POST', `/events/${eventId}/accept-terms`);
+  await organizer('POST', `/events/${eventId}/content-declaration`, { alcohol: false, gambling: false, adult: false, drugs: false });
   const submit = await organizer('POST', `/events/${eventId}/submit`);
   assert.equal(submit.status, 200, JSON.stringify(submit.body));
   const approve = await admin('POST', `/admin/events/${eventId}/approve`);

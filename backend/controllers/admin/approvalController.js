@@ -8,7 +8,10 @@ const { canReceivePayouts } = require('../../utils/payouts');
 const { cancelEvent } = require('../../services/eventCancellation');
 const aiQuota = require('../../services/ai/quotaService');
 const publishing = require('../../services/eventPublishing');
+const contentReview = require('../../services/contentReview');
 const { frontendOrigin } = require('../../utils/frontendOrigin');
+const spamCheck = require('../../services/spamCheck');
+const listingConversion = require('../../services/listingConversion');
 
 /**
  * BRD §16 — every event is reviewed before the public can see it.
@@ -32,8 +35,10 @@ async function queue(req, res, next) {
       .from('events')
       .select(`
         id, slug, title, status, country, currency, timezone, starts_at, ends_at,
-        listing_type, created_at, updated_at, coming_soon, launch_requested_at,
-        organizers ( id, display_name, country, stripe_onboarding_complete, stripe_payouts_enabled )
+        listing_type, created_at, updated_at, coming_soon, launch_requested_at, content_screen, created_via,
+        spam_screen, converted_from,
+        organizers ( id, display_name, country, stripe_onboarding_complete, stripe_payouts_enabled,
+          trust_score, trust_level, trust_factors )
       `, { count: 'exact' })
       // Waiting for review, or a live "coming soon" event waiting for its
       // ticket sales to be approved (eventController.openSales).
@@ -50,6 +55,13 @@ async function queue(req, res, next) {
     // rather than failing the queue.
     const aiAssisted = await aiQuota.aiAssistedEventIds((data || []).map((e) => e.id))
       .catch(() => new Set());
+    // The listings a ticketed request came from, so the reviewer can open both.
+    const fromIds = [...new Set((data || []).map((e) => e.converted_from).filter(Boolean))];
+    const fromSlugs = new Map();
+    if (fromIds.length) {
+      const { data: from } = await supabase.from('events').select('id, slug, title').in('id', fromIds);
+      for (const f of from || []) fromSlugs.set(f.id, f);
+    }
 
     return sendOk(res, (data || []).map((e) => ({
       id: e.id,
@@ -64,11 +76,26 @@ async function queue(req, res, next) {
       // the next day.
       timezone: e.timezone,
       listingType: e.listing_type,
+      // Posted from the attendee app (20270105090000): a display-only listing
+      // by somebody who may never have used the dashboard. Always reviewed.
+      fromApp: e.created_via === 'app',
       // What approving does: publish a coming-soon teaser, open a live
       // teaser's ticket sales, or publish an event as always.
-      request: e.launch_requested_at ? 'open_sales' : e.coming_soon ? 'coming_soon' : 'publish',
+      // 'convert' (2026-12-05): a live listing's host wants to sell tickets;
+      // approving publishes this and retires the listing (listingConversion).
+      request: e.launch_requested_at ? 'open_sales' : e.converted_from ? 'convert' : e.coming_soon ? 'coming_soon' : 'publish',
+      convertedFrom: e.converted_from
+        ? { id: e.converted_from, slug: fromSlugs.get(e.converted_from)?.slug || null, title: fromSlugs.get(e.converted_from)?.title || null }
+        : null,
+      // The spam check (2026-12-05): score, level and each signal in words.
+      spam: e.spam_screen
+        ? { score: e.spam_screen.score, level: e.spam_screen.level, signals: spamCheck.describe(e.spam_screen) }
+        : null,
       comingSoon: e.coming_soon === true,
       submittedAt: e.launch_requested_at || e.updated_at,
+      // The content rule (2026-12-04): what the check found, in plain words.
+      // Empty when the event passed, or was held only by the approval switch.
+      contentFindings: e.content_screen?.status === 'review' ? contentReview.describe(e.content_screen) : [],
       organizer: {
         id: e.organizers?.id,
         name: e.organizers?.display_name,
@@ -77,6 +104,12 @@ async function queue(req, res, next) {
         // organizer cannot be paid produces a listing that takes money nobody
         // can collect. The reviewer should see it before deciding.
         canReceivePayouts: canReceivePayouts(e.organizers),
+        // Host trust (2026-12-05): 0–100 from their record, with the reasons.
+        trust: e.organizers?.trust_score === null || e.organizers?.trust_score === undefined ? null : {
+          score: e.organizers.trust_score,
+          level: e.organizers.trust_level,
+          reasons: e.organizers.trust_factors?.reasons || [],
+        },
       },
     })), { pagination: buildMeta(p, count) });
   } catch (err) {
@@ -149,7 +182,15 @@ async function approve(req, res, next) {
       });
     }
 
-    await audit(req, 'event.approved', event.id, {});
+    // Whatever the content check found, this admin has now looked at it: the
+    // same findings will not hold the event again on its next edit.
+    await contentReview.clearFindings({ eventId: event.id, adminId: req.user.id })
+      .catch((err) => logger.warn({ err: err.message, eventId: event.id }, 'content: could not record cleared findings'));
+    // A ticketed event made from a listing replaces it now (listingConversion).
+    const replaced = await listingConversion.completeOnApprove(event.id)
+      .catch((err) => { logger.error({ err: err.message, eventId: event.id }, 'listing conversion: approve step failed'); return null; });
+    if (replaced?.listingSlug) publishing.refreshPublicPages(replaced.listingSlug);
+    await audit(req, 'event.approved', event.id, replaced ? { replacedListing: replaced.listingSlug } : {});
     logger.info({ eventId: event.id, by: req.user.id }, 'event approved');
     publishing.inBackground('approval notice', publishing.notifyPublished({
       eventId: event.id, origin: frontendOrigin(req.headers.origin), direct: false,
@@ -198,6 +239,8 @@ async function approveLaunch(req, res, event) {
     });
   }
 
+  await contentReview.clearFindings({ eventId: event.id, adminId: req.user.id })
+    .catch((err) => logger.warn({ err: err.message, eventId: event.id }, 'content: could not record cleared findings'));
   await audit(req, 'event.sales_approved', event.id, {});
   logger.info({ eventId: event.id, by: req.user.id }, 'coming-soon event: ticket sales approved');
   publishing.inBackground('sales approved notices', publishing.notifySalesOpened({

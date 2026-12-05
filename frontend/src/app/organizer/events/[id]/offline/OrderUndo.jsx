@@ -6,6 +6,8 @@ import { describeError } from '../../../../utils/errors';
 import { formatMoney } from '../../../../utils/money';
 import { useToast } from '../../../../components/ui/Toast';
 import { useConfirm } from '../../../../components/ui/Confirm';
+import { useEventContext } from '../EventContext';
+import { doorIsOpen, OFFLINE_DOOR_WARNING } from '../doorWindow';
 
 /**
  * Void or refund a paid order taken outside Stripe — a door sale or a
@@ -22,9 +24,11 @@ import { useConfirm } from '../../../../components/ui/Confirm';
 export function useOrderUndo(eventId, onDone) {
   const toast = useToast();
   const confirm = useConfirm();
+  const event = useEventContext()?.event;
   const [busy, setBusy] = useState(false);
 
   async function run(kind, order) {
+    const doorOpen = doorIsOpen(event);
     const answer = await confirm({
       title: kind === 'refund' ? 'Record a refund?' : 'Void this sale?',
       tone: 'danger',
@@ -35,6 +39,7 @@ export function useOrderUndo(eventId, onDone) {
             : 'Use this when the sale was recorded by mistake and no money changed hands.'}
           {' '}The tickets stop working at the door, the seats go back on sale, and the commission on this sale is no longer owed.
           This cannot be undone.
+          {doorOpen ? <><br /><br /><strong>{OFFLINE_DOOR_WARNING}</strong></> : null}
         </p>
       ),
       confirmLabel: kind === 'refund' ? 'Record refund' : 'Void sale',

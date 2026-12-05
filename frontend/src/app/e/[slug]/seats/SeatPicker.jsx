@@ -699,6 +699,22 @@ export default function SeatPicker({
           payments={payments}
           places={placeRows}
         />
+        {/* The extras beside the button on a wide screen too (owner,
+            2026-12-04: "from where i can add extras" — the list under the map
+            was phone-only, so a computer showed none). */}
+        {extras.rows.length > 0 && (
+          <ExtrasList
+            compact
+            rows={extras.rows}
+            currency={currency}
+            organizerName={organizerName}
+            tickets={count}
+            disabled={count === 0 || busy}
+            onSet={extras.set}
+            lockedHint={count === 0 ? 'Choose your seats first, then add extras.' : null}
+            headingId="seat-extras-side"
+          />
+        )}
         <TrustCard payments={payments} />
       </aside>
 

@@ -271,6 +271,9 @@ app.use('/api/v1/public/demo', require('./routes/demoRoutes'));
 app.use('/api/v1/public/vip', require('./routes/vipPublicRoutes'));
 app.use('/api/v1/public', require('./routes/publicRoutes'));
 app.use('/api/v1/tickets', require('./routes/ticketRoutes'));
+// Events posted from the attendee app (2026-12-05): display-only listings,
+// always reviewed. Before /me so its paths are not read as /me's.
+app.use('/api/v1/me/listings', require('./routes/appListingRoutes'));
 // The attendee app's saved events, inbox and push devices (2026-11-24).
 app.use('/api/v1/me', require('./routes/meRoutes'));
 app.use('/api/v1/payments', require('./routes/paymentRoutes'));

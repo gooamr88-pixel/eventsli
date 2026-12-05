@@ -168,7 +168,15 @@
       "expo-web-browser",
       "expo-status-bar",
       "expo-image",
-      "expo-screen-orientation"
+      "expo-screen-orientation",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Eventsli uses your photo library so you can add a picture to an event you post.",
+          "cameraPermission": false,
+          "microphonePermission": false
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

@@ -241,7 +241,7 @@ async function reorder(name, eventId, ids) {
 
 /** Everything a public event page needs, in one round trip. */
 async function publicBundle(eventId) {
-  const [gallery, sponsors, policies, schedule, sponsorshipOpen, vendorProgram, vendors] = await Promise.all([
+  const [gallery, sponsors, policies, schedule, sponsorshipOpen, vendorProgram, vendors, dayGuide] = await Promise.all([
     list('media', eventId),
     list('sponsors', eventId),
     list('policies', eventId),
@@ -264,6 +264,8 @@ async function publicBundle(eventId) {
       .then(({ data, error }) => (error ? [] : (data || []).map((v) => ({
         id: v.id, name: v.business_name, category: v.category, logoUrl: v.logo_url, booth: v.booth_label,
       }))), () => []),
+    // Know before you go + the organizer's tips (2026-12-04). Fail-soft inside.
+    require('./dayGuideService').forEvent(eventId),
   ]);
   const vendorsOpen = !!vendorProgram;
   // The event page's vendor section (2026-11-21): the organizer's own words,
@@ -275,7 +277,7 @@ async function publicBundle(eventId) {
     photos: (Array.isArray(vendorProgram.photos) ? vendorProgram.photos : []).map((p) => p?.url).filter(Boolean),
     bookingMode: vendorProgram.booking_mode === 'instant' ? 'instant' : 'apply',
   } : null;
-  return { gallery, sponsors, policies, schedule, sponsorshipOpen, vendorsOpen, vendorShowcase, vendors };
+  return { gallery, sponsors, policies, schedule, sponsorshipOpen, vendorsOpen, vendorShowcase, vendors, dayGuide };
 }
 
 module.exports = {

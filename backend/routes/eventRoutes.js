@@ -305,6 +305,18 @@ router.put(
 // BRD §21 — the confirmation step, before submitting.
 router.post('/:eventId/accept-terms', verifyEventOwner, c.acceptTerms);
 
+// The content rule (2026-12-04): the organizer confirms the event is not built
+// around alcohol, gambling, adult content or drugs. Each answer a real boolean;
+// the controller refuses any "yes".
+router.post(
+  '/:eventId/content-declaration',
+  verifyEventOwner,
+  body(['alcohol', 'gambling', 'adult', 'drugs']).isBoolean({ strict: true })
+    .withMessage('Answer each part of the content question with yes or no.'),
+  validate,
+  c.declareContent,
+);
+
 // Everything the organizer is about to agree to — the event, every fee, what a
 // buyer pays and what they receive — read-only, for the confirmation dialog
 // that now stands in front of the button below.
@@ -316,6 +328,11 @@ router.post('/:eventId/submit', verifyEventOwner, c.submitForReview);
 // A live "coming soon" event goes on sale: the full publish checks, then live
 // at once or into the approval queue (eventController.openSales).
 router.post('/:eventId/open-sales', verifyEventOwner, requireEditableEvent, c.openSales);
+
+// A live free listing starts selling tickets (2026-12-05): a NEW ticketed draft
+// copied from it, always reviewed before it replaces the listing
+// (services/listingConversion.js).
+router.post('/:eventId/convert', verifyEventOwner, c.convertListing);
 
 // BRD §17 — there is deliberately no cancel route here. The organizer cannot
 // cancel an event; they ASK, and a super admin decides in the console.
@@ -1047,5 +1064,12 @@ router.patch(
 );
 router.put('/:eventId/schedule/order', verifyEventOwner, ...orderRules, validate, content.reorderSchedule);
 router.delete('/:eventId/schedule/:itemId', verifyEventOwner, ...idParam, validate, content.removeScheduleItem);
+
+// ── Event Day guide: know before you go + the organizer's tips (2026-12-04) ──
+// Edited at any time, live event or not: it changes no price or term. The
+// words still pass the content rule (services/dayGuideService.js).
+const dayGuide = require('../controllers/dayGuideController');
+router.get('/:eventId/day-guide', verifyEventOwner, dayGuide.get);
+router.put('/:eventId/day-guide', verifyEventOwner, body().isObject(), validate, dayGuide.save);
 
 module.exports = router;

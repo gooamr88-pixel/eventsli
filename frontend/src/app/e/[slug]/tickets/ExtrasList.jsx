@@ -15,14 +15,22 @@ import Stepper from './Stepper';
  */
 export default function ExtrasList({
   rows, currency, organizerName, tickets, disabled, busyId = null, onSet, lockedHint = null, headingId = 'book-extras',
+  // `compact`: the narrow seat-page basket column — no pictures or long text.
+  compact = false,
+  // `step`: the checkout's step number (2026-12-04) — drawn where the icon was,
+  // and the heading becomes a page section (h2) there.
+  step = null,
 }) {
   if (rows.length === 0) return null;
+  const Heading = step ? 'h2' : 'h3';
   return (
-    <section className={`es-extras ${lockedHint ? 'is-locked' : ''}`} aria-labelledby={headingId}>
+    <section className={`es-extras ${compact ? 'es-extras--compact' : ''} ${lockedHint ? 'is-locked' : ''}`} aria-labelledby={headingId}>
       <div className="es-extras__head">
-        <span className="es-extras__icon" aria-hidden="true"><NavIcon name="sparkle" size={20} /></span>
+        {step
+          ? <span className="es-co__stepnum" aria-hidden="true">{step}</span>
+          : <span className="es-extras__icon" aria-hidden="true"><NavIcon name="sparkle" size={20} /></span>}
         <div className="fx-min0">
-          <h3 id={headingId} className="es-extras__title">Make it special</h3>
+          <Heading id={headingId} className="es-extras__title">Make it special</Heading>
           <p className="es-extras__sub">
             {lockedHint || `Optional extras · up to one per ticket${tickets ? ` (${tickets} on this order)` : ''}`}
           </p>

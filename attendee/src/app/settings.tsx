@@ -12,6 +12,7 @@ import { notificationSettings, saveNotificationSettings } from '@/api/endpoints'
 import { useSession } from '@/auth/session';
 import { showDialog } from '@/lib/dialog';
 import { countryName } from '@/lib/format';
+import { useLang } from '@/lib/i18n';
 import { registerForPush } from '@/lib/push';
 import { Header, ListGroup, ListRow } from '@/ui/bits';
 import { Button } from '@/ui/Button';
@@ -48,8 +49,9 @@ const TINT = {
  * said no, only the system's settings can turn it back on — so that is where
  * the switch sends you, rather than pretending to flip something it cannot.
  *
- * The app is English and light only (the owner's decision for 1.0), so
- * Language says so and is not a picker, and Appearance is left out.
+ * The app is English and light only (the owner's decision for 1.0), and
+ * Appearance is left out. Language (2026-12-04) picks English or Arabic for
+ * the two screens that speak both, Tonight and Event Day, and says so.
  */
 /**
  * NEWS & OFFERS (2026-12-02). Notifications about the person's own tickets
@@ -132,6 +134,8 @@ function ProfileCard() {
 export default function Settings() {
   const account = useSession((s) => s.account);
   const city = useSession((s) => s.city);
+  const lang = useLang((s) => s.lang);
+  const nearHidden = useSession((s) => s.nearHidden);
   const [pushOn, setPushOn] = useState<boolean | null>(null);
 
   useEffect(() => {
@@ -206,8 +210,33 @@ export default function Settings() {
           </ListGroup>
 
           <ListGroup title="Preferences">
+            {/* "Not now" on Home hid the Near You card for good with no way back
+                (2026-12-04, owner: "the events near me section disappeared"). */}
+            <ListRow
+              icon="locate"
+              tint={TINT.coral}
+              label="Events near you on Home"
+              right={(
+                <Switch
+                  value={!nearHidden}
+                  onValueChange={(v) => { haptic.select(); void useSession.getState().setNearHidden(!v); }}
+                  trackColor={{ true: colors.accent, false: colors.borderStrong }}
+                  thumbColor={colors.white}
+                  accessibilityLabel="Show events near you on Home"
+                />
+              )}
+            />
             <ListRow icon="pin" tint={TINT.green} label="Location" detail={city ? `${city.city}, ${countryName(city.country)}` : 'Everywhere'} onPress={() => router.push('/city')} />
-            <ListRow icon="globe" tint={TINT.sky} label="Language" detail="English" />
+            <ListRow icon="globe" tint={TINT.sky} label="Language" sub="Tonight and Event Day pages" detail={lang === 'ar' ? 'العربية' : 'English'}
+              onPress={() => showDialog({
+                title: 'Language', icon: 'globe', tone: 'neutral',
+                body: 'Tonight and your Event Day pages can be read in English or Arabic. The rest of the app is in English for now.',
+                actions: [
+                  { label: 'English', onPress: () => useLang.getState().set('en') },
+                  { label: 'العربية', onPress: () => useLang.getState().set('ar') },
+                  { label: 'Cancel', style: 'cancel' },
+                ],
+              })} />
           </ListGroup>
 
           <ListGroup title="Support">

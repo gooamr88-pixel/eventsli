@@ -17,6 +17,8 @@ const router = express.Router();
 router.use(requireAuth, requireRole('admin'));
 
 router.use(require('./approvalRoutes'));
+// Admin › Discovery (2026-12-05): engagement, weights by version, the free-listing cap.
+router.get('/discovery/report', require('../../controllers/discoveryEngagementController').report);
 router.use(require('./userRoutes'));
 router.use(require('./insightRoutes'));
 router.use(require('./storefrontRoutes'));
@@ -29,5 +31,7 @@ router.use(require('./vipRoutes'));
 router.use(require('./logRoutes'));
 // App notifications written by hand (2026-12-02).
 router.use(require('./appNotificationRoutes'));
+// The content rule: reports and restricted venues (2026-12-04).
+router.use(require('./contentRoutes'));
 
 module.exports = router;

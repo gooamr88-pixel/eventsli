@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { del, post } from '../../../utils/apiClient';
 import { describeError, messageFor } from '../../../utils/errors';
 import { useConfirm } from '../../../components/ui/Confirm';
@@ -15,6 +16,7 @@ import NavIcon from '../../../components/shell/NavIcon';
  *
  *   Manage            the details and the go-live steps (the overview)
  *   Seating map       ticketed events only
+ *   Sell tickets      a live free listing starts a ticketed version (2026-12-05)
  *   Archive / Restore stop sales and file it away — or bring it back
  *   Request cancellation   a reason, sent to Eventsli, who decide (BRD §17)
  *
@@ -56,6 +58,7 @@ const CANCELLABLE = ['pending_review', 'published', 'suspended'];
 export default function EventActions({ event, onChanged, primary = false, children }) {
   const confirm = useConfirm();
   const toast = useToast();
+  const router = useRouter();
   const [busy, setBusy] = useState(null);
 
   const base = `/organizer/events/${event.id}`;
@@ -123,6 +126,30 @@ export default function EventActions({ event, onChanged, primary = false, childr
     });
   }
 
+  /**
+   * A live free listing starts selling tickets (2026-12-05). A NEW ticketed
+   * draft copied from it; the listing stays live until Eventsli approves the
+   * ticketed version, which then replaces it (backend listingConversion.js).
+   */
+  async function sellTickets() {
+    const ok = await confirm({
+      title: 'Sell tickets for this event?',
+      body: (
+        <>
+          <p>We make a <strong className="text-ink">ticketed copy</strong> of this listing: the same title, words, dates, venue and picture. You add tickets, prices and how buyers pay, then send it for review.</p>
+          <p>Your listing stays live meanwhile. Once Eventsli approves the ticketed version it <strong className="text-ink">replaces the listing</strong>: the old link leads to it, and people who saved the listing have it saved.</p>
+        </>
+      ),
+      confirmLabel: 'Make the ticketed version',
+    });
+    if (!ok) return;
+    await run('convert', async () => {
+      const made = await post(`/events/${event.id}/convert`, undefined, { noRedirect: true });
+      toast.success(made.reused ? 'Opening the ticketed version you already started.' : 'Add tickets and payment, then send it for review.', { title: 'Ticketed version ready' });
+      router.push(`/organizer/events/${made.eventId}`);
+    });
+  }
+
   async function requestCancellation() {
     const answer = await confirm({
       title: 'Request cancellation',
@@ -172,12 +199,14 @@ export default function EventActions({ event, onChanged, primary = false, childr
 
   const showMap = hasMap && !archived && !finished;
   const showArchive = !archived && ARCHIVABLE.includes(event.status);
-  const anyMore = showMap || showArchive || canRequest;
+  // The server refuses an event that is over, with a sentence saying so.
+  const showSell = !ticketed && live;
+  const anyMore = showMap || showSell || showArchive || canRequest;
 
   // Said on the button while a request is in flight, because the panel that
   // started it has closed by then and the toast only arrives at the end.
   const working = {
-    archive: 'Archiving…', restore: 'Restoring…', cancel: 'Sending…', withdraw: 'Withdrawing…',
+    archive: 'Archiving…', restore: 'Restoring…', cancel: 'Sending…', withdraw: 'Withdrawing…', convert: 'Preparing…',
   }[busy];
 
   return (
@@ -208,6 +237,7 @@ export default function EventActions({ event, onChanged, primary = false, childr
           trigger={primary ? <>{working || 'More'}<span aria-hidden className="es-more__chev"><NavIcon name="chevronDown" size={16} /></span></> : undefined}
         >
           {showMap && <MoreItem href={`${base}/map`} icon="map">Event map</MoreItem>}
+          {showSell && <MoreItem onClick={sellTickets} icon="ticket" disabled={Boolean(busy)}>Sell tickets for this event</MoreItem>}
           {/* Templates (2026-11-19): this event's setup, to start new ones from. */}
           <MoreItem href={`/organizer/templates?from=${event.id}`} icon="copy">Save as template</MoreItem>
           {showArchive && (

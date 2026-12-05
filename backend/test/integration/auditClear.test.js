@@ -57,8 +57,10 @@ before(async () => {
 });
 
 after(async () => {
-  await supabase.from('admin_audit').delete().contains('payload', { marker });
-  await supabase.from('admin_audit').delete().in('actor_id', users);
+  // Moderation entries are kept by the database (see the last tests); one in
+  // the same DELETE would refuse the whole statement.
+  await supabase.from('admin_audit').delete().contains('payload', { marker }).not('action', 'like', 'content.%');
+  await supabase.from('admin_audit').delete().in('actor_id', users).not('action', 'like', 'content.%');
   for (const id of users) {
     await supabase.from('sessions').delete().eq('user_id', id);
     await supabase.from('profiles').delete().eq('id', id);
@@ -92,4 +94,44 @@ test('older than a year removes only those, keeps earlier clearings, and records
     .eq('action', 'audit.cleared').eq('payload->>reason', 'Yearly clean-up after export');
   assert.equal(record.length, 1, 'the clearing is on the record');
   assert.equal(record[0].payload.olderThanDays, 365);
+});
+
+// ── The trail cannot be rewritten (content rule, 2026-12-04) ────────────────
+// admin_audit_no_update / admin_audit_keep_moderation (20270103090000): no
+// entry can be changed, and moderation entries (content.*) cannot be deleted
+// for seven years — by "Clear", by Admin › Logs, or by the service role.
+//
+// NOTE: the recent content.* entry below cannot be removed afterwards, by
+// design. It carries the marker so it is recognisable in a test database.
+
+test('no audit entry can be changed, even with the service role', async () => {
+  const { data: row } = await supabase.from('admin_audit')
+    .insert({ action: 'settings.changed', target_type: 'test', payload: { marker, n: 1 } }).select('id').single();
+  const { error } = await supabase.from('admin_audit').update({ payload: { marker, n: 2 } }).eq('id', row.id);
+  assert.ok(error, 'an UPDATE must be refused');
+  assert.match(error.message, /append-only/);
+});
+
+test('moderation entries survive "Clear all" and refuse a direct delete', async () => {
+  const { data: kept } = await supabase.from('admin_audit')
+    .insert({ action: 'content.case_upheld', target_type: 'event', payload: { marker, reportAction: 'rejected' } })
+    .select('id').single();
+
+  const res = await call('/admin/audit/clear', { scope: 'all', confirm: 'CLEAR', reason: 'Clearing everything for the test' }, superCookie);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  const { data: still } = await supabase.from('admin_audit').select('id').eq('id', kept.id);
+  assert.equal(still.length, 1, 'the moderation entry is still there');
+
+  const { error } = await supabase.from('admin_audit').delete().eq('id', kept.id);
+  assert.ok(error, 'a direct DELETE of a recent moderation entry must be refused');
+  assert.match(error.message, /7 years/);
+});
+
+test('a moderation entry older than seven years can be removed', async () => {
+  const old = new Date(Date.now() - 8 * 365 * 86_400_000).toISOString();
+  const { data: row } = await supabase.from('admin_audit')
+    .insert({ action: 'content.case_dismissed', target_type: 'event', payload: { marker }, created_at: old })
+    .select('id').single();
+  const { error } = await supabase.from('admin_audit').delete().eq('id', row.id);
+  assert.equal(error, null);
 });

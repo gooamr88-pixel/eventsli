@@ -35,7 +35,7 @@ export default function RegisterForm() {
   // Separate, unticked: texts about tickets, and offers (components/forms/SmsConsentFields).
   const [sms, setSms] = useState({});
   const [form, setForm] = useState({
-    fullName: '', email: '', password: '', confirmPassword: '', phone: '',
+    firstName: '', lastName: '', email: '', password: '', confirmPassword: '', phone: '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -68,7 +68,8 @@ export default function RegisterForm() {
         // Stated, not defaulted: the choice the chooser above made is what the
         // account is created with, and it is stored on the row.
         accountType: 'buyer',
-        fullName: form.fullName,
+        // Two boxes on the form (owner, 2026-12-04); the account keeps one full name.
+        fullName: `${form.firstName.trim()} ${form.lastName.trim()}`,
         email: form.email,
         password: form.password,
         // Sent only when given: the API rejects an empty string as a malformed
@@ -104,12 +105,20 @@ export default function RegisterForm() {
       <AccountTypeChoice current="buyer" next={params.get('next') ? next : null} />
 
       <form onSubmit={submit} className="fx-stack fx-stack--sm">
-        <Field
-          label="Full name" name="fullName" autoComplete="name" required
-          minLength={2} maxLength={120}
-          value={form.fullName}
-          onChange={(e) => setForm((f) => ({ ...f, fullName: e.target.value }))}
-        />
+        <div className="es-dgrid">
+          <Field
+            label="First name" name="firstName" autoComplete="given-name" required
+            maxLength={60}
+            value={form.firstName}
+            onChange={(e) => setForm((f) => ({ ...f, firstName: e.target.value }))}
+          />
+          <Field
+            label="Last name" name="lastName" autoComplete="family-name" required
+            maxLength={60}
+            value={form.lastName}
+            onChange={(e) => setForm((f) => ({ ...f, lastName: e.target.value }))}
+          />
+        </div>
         <Field
           label="Email" type="email" name="email" autoComplete="email" required
           value={form.email}

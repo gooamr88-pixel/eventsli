@@ -179,7 +179,7 @@ async function attendees(req, res, next) {
     // ids are read first and the list filtered to them.
     const conflictIds = await conflictedTickets(req.params.eventId);
     if (req.query.checkedIn === 'conflict') {
-      query = query.in('id', conflictIds.size ? [...conflictIds] : ['00000000-0000-0000-0000-000000000000']);
+      query = query.in('id', conflictIds.size ? [...conflictIds.keys()] : ['00000000-0000-0000-0000-000000000000']);
     }
 
     if (p.q) {
@@ -197,7 +197,7 @@ async function attendees(req, res, next) {
         .eq('event_id', req.params.eventId).eq('status', 'valid'),
     ]);
 
-    return sendOk(res, (data || []).map((t) => ({ ...shapeAttendee(t), conflict: conflictIds.has(t.id) })), {
+    return sendOk(res, (data || []).map((t) => ({ ...shapeAttendee(t), conflict: conflictIds.has(t.id), conflictKind: conflictIds.get(t.id) || null })), {
       pagination: buildMeta(p, count),
       meta: { admitted: Number(admitted) || 0, valid: Number(issued) || 0 },
     });
@@ -260,15 +260,26 @@ function shapeOrder(o) {
   };
 }
 
-/** Tickets at this event with an admission flagged as an offline conflict. */
+/**
+ * Tickets at this event with an offline conflict, and which kind:
+ *   'twice'   two phones with no signal both let the ticket in
+ *   'refused' a phone with no signal let in a ticket the server refuses —
+ *             cancelled or refunded after its last sync, passed on, a forged
+ *             code (2026-12-04). The more serious, so it wins.
+ */
 async function conflictedTickets(eventId) {
   const { data, error } = await supabase
-    .from('scans').select('ticket_id')
+    .from('scans').select('ticket_id, result')
     .eq('event_id', eventId).eq('conflict', true)
     .not('ticket_id', 'is', null)
     .limit(5000);
   if (error) throw new Error(`could not read door conflicts: ${error.message}`);
-  return new Set((data || []).map((r) => r.ticket_id));
+  const kinds = new Map();
+  for (const r of data || []) {
+    const kind = r.result === 'duplicate' ? 'twice' : 'refused';
+    if (kinds.get(r.ticket_id) !== 'refused') kinds.set(r.ticket_id, kind);
+  }
+  return kinds;
 }
 
 function shapeAttendee(t) {

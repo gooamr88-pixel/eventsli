@@ -8,6 +8,7 @@ import { renderDemoSession } from '../dev/renderDemo';
 import { logout as logoutCall, removePushDevice } from '../api/endpoints';
 import type { AppSession } from '../api/types';
 import { queryClient } from '../lib/queryClient';
+import { clearDays } from '../lib/dayCache';
 import { clearTickets, loadTickets } from '../lib/ticketCache';
 
 /**
@@ -103,7 +104,7 @@ export const useSession = create<State>((set, get) => ({
     ]);
     // A session past its expiry is gone on the server too; do not pretend.
     const live = expired(account) ? null : account;
-    if (account && !live) await Promise.all([write(KEYS.account, null), clearTickets()]);
+    if (account && !live) await Promise.all([write(KEYS.account, null), clearTickets(), clearDays()]);
     // My Tickets from the last time it loaded, so the codes open with no
     // signal (lib/ticketCache.ts). Marked with when it was saved, so the query
     // still refreshes it as soon as there is a connection.
@@ -156,7 +157,7 @@ export const useSession = create<State>((set, get) => ({
         if (pushToken) await removePushDevice(account.token, pushToken).catch(() => undefined);
         logoutCall(account.token).catch(() => undefined);
       }
-      await Promise.all([write(KEYS.account, null), write(KEYS.pushToken, null), clearTickets()]);
+      await Promise.all([write(KEYS.account, null), write(KEYS.pushToken, null), clearTickets(), clearDays()]);
       // Tickets, saved events and the inbox were fetched with that session and
       // are not the next person's to see.
       queryClient.clear();

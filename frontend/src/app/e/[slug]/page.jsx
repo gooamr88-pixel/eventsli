@@ -1,5 +1,5 @@
 import { addressLine, mapQueryAddress } from '../../lib/venueAddress';
-import { notFound } from 'next/navigation';
+import { notFound, permanentRedirect } from 'next/navigation';
 import { jsonLdScript } from '../../utils/jsonLd';
 import NavIcon from '../../components/shell/NavIcon';
 import EventGallery from './EventGallery';
@@ -11,6 +11,7 @@ import { EventMarks } from './EventTickets';
 import EventTicketCard from './EventTicketCard';
 import EventBlocks from './EventBlocks';
 import EventFaq from './EventFaq';
+import ReportEvent from './ReportEvent';
 import { EventBuyBar, EventPurchaseNotice, ctaFor } from './EventPurchasePanel';
 import TicketPicker from './tickets/TicketPicker';
 import BuyBarWatch from './BuyBarWatch';
@@ -61,7 +62,9 @@ export const revalidate = 60;
  * review. This page keeps that property by not asking why.
  */
 async function loadEvent(slug) {
-  const { data, locked } = await loadEventForViewer(slug);
+  const { data, locked, movedTo } = await loadEventForViewer(slug);
+  // A listing that now sells tickets on its own page: send the visitor there.
+  if (movedTo) permanentRedirect(`/e/${encodeURIComponent(movedTo)}`);
   return { event: data, locked };
 }
 
@@ -361,6 +364,10 @@ export default async function EventPage({ params, searchParams }) {
 
           {/* ── 6. Somewhere else to go ──────────────────────────────────── */}
           <RelatedEvents event={event} />
+
+          {/* The content rule (2026-12-04): anyone can report an event that
+              breaks the guidelines. A quiet link, last on the page. */}
+          <ReportEvent slug={event.slug || slug} title={event.title} />
 
           {/* Eventsli's OWN partners are not shown here (owner, 2026-11-15): an
               event page shows that event's sponsors only — see

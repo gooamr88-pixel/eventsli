@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { ApiError, NetworkError } from '../src/api/client';
 import * as endpoints from '../src/api/endpoints';
 import type { ManifestPage, ManifestRow } from '../src/api/types';
-import { LIST_OLD_MS, listIsOld, useOfflineList } from '../src/gate/offlineList';
+import { LIST_OLD_MS, LIST_STALE_MS, listIsOld, listIsStale, useOfflineList } from '../src/gate/offlineList';
 import { DoorAuthError, pendingCount, useScanLog } from '../src/gate/scanLog';
 import { describeScan } from '../src/gate/outcomes';
 import { migrate } from '../src/lib/dbSchema';
@@ -464,6 +464,16 @@ describe('the list\'s age', () => {
     expect(listIsOld('not a date', at)).toBe(false);
     expect(listIsOld(new Date(at - LIST_OLD_MS).toISOString(), at)).toBe(false);
     expect(listIsOld(new Date(at - LIST_OLD_MS - 1000).toISOString(), at)).toBe(true);
+  });
+
+  // 2026-12-04 (owner: alert, don't block): past 15 min without a sync, a ticket
+  // cancelled since can still scan as good, and the offline badge says so.
+  test('15 min without a sync: the list is stale (cancellations since are missing)', () => {
+    const at = Date.parse('2026-12-04T20:00:00Z');
+    expect(LIST_STALE_MS).toBe(15 * 60e3);
+    expect(listIsStale(null, at)).toBe(false);
+    expect(listIsStale(new Date(at - LIST_STALE_MS).toISOString(), at)).toBe(false);
+    expect(listIsStale(new Date(at - LIST_STALE_MS - 1000).toISOString(), at)).toBe(true);
   });
 
   test('an old list still decides: a festival with no signal all night keeps working', async () => {

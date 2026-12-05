@@ -38,6 +38,20 @@ const SETTING_DEFAULTS = Object.freeze({
   event_publishing: { require_approval: false },
   offline_checkout: { enabled: false, payment_hours: 48, min_hours_before_event: 2 },
   invoice_issuer: {},
+  // 2026-12-05: discovery. The most of any top slice of results, and of each
+  // Tonight section, that free display-only listings may take while ticketed
+  // events are available (utils/ranking.js balanceMix / capListings).
+  // The recommended order's weights (any scale; normalised) and two curves:
+  // how fast "soon" fades (days) and how fast "near" fades (km). utils/ranking.js.
+  discovery: {
+    listing_share_pct: 35,
+    weight_quality: 30, weight_location: 25, weight_timing: 25, weight_interest: 20,
+    timing_days: 21, distance_km: 25,
+  },
+  // 2026-12-05: app listings. Off: every listing posted from the app waits for
+  // an admin. On: a TRUSTED host's listing (trust ≥ 70) whose content and spam
+  // screens are clean goes live at once, and admins review it afterwards.
+  app_listings: { auto_publish_trusted: false },
 });
 
 const percent = { type: 'number', min: 0, max: 100, decimals: 2 };
@@ -82,6 +96,18 @@ const SCHEMAS = {
   },
   event_publishing: {
     require_approval: { type: 'boolean', label: 'Review events before they go live' },
+  },
+  discovery: {
+    listing_share_pct: { type: 'integer', min: 10, max: 100, label: 'Most of the top results free listings may take' },
+    weight_quality: { type: 'integer', min: 0, max: 100, label: 'Weight: quality' },
+    weight_location: { type: 'integer', min: 0, max: 100, label: 'Weight: location' },
+    weight_timing: { type: 'integer', min: 0, max: 100, label: 'Weight: timing' },
+    weight_interest: { type: 'integer', min: 0, max: 100, label: 'Weight: interests' },
+    timing_days: { type: 'integer', min: 1, max: 365, label: 'How fast "soon" fades (days)' },
+    distance_km: { type: 'integer', min: 1, max: 1000, label: 'How fast "near" fades (km)' },
+  },
+  app_listings: {
+    auto_publish_trusted: { type: 'boolean', label: 'Trusted hosts’ clean app listings go live without waiting' },
   },
   // Phase 2: buyers reserve online and pay the organizer directly. Off by
   // default; the window is how long a reservation waits for payment, capped

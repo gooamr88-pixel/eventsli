@@ -78,6 +78,11 @@ const ERROR_STATUS = {
   EVENT_PRIVATE: 403,
   EVENT_PASSWORD_INVALID: 403,
   TERMS_NOT_ACCEPTED: 403,        // BRD §21
+  // The content rule (2026-12-04): no alcohol-centred, gambling, adult or drug
+  // events on Eventsli. NOT_DECLARED asks the organizer to answer the content
+  // question; NOT_ALLOWED is the answer "yes", which cannot be published.
+  CONTENT_NOT_DECLARED: 403,
+  CONTENT_NOT_ALLOWED: 422,
   SIGNATURE_REQUIRED: 400,        // the checkout signature (2026-11-15)
   SIGNATURE_INVALID: 400,
 

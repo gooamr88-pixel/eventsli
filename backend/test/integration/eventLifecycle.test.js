@@ -21,6 +21,8 @@ let server; let baseUrl;
 const cleanup = { profiles: [], organizers: [], events: [] };
 
 const PASSWORD = 'a-perfectly-long-passphrase';
+// The content rule's answer (2026-12-04): not built around any of the four.
+const CLEAN = { alcohol: false, gambling: false, adult: false, drugs: false };
 const stamp = Date.now();
 const ORG_EMAIL = `org-${stamp}@eventsli-test.invalid`;
 const ADMIN_EMAIL = `adm-${stamp}@eventsli-test.invalid`;
@@ -181,6 +183,7 @@ test('a venue to be announced, or a home with a unit and postal code: all option
 
   // No venue name, no street: it can still go to review.
   await organizer('POST', `/events/${id}/accept-terms`);
+  await organizer('POST', `/events/${id}/content-declaration`, CLEAN);
   const submitted = await organizer('POST', `/events/${id}/submit`);
   assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
   assert.equal(submitted.body.data.status, 'pending_review');
@@ -284,6 +287,48 @@ test('REGRESSION: an accepted draft reads as accepted BEFORE it is submitted', a
   assert.equal(ledgerAfter.length, 1);
 });
 
+// ── The content rule (owner, 2026-12-04) ───────────────────────────────────
+// No events built around alcohol, gambling, adult content or drugs. The
+// organizer answers before anything goes live; a "yes" is refused and never
+// stored.
+
+test('content rule: submitting before the content question is answered is refused', async () => {
+  const res = await organizer('POST', `/events/${eventId}/submit`);
+  assert.equal(res.status, 403, JSON.stringify(res.body));
+  assert.equal(res.body.error, 'CONTENT_NOT_DECLARED');
+
+  const preview = await organizer('GET', `/events/${eventId}/submission-preview`);
+  assert.equal(preview.body.data.content.declared, false);
+  assert.ok(preview.body.data.blockers.some((b) => b.code === 'CONTENT_NOT_DECLARED'));
+});
+
+test('content rule: a "yes" is refused and not stored; a missing answer is a 400', async () => {
+  const yes = await organizer('POST', `/events/${eventId}/content-declaration`, { ...CLEAN, alcohol: true });
+  assert.equal(yes.status, 422, JSON.stringify(yes.body));
+  assert.equal(yes.body.error, 'CONTENT_NOT_ALLOWED');
+  assert.deepEqual(yes.body.meta.categories, ['alcohol']);
+
+  const partial = await organizer('POST', `/events/${eventId}/content-declaration`, { alcohol: false });
+  assert.equal(partial.status, 400);
+
+  const { data: row } = await supabase.from('events').select('content_declaration').eq('id', eventId).single();
+  assert.equal(row.content_declaration, null, 'nothing was recorded');
+
+  // The database refuses a stored yes even from the service role.
+  const forced = await supabase.from('events').update({ content_declaration: { ...CLEAN, gambling: true } }).eq('id', eventId);
+  assert.ok(forced.error, 'events_content_declaration_clean must refuse it');
+});
+
+test('content rule: answering no to all four is recorded and clears the blocker', async () => {
+  const res = await organizer('POST', `/events/${eventId}/content-declaration`, CLEAN);
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.data.event.review.contentDeclared, true);
+
+  const { data: row } = await supabase.from('events').select('content_declaration, content_declared_at').eq('id', eventId).single();
+  assert.equal(row.content_declaration.alcohol, false);
+  assert.ok(row.content_declared_at);
+});
+
 test('accepting the terms then submitting moves it to review', async () => {
   const res = await organizer('POST', `/events/${eventId}/submit`);
   assert.equal(res.status, 200, JSON.stringify(res.body));
@@ -317,6 +362,24 @@ test('an organizer cannot reach the approval queue', async () => {
   const res = await organizer('GET', '/admin/approvals');
   assert.equal(res.status, 403);
   assert.equal(res.body.error, 'FORBIDDEN');
+});
+
+test('only admins can take an event down, suspend it, or decide its reports', async () => {
+  // The content rule's moderation (2026-12-04): every one of these is behind
+  // routes/admin/index.js (requireAuth + requireRole('admin')).
+  const reason = { reason: 'A rival organizer trying to take this down.' };
+  for (const [method, path, body] of [
+    ['POST', `/admin/events/${eventId}/reject`, reason],
+    ['POST', `/admin/events/${eventId}/suspend`, reason],
+    ['POST', `/admin/content/events/${eventId}/decide`, { decision: 'upheld', action: 'rejected' }],
+    ['GET', '/admin/content/queue'],
+    ['GET', `/admin/content/events/${eventId}/history`],
+  ]) {
+    const res = await organizer(method, path, body);
+    assert.equal(res.status, 403, `${method} ${path} must be refused to an organizer`);
+  }
+  const { data } = await supabase.from('events').select('status').eq('id', eventId).single();
+  assert.notEqual(data.status, 'suspended');
 });
 
 test('rejection requires a reason, and the organizer sees it', async () => {

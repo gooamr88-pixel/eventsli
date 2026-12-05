@@ -55,6 +55,8 @@ export type EventCard = {
   distanceKm?: number;
   /** GET /me/saved-events */
   savedAt?: string;
+  /** With `sort=recommended` (2026-12-05): why it is shown, in the visitor's words. */
+  recommended?: { reasons: { code: string; text: string }[]; version?: string };
 };
 
 /** discoveryController.publicTier */
@@ -105,6 +107,69 @@ export type EventDetail = EventCard & {
   schedule?: { id: string; startsAt: string | null; endsAt: string | null; title: string; description: string | null; location: string | null }[];
   sponsors?: { id: string; name: string; logoUrl: string | null; linkUrl: string | null; level: string | null }[];
   policies?: { id: string; kind: string; title: string; body: string }[];
+  /** Know before you go + the organizer's tips (2026-12-04); always present on a new API, empty when unfilled. */
+  dayGuide?: DayGuide;
+};
+
+// ─── Going out: Tonight and the Event Day page (2026-12-04) ────────────────
+
+/** backend/utils/dayGuide.js shapeGuide */
+export type DayGuide = {
+  doorsOpenAt: string | null;
+  lastEntryAt: string | null;
+  arriveEarlyMinutes: number | null;
+  entrance: { en: string | null; ar: string | null };
+  dressCode: { en: string | null; ar: string | null };
+  facts: Partial<{
+    familyFriendly: boolean; familySeating: boolean; accessible: boolean; prayerArea: boolean;
+    food: boolean; smokeFree: boolean; idRequired: boolean; reEntry: boolean; minAge: number;
+    parking: 'free' | 'paid' | 'street' | 'none'; bags: 'any' | 'small' | 'none'; payAtStalls: 'cash' | 'card' | 'both';
+  }>;
+  tips: { text: string | null; textAr: string | null }[];
+  updatedAt: string | null;
+  empty: boolean;
+  /** A doors / last-entry time the event has moved away from was left out (2026-12-04). */
+  timesOutdated?: boolean;
+};
+
+export type TonightSection = 'soon' | 'tonight' | 'tomorrow' | 'weekend' | 'next';
+export type TonightCta = 'tickets' | 'seats' | 'free' | 'soldout' | 'info';
+
+/** GET /public/tonight — a listing card plus where it sits on tonight's clock. */
+export type TonightCard = EventCard & {
+  distanceKm?: number;
+  tonight: {
+    section: TonightSection;
+    live: boolean;
+    ongoing: boolean;
+    untimed: boolean;
+    startsInMin: number | null;
+    cta: TonightCta;
+  };
+};
+
+export type TonightFeed = {
+  now: string;
+  scope: { kind: 'near'; radiusKm: number } | { kind: 'city'; city: string; country: string | null } | { kind: 'everywhere' };
+  widened: { kind: 'country'; country: string } | { kind: 'radius'; radiusKm: number } | null;
+  sections: { key: TonightSection; events: TonightCard[] }[];
+  total: number;
+};
+
+/** GET /tickets/events/:eventId/day (dayGuideService.dayFor) */
+export type EventDayData = {
+  event: {
+    id: string; slug: string; title: string; cancelled: boolean;
+    startsAt: string; endsAt: string | null; timezone: string | null; coverUrl: string | null;
+    category: string | null; categoryLabel: string | null;
+    venue: string | null; venueAddress: string | null; venueAddressFull?: string | null; venueDirections?: string | null;
+    city: string | null; country: string | null;
+    venueLocation: { lat: number; lng: number } | null;
+    organizer: { name: string } | null;
+  };
+  guide: DayGuide;
+  schedule: { id: string; startsAt: string | null; endsAt: string | null; title: string; location: string | null }[];
+  organizerProfile: OrganizerLink | null;
 };
 
 /** GET /public/organizers/:slug (organizerProfileService.bySlug) */
@@ -256,6 +321,8 @@ export type Order = {
     timezone: string | null; venue: string | null; cancelled: boolean;
     /** Since 2026-11-24; an older API sends neither. */
     city?: string | null; coverUrl?: string | null;
+    /** Since 2026-12-05: ranks Home and Explore by the kinds of events booked. */
+    category?: string | null;
   } | null;
   currency: string | null;
   totalCents: number | null;
@@ -303,4 +370,83 @@ export type AccountDeletionCheck = {
   keeps: string[];
   /** How this account proves it is theirs before anything is deleted (2026-12-04). */
   verification?: { hasPassword: boolean; codeTo: string | null; tokenMinutes: number };
+};
+
+// ─── Events posted from the app (2026-12-05, /me/listings) ───────────────────
+
+/** Where a listing is, as the person who posted it reads it. */
+export type ListingStage = 'draft' | 'waiting' | 'declined' | 'live' | 'over' | 'removed' | 'suspended' | 'moved';
+
+export type Listing = {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  category: string;
+  status: string;
+  stage: ListingStage;
+  canEdit: boolean;
+  canDelete: boolean;
+  canSubmit: boolean;
+  canTakeDown: boolean;
+  /** A live listing may start a ticketed version, finished on the website. */
+  canSellTickets?: boolean;
+  /** The ticketed version already started, if any. */
+  ticketDraft?: { eventId: string; status: string; continueUrl: string } | null;
+  rejectionReason: string | null;
+  startsAt: string;
+  endsAt: string;
+  timezone: string;
+  /** "YYYY-MM-DDTHH:mm" on the venue's clock. */
+  startLocal: string | null;
+  endLocal: string | null;
+  venueName: string | null;
+  venueAddress: string | null;
+  city: string | null;
+  country: string;
+  venuePlaceId: string | null;
+  venueLat: number | null;
+  venueLng: number | null;
+  coverUrl: string | null;
+  createdAt: string;
+  /** Only on the submit answer: the content check held it for a person. */
+  heldForContentCheck?: boolean;
+};
+
+/** GET /me/listings/start — what the "Post an event" flow needs first. */
+export type ListingStart = {
+  host: { displayName: string; country: string; setupComplete: boolean; banned: boolean } | null;
+  suggestedName: string;
+  /** Countries a host profile may be made in (only when there is none yet). */
+  hostCountries: string[];
+  counts: { newToday: number; waiting: number; live: number };
+  limits: {
+    newPerDay: number; waiting: number; live: number; maxDaysLong: number;
+    title: { min: number; max: number }; description: { min: number; max: number };
+  };
+  canCreate: { ok: boolean; message?: string };
+  placesEnabled: boolean;
+  links: { sellTickets: string; organizerTerms: string; guidelines: string };
+};
+
+/** The fields the app sends to create or edit a listing. */
+export type ListingInput = {
+  title: string;
+  description: string;
+  category: string;
+  timezone: string;
+  startLocal: string;
+  endLocal: string;
+  city: string;
+  venueName: string | null;
+  venueAddress: string | null;
+  venuePlaceId: string | null;
+  venueLat: number | null;
+  venueLng: number | null;
+};
+
+export type PlaceSuggestion = { placeId: string; primary: string; secondary: string };
+export type PlaceDetails = {
+  placeId: string; name: string; address: string; city: string | null;
+  lat: number | null; lng: number | null; timeZone: string | null;
 };

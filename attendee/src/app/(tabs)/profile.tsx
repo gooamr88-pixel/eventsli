@@ -65,6 +65,8 @@ export default function Profile() {
             <ListRow icon="ticket" label="My Tickets" detail={booked ? String(booked) : undefined} onPress={() => router.push('/(tabs)/tickets')} />
             <ListRow icon="heart" label="Saved Events" onPress={() => router.push('/(tabs)/saved')} />
             <ListRow icon="bell" label="Notifications" onPress={() => router.push('/notifications')} />
+            {/* Post an event (2026-12-05): a listing to show, no tickets; reviewed before it appears. */}
+            <ListRow icon="calendarPlus" label="Post an event" sub="Share an event on Eventsli" onPress={() => router.push('/host')} />
           </ListGroup>
         ) : null}
         <ListGroup title="More" style={{ marginTop: space.xl }}>

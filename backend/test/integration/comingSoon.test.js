@@ -136,6 +136,9 @@ test('publishing asks for a cover, never for a venue, tickets or payment', async
   // The cover upload goes through storage; stand in for it on the row.
   await supabase.from('events').update({ cover_url: 'https://example.invalid/cover.jpg', cover_path: 'x.jpg' }).eq('id', eventId);
   assert.equal((await organizer('POST', `/events/${eventId}/accept-terms`)).status, 200);
+  // The content rule (2026-12-04): answered before anything goes live.
+  assert.equal((await organizer('POST', `/events/${eventId}/content-declaration`,
+    { alcohol: false, gambling: false, adult: false, drugs: false })).status, 200);
 
   const submit = await organizer('POST', `/events/${eventId}/submit`);
   assert.equal(submit.status, 200, JSON.stringify(submit.body));

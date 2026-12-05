@@ -290,6 +290,16 @@ export default function TablePlacesPicker({
           inCart={Boolean(cartItem)} cartCount={cartCount} error={errorNote} payments={payments}
           extrasCount={extras.count} extrasCents={extras.cents}
         />
+        {/* Extras beside the button on a wide screen (2026-12-04). */}
+        {extras.rows.length > 0 && (
+          <ExtrasList
+            compact
+            rows={extras.rows} currency={currency} organizerName={organizerName} tickets={count}
+            disabled={count === 0 || busy} onSet={extras.set}
+            lockedHint={count === 0 ? 'Choose your table first, then add extras.' : null}
+            headingId="places-extras-side"
+          />
+        )}
         <TrustCard payments={payments} />
       </aside>
 

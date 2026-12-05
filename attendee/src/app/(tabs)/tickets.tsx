@@ -1,6 +1,6 @@
 import { createEventInCalendarAsync } from 'expo-calendar/legacy';
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { FlatList, Pressable, RefreshControl, Share, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -8,7 +8,8 @@ import { messageFor } from '@/api/client';
 import type { Order } from '@/api/types';
 import { useToken } from '@/auth/session';
 import { isUpcoming, useTickets } from '@/hooks/useTickets';
-import { eventDay, listedTime } from '@/lib/format';
+import { eventDay, listedTime, money } from '@/lib/format';
+import { useOfflinePayments } from '@/lib/offlinePayments';
 import { Empty, Failed, ScreenTitle, Section, Segmented } from '@/ui/bits';
 import { Button } from '@/ui/Button';
 import { Cover } from '@/ui/Cover';
@@ -17,6 +18,7 @@ import { Icon } from '@/ui/Icon';
 import { Container, useLayout } from '@/ui/layout';
 import { Skeleton } from '@/ui/motion';
 import { QrCode } from '@/ui/QrCode';
+import { drawableCode, noCodeReason } from '@/lib/ticketCode';
 import { Text } from '@/ui/Text';
 import { colors, shadow, space } from '@/ui/theme';
 
@@ -40,7 +42,7 @@ export default function Tickets() {
   const { gutter, tablet } = useLayout();
 
   const title = (
-    <Container><ScreenTitle title="My Tickets" /></Container>
+    <Container><ScreenTitle title="My Tickets" /><AwaitingPayments /></Container>
   );
 
   if (!token) {
@@ -113,7 +115,9 @@ export default function Tickets() {
 function TicketCard({ order }: { order: Order }) {
   const e = order.event!;
   const live = order.tickets.filter((t) => !t.transferredAway);
-  const first = live.find((t) => t.qr) ?? live[0];
+  // The first ticket that can still get in; a voided one never shows a code.
+  const first = live.find((t) => drawableCode(t, false)) ?? live[0];
+  const code = first ? drawableCode(first, Boolean(e.cancelled)) : null;
   const open = () => router.push({ pathname: '/ticket/[orderId]', params: { orderId: order.orderId } });
 
   const addToCalendar = () => {
@@ -140,10 +144,10 @@ function TicketCard({ order }: { order: Order }) {
         <View style={styles.cardBody}>
         {e.cancelled ? (
           <Text variant="small" weight="bold" color={colors.accent} align="center" style={{ marginVertical: space.lg }}>This event was cancelled</Text>
-        ) : first?.qr ? (
-          <View style={styles.qr}><QrCode value={first.qr} size={170} /></View>
+        ) : code ? (
+          <View style={styles.qr}><QrCode value={code} size={170} /></View>
         ) : (
-          <View style={[styles.qr, styles.noQr]}><Text variant="small" color={colors.muted} align="center">No code yet</Text></View>
+          <View style={[styles.qr, styles.noQr]}><Text variant="small" color={colors.muted} align="center">{first && noCodeReason(first, false) === 'void' ? 'Ticket cancelled' : 'No code yet'}</Text></View>
         )}
         <View style={styles.cardFoot}>
           {first ? <Text variant="caption" color={colors.muted}>Ticket #{first.id.slice(0, 8).toUpperCase()}</Text> : null}
@@ -156,6 +160,33 @@ function TicketCard({ order }: { order: Order }) {
         <Button label="Calendar" icon="calendarPlus" variant="soft" size="sm" onPress={addToCalendar} style={{ flex: 1 }} />
         <Button label="Share" icon="share" variant="soft" size="sm" onPress={() => { void Share.share({ message: `I'm going to ${e.title} — ${SITE}/e/${e.slug}` }); }} style={{ flex: 1 }} />
       </View>
+    </View>
+  );
+}
+
+/**
+ * Reservations waiting for the person to pay the organizer (2026-12-04):
+ * one row each, back to its payment page. Gone once settled.
+ */
+function AwaitingPayments() {
+  const list = useOfflinePayments((s) => s.list);
+  useEffect(() => { void useOfflinePayments.getState().load(); }, []);
+  if (!list.length) return null;
+  return (
+    <View style={{ gap: space.sm, marginBottom: space.md }}>
+      {list.map((p) => (
+        <Pressable key={p.id} accessibilityRole="button" accessibilityLabel={`${p.title}: awaiting your payment of ${money(p.amountCents, p.currency)}`}
+          onPress={() => router.push({ pathname: '/checkout/offline/[id]', params: { id: p.id, token: p.token } })}
+          style={({ pressed }) => [styles.awaiting, pressed && { opacity: 0.7 }]}>
+          <View style={styles.awaitingIcon}><Icon name="cash" size={20} color={colors.warning} /></View>
+          <View style={{ flex: 1, gap: 2 }}>
+            <Text variant="caption" weight="bold" color={colors.warning}>AWAITING PAYMENT · {money(p.amountCents, p.currency)}</Text>
+            <Text variant="label" weight="semibold" numberOfLines={1}>{p.title}</Text>
+            <Text variant="caption" color={colors.muted}>Pay the organizer by {eventDay(p.dueAt, null)}</Text>
+          </View>
+          <Icon name="chevronRight" size={18} color={colors.subtle} />
+        </Pressable>
+      ))}
     </View>
   );
 }
@@ -206,5 +237,7 @@ const styles = StyleSheet.create({
   row: { width: '100%', maxWidth: 480, flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   rowThumb: { width: 76, height: 95, borderRadius: 12 },
   rowChips: { flexDirection: 'row', gap: space.xs, marginTop: 4 },
+  awaiting: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: 18, borderWidth: 1, borderColor: colors.sun300, backgroundColor: colors.sun100 },
+  awaitingIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center' },
   chip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.bgSunken },
 });

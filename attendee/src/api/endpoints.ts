@@ -1,8 +1,8 @@
 import { api, request } from './client';
 import type {
   AccountDeletionCheck,
-  AppNotification, AppSession, Breakdown, Category, CheckoutResult, City, EventCard, EventDetail,
-  Hold, NearAnswer, Order, OrganizerPage, Quote, SeatMap, Sponsor,
+  AppNotification, AppSession, Breakdown, Category, CheckoutResult, City, EventCard, EventDayData, EventDetail,
+  Hold, Listing, ListingInput, ListingStart, NearAnswer, Order, OrganizerPage, PlaceDetails, PlaceSuggestion, Quote, SeatMap, Sponsor, TonightFeed,
 } from './types';
 
 /**
@@ -28,6 +28,16 @@ export type EventQuery = {
   ticketedFirst?: boolean;
   /** Minor units; 0 = free events only. */
   maxPrice?: number;
+  /**
+   * Recommended order (2026-12-05): quality, place, timing and interests,
+   * with free listings kept to their share of the top results.
+   */
+  sort?: 'recommended';
+  /** Categories this person likes, most wanted first, comma-separated (≤ 5). */
+  prefer?: string;
+  /** A point to rank by distance; round it to one decimal: the list is cached per URL. */
+  nearLat?: number;
+  nearLng?: number;
 };
 
 export const listEvents = (query: EventQuery, token?: string | null) =>
@@ -46,6 +56,22 @@ export const sponsors = () => api<{ sponsors: Sponsor[] }>('/public/sponsors').t
 
 export const eventsNear = (lat: number, lng: number) =>
   api<NearAnswer>('/public/events/near', { query: { lat, lng, limit: 24 } });
+
+/**
+ * TONIGHT (2026-12-04): now, tonight, tomorrow and the weekend, grouped by the
+ * server on each event's own clock. A chosen city, or the phone's position
+ * ROUNDED to about a kilometre — precise enough for "3 km away", and the same
+ * rounded point lets the server's short cache answer neighbours alike.
+ */
+export const tonight = (where: { city?: string; country?: string; lat?: number; lng?: number }) =>
+  api<TonightFeed>('/public/tonight', {
+    query: {
+      ...(where.city ? { city: where.city, ...(where.country ? { country: where.country } : {}) } : {}),
+      ...(!where.city && where.lat !== undefined && where.lng !== undefined
+        ? { lat: Math.round(where.lat * 100) / 100, lng: Math.round(where.lng * 100) / 100 }
+        : {}),
+    },
+  });
 
 export const eventBySlug = (slug: string, token?: string | null) =>
   api<EventDetail>(`/public/events/${encodeURIComponent(slug)}`, { token });
@@ -102,6 +128,11 @@ export type Buyer = {
 export const notifyWhenOnSale = (slug: string, email: string, token?: string | null) =>
   api<{ subscribed: boolean }>(`/public/events/${encodeURIComponent(slug)}/notify`, { method: 'POST', body: { email }, token });
 
+/** The content rule (2026-12-04): anyone may report an event that breaks the guidelines. */
+export type ReportReason = 'alcohol' | 'gambling' | 'adult' | 'drugs' | 'other';
+export const reportEvent = (slug: string, reason: ReportReason, details: string | null, token?: string | null) =>
+  api<{ received: boolean; created: boolean }>(`/public/events/${encodeURIComponent(slug)}/report`, { method: 'POST', body: { reason, details }, token });
+
 export const organizerPage = (slug: string) =>
   api<OrganizerPage>(`/public/organizers/${encodeURIComponent(slug)}`);
 
@@ -144,6 +175,10 @@ export const logout = (token: string) => api<unknown>('/auth/logout', { method: 
 // ─── Mine (signed in) ───────────────────────────────────────────────────────
 
 export const myTickets = (token: string) => api<Order[]>('/tickets', { token });
+
+/** The Event Day page for an event I hold a ticket to (2026-12-04). */
+export const eventDay = (token: string, eventId: string) =>
+  api<EventDayData>(`/tickets/events/${encodeURIComponent(eventId)}/day`, { token });
 
 /** BRD §10 — a ticket may be passed on once; the old code stops working. */
 export const transferTicket = (token: string, ticketId: string, toEmail: string) =>
@@ -223,3 +258,102 @@ export const deleteAccount = (token: string, verificationToken: string, keepTick
   api<{ deleted: boolean; signedOut: boolean; ordersKept: number; upcomingTickets: number }>('/me', {
     method: 'DELETE', body: { confirm: 'DELETE', keepTickets, verificationToken }, token,
   });
+
+// ─── Paying the organizer directly (2026-12-04) ─────────────────────────────
+// The website's offline checkout, in the app (owner: "how can I buy manual?").
+// The organizer switches it on per event and lists their methods (Zelle,
+// cash, bank transfer…); the seats are reserved until a deadline and the
+// tickets are issued once the organizer confirms the money arrived.
+
+export type OfflineMethod = { id: string; kind: string; label: string; requireProof: boolean };
+
+/** `available: false` = card only, exactly as before. */
+export type OfflineOptions = {
+  card: boolean;
+  available: boolean;
+  dueAt?: string;
+  totalCents?: number;
+  currency?: string;
+  methods?: OfflineMethod[];
+  lines?: { label: string; amountCents: number }[];
+};
+
+export type OfflinePayment = {
+  id: string;
+  status: 'awaiting' | 'paid' | 'expired' | 'cancelled' | 'voided' | 'refunded';
+  reference: string;
+  amountCents: number;
+  currency: string;
+  dueAt: string;
+  method: { kind?: string; label?: string; instructions?: string | null };
+  sentAt: string | null;
+  proof: { uploadedAt: string; contentType: string } | null;
+  proofRequired: boolean;
+  orderId: string | null;
+  event: { title: string; slug: string; startsAt: string; timezone: string | null; venueName: string | null; city: string | null } | null;
+  organizer: { name: string } | null;
+};
+
+export const offlineOptions = (reservationId: string, token?: string | null) =>
+  api<OfflineOptions>(`/public/reservations/${reservationId}/offline-options`, { token });
+
+/** Reserve and pay the organizer: the same buyer details as the card checkout, plus the method. */
+export const reserveOffline = (reservationId: string, reservationToken: string, buyer: Buyer & { methodId: string }, token?: string | null) =>
+  api<OfflinePayment & { accessToken: string }>(`/public/reservations/${reservationId}/offline`, {
+    method: 'POST', body: buyer, reservationToken, token,
+  });
+
+export const offlinePayment = (id: string, accessToken: string) =>
+  api<OfflinePayment>(`/public/offline-payments/${id}`, { query: { token: accessToken } });
+
+/** "I've sent the payment": tells the organizer to check. */
+export const markOfflineSent = (id: string, accessToken: string) =>
+  api<OfflinePayment>(`/public/offline-payments/${id}/sent`, { method: 'POST', query: { token: accessToken } });
+
+export const cancelOffline = (id: string, accessToken: string) =>
+  api<OfflinePayment>(`/public/offline-payments/${id}/cancel`, { method: 'POST', query: { token: accessToken } });
+
+// ─── Post an event from the app (2026-12-05) ────────────────────────────────
+// A display-only listing, always reviewed. /me/listings decides everything
+// that makes it a listing; the app only sends what was typed.
+
+export const listingStart = (token: string) => api<ListingStart>('/me/listings/start', { token });
+export const myListings = (token: string) => api<Listing[]>('/me/listings', { token });
+export const listing = (token: string, id: string) => api<Listing>(`/me/listings/${id}`, { token });
+export const createListing = (token: string, body: ListingInput) =>
+  api<Listing>('/me/listings', { method: 'POST', body, token });
+export const updateListing = (token: string, id: string, body: Partial<ListingInput>) =>
+  api<Listing>(`/me/listings/${id}`, { method: 'PATCH', body, token });
+export type ContentDeclaration = { alcohol: boolean; gambling: boolean; adult: boolean; drugs: boolean };
+export const submitListing = (token: string, id: string, declaration: ContentDeclaration) =>
+  api<Listing>(`/me/listings/${id}/submit`, { method: 'POST', body: { declaration, acceptTerms: true }, token });
+export const withdrawListing = (token: string, id: string) =>
+  api<Listing>(`/me/listings/${id}/withdraw`, { method: 'POST', token });
+export const takeDownListing = (token: string, id: string) =>
+  api<Listing>(`/me/listings/${id}/take-down`, { method: 'POST', token });
+/** Sell tickets for a live listing: a ticketed copy, finished on the website (2026-12-05). */
+export const convertListing = (token: string, id: string) =>
+  api<{ eventId: string; status: string; reused: boolean; continueUrl: string }>(`/me/listings/${id}/convert`, { method: 'POST', token });
+export const deleteListing = (token: string, id: string) =>
+  api<{ deleted: boolean }>(`/me/listings/${id}`, { method: 'DELETE', token });
+
+/** The host profile: the website's organizer setup (POST /organizer), in four fields. */
+export type HostInput = { displayName: string; legalName: string; description: string; country: string };
+export const createHost = (token: string, host: HostInput) =>
+  api<unknown>('/organizer', { method: 'POST', body: { ...host, acceptPolicies: true }, token });
+export const finishHost = (token: string, host: Omit<HostInput, 'country'>) =>
+  api<unknown>('/organizer', { method: 'PATCH', body: { ...host, acceptPolicies: true }, token });
+
+/** Venue search (Google Places through our API, hosts only). */
+export const placeSuggest = (token: string, q: string, session: string, country?: string) =>
+  api<PlaceSuggestion[]>('/places/suggest', { query: { q, session, country }, token });
+export const placeDetails = (token: string, placeId: string, session: string) =>
+  api<PlaceDetails>(`/places/${encodeURIComponent(placeId)}`, { query: { session }, token });
+
+/** The photo: a signed upload, the bytes, then "use it" (the website's three steps). */
+export const coverUploadUrl = (token: string, eventId: string, contentType: string) =>
+  api<{ uploadUrl: string; path: string; maxBytes: number }>(`/events/${eventId}/cover-upload`, {
+    method: 'POST', body: { contentType }, token,
+  });
+export const setCover = (token: string, eventId: string, path: string) =>
+  api<unknown>(`/events/${eventId}/cover`, { method: 'PUT', body: { path }, token });

@@ -9,8 +9,10 @@ import type { IconName } from './Icon';
  * Known slugs get a fitting icon; anything new still gets a tidy tile.
  */
 const ICONS: Record<string, IconName> = {
-  bazar: 'cart', concert: 'mic', ladies_night: 'glass', music: 'music', festival: 'flag', holiday: 'gift',
-  nightlife: 'glass', gala: 'crown', arts: 'palette', dance: 'sparkle', comedy: 'smile', sports: 'ball',
+  // No drinking glass anywhere (content rule, 2026-12-04): Eventsli carries no
+  // alcohol-centred events, so a category's picture must not suggest one.
+  bazar: 'cart', concert: 'mic', ladies_night: 'sparkle', music: 'music', festival: 'flag', holiday: 'gift',
+  nightlife: 'sparkle', gala: 'crown', arts: 'palette', dance: 'sparkle', comedy: 'smile', sports: 'ball',
   outdoors: 'leaf', food_drink: 'food', wellness: 'pulse', film: 'film', fashion: 'shirt', business: 'briefcase',
   conference: 'chat', tech: 'laptop', education: 'bulb', community: 'users', charity: 'heart', culture: 'building',
   faith: 'star', family: 'users', other: 'grid',

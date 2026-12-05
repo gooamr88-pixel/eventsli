@@ -21,6 +21,12 @@ router.use(requireAuth);
 router.get('/', c.mine);
 
 /**
+ * The app's Event Day page (2026-12-04): the guide, schedule and venue of an
+ * event this account holds a ticket to. 404 for anyone else.
+ */
+router.get('/events/:eventId/day', param('eventId').isUUID(), validate, require('../controllers/dayGuideController').day);
+
+/**
  * BRD §10 — a ticket may be passed on ONCE.
  *
  * The ownership check is inside the service and fails CLOSED (see

@@ -12,14 +12,17 @@ import { transferTicket } from '@/api/endpoints';
 import type { Order, Ticket } from '@/api/types';
 import { useToken } from '@/auth/session';
 import { isUpcoming, useTickets } from '@/hooks/useTickets';
-import { eventDay, eventTime } from '@/lib/format';
+import { useNow } from '@/lib/countdown';
+import { ago, eventDay, eventTime } from '@/lib/format';
+import { openEventDay } from '@/lib/openDay';
+import { drawableCode, NO_CODE, noCodeReason } from '@/lib/ticketCode';
 import { Badge, Empty, Failed, Header, IconButton } from '@/ui/bits';
 import { Button } from '@/ui/Button';
 import { FlyerBand } from '@/ui/FlyerBand';
 import { Field } from '@/ui/Field';
 import { Icon } from '@/ui/Icon';
 import { useLayout } from '@/ui/layout';
-import { haptic, Skeleton } from '@/ui/motion';
+import { haptic, Pressy, Skeleton } from '@/ui/motion';
 import { Perforation } from '@/ui/Perforation';
 import { QrCode } from '@/ui/QrCode';
 import { Sheet } from '@/ui/Sheet';
@@ -54,6 +57,8 @@ export default function TicketScreen() {
   const { orderId } = useLocalSearchParams<{ orderId: string }>();
   const { width, tablet } = useLayout();
   const q = useTickets();
+  // Ticks the "Last updated" line while the screen stays open.
+  const now = useNow(30_000);
   const [page, setPage] = useState(0);
   const [note, setNote] = useState<string | null>(null);
   const [giving, setGiving] = useState<Ticket | null>(null);
@@ -102,7 +107,7 @@ export default function TicketScreen() {
     void Linking.openURL(Platform.select({ ios: `maps:0,0?q=${where}`, android: `geo:0,0?q=${where}`, default: `https://www.google.com/maps/search/?api=1&query=${where}` }) as string);
   };
 
-  const canGive = (t: Ticket | undefined) => Boolean(t && t.qr && !t.transferred && !t.transferredAway && !t.scannedAt && !e.cancelled && isUpcoming(order));
+  const canGive = (t: Ticket | undefined) => Boolean(t && drawableCode(t, Boolean(e.cancelled)) && !t.transferred && !t.scannedAt && isUpcoming(order));
 
   return (
     <View style={styles.root}>
@@ -142,8 +147,27 @@ export default function TicketScreen() {
         <View style={[styles.actions, { width: cardWidth, alignSelf: 'center' }]}>
           <View style={styles.tip}>
             <Icon name="sparkle" size={16} color={colors.onHighlight} />
-            <Text variant="caption" weight="semibold" style={{ flex: 1 }}>Turn your screen brightness up at the door. This code works offline.</Text>
+            <Text variant="caption" weight="semibold" style={{ flex: 1 }}>Turn your screen brightness up at the door. The code opens with no signal, and staff scan it to let you in.</Text>
           </View>
+          {/* The list on screen is the last one fetched. Say how old it is, so a
+              code on a phone that has been offline is not read as proof the
+              ticket is still good; only the scan at the door decides. */}
+          <Text variant="caption" color={colors.subtle} align="center" accessibilityLiveRegion="polite">
+            {q.isError ? 'No connection. ' : ''}Last updated {ago(new Date(q.dataUpdatedAt || now).toISOString(), now)}
+          </Text>
+          {isUpcoming(order) && !e.cancelled ? (
+            // The Event Day page (2026-12-04): when to leave, the way in, the
+            // organizer's tips — saved on the phone like this ticket.
+            <Pressy accessibilityRole="button" accessibilityLabel="Event day guide. When to leave, how to get in, and tips from the organizer"
+              onPress={() => openEventDay(e.id)} scale={0.98} style={styles.dayRow}>
+              <View style={styles.dayIcon}><Icon name="sparkle" size={18} color={colors.onHighlight} strokeWidth={2.2} /></View>
+              <View style={{ flex: 1, gap: 2 }}>
+                <Text variant="body" weight="bold">Event day guide</Text>
+                <Text variant="caption" color={colors.muted}>When to leave, how to get in, and tips from the organizer</Text>
+              </View>
+              <Icon name="chevronRight" size={18} color={colors.subtle} strokeWidth={2.2} />
+            </Pressy>
+          ) : null}
           <View style={styles.row}>
             <Button label="Calendar" variant="secondary" icon="calendarPlus" size="sm" onPress={() => { void addToCalendar(); }} style={{ flex: 1 }} />
             <Button label="Directions" variant="secondary" icon="map" size="sm" onPress={directions} style={{ flex: 1 }} />
@@ -163,7 +187,13 @@ export default function TicketScreen() {
 function PaperTicket({ order, ticket: t, index, count, width }: { order: Order; ticket: Ticket; index: number; count: number; width: number }) {
   const e = order.event!;
   const place = placeParts(t);
-  const live = Boolean(t.qr && !t.transferredAway);
+  // A code only for a ticket that can still get in. The door checks every
+  // scan against the server anyway (check_in_ticket_v2); this keeps the phone
+  // from showing an entry pass for a ticket we already know is dead
+  // (2026-12-04). The saved copy can be older than the server's word, which
+  // is why the screen also says when it was last updated.
+  const dead = noCodeReason(t, Boolean(e.cancelled));
+  const code = drawableCode(t, Boolean(e.cancelled));
   const qrSize = Math.min(220, width - 96);
   return (
     <View style={[styles.ticket, shadow.raised, { width }]} accessible={false}>
@@ -186,16 +216,14 @@ function PaperTicket({ order, ticket: t, index, count, width }: { order: Order; 
       <Perforation ground={colors.bg} />
 
       <View style={styles.qrArea}>
-        {live ? (
+        {code ? (
           <View style={styles.qr} accessible accessibilityLabel={`QR code for ticket ${index + 1}${place.length ? `, ${place.map(([k, v]) => `${k} ${v}`).join(', ')}` : ''}`}>
-            <QrCode value={t.qr!} size={qrSize} />
+            <QrCode value={code} size={qrSize} />
           </View>
         ) : (
           <View style={[styles.qr, styles.noQr, { width: qrSize + 24, height: qrSize + 24 }]}>
-            <Icon name={t.transferredAway ? 'send' : 'clock'} size={28} color={colors.muted} />
-            <Text variant="small" color={colors.muted} align="center">
-              {t.transferredAway ? 'You gave this ticket to someone else. Its code is theirs now.' : 'This ticket has no code yet.'}
-            </Text>
+            <Icon name={dead === 'given' ? 'send' : dead ? 'alert' : 'clock'} size={28} color={dead && dead !== 'given' ? colors.danger : colors.muted} />
+            <Text variant="small" color={colors.muted} align="center">{NO_CODE[dead ?? 'none']}</Text>
           </View>
         )}
         <View style={styles.qrFoot}>
@@ -291,6 +319,8 @@ const styles = StyleSheet.create({
   actions: { gap: space.md },
   tip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.sun100 },
   row: { flexDirection: 'row', gap: space.sm },
+  dayRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, padding: space.md, borderRadius: radius.md, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.border },
+  dayIcon: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.highlight },
   warn: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.warningSoft },
   done: { alignItems: 'center', gap: space.md, paddingVertical: space.md },
   doneIcon: { width: 64, height: 64, borderRadius: 32, backgroundColor: colors.successStrong, alignItems: 'center', justifyContent: 'center' },

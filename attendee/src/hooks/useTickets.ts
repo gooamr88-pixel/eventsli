@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { myTickets } from '../api/endpoints';
 import type { Order } from '../api/types';
 import { useSession } from '../auth/session';
+import { prefetchDays } from '../lib/dayPrefetch';
 import { saveTickets } from '../lib/ticketCache';
 
 /**
@@ -28,7 +29,11 @@ export function useTickets() {
       // The copy a cold start with no signal opens (lib/ticketCache.ts);
       // session.hydrate seeds the query from it.
       // Not if they signed out while this was in flight.
-      if (userId && useSession.getState().account?.user.id === userId) void saveTickets(userId, orders);
+      if (userId && useSession.getState().account?.user.id === userId) {
+        void saveTickets(userId, orders);
+        // The next three days' Event Day pages, saved for the venue (lib/dayPrefetch).
+        void prefetchDays(token as string, userId, orders);
+      }
       return orders;
     },
     enabled: Boolean(token),

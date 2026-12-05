@@ -145,6 +145,70 @@ async function notifySalesOpened({ eventId, origin, direct }) {
   await withLeaderLock('coming-soon-notices', () => require('./comingSoonService').sendOnSaleNotices());
 }
 
+/**
+ * The content rule (2026-12-04) held an event for a person: tell every admin
+ * what was found, so the queue is not the only place it shows up.
+ */
+async function notifyContentHold({ eventId, origin, findings }) {
+  const email = require('./emailService');
+  const info = await loadForEmail(eventId);
+  if (!info) return;
+  const admins = await adminRecipients().catch((err) => {
+    logger.error({ err: err.message }, 'content hold: could not list admins to notify');
+    return [];
+  });
+  const adminUrl = `${origin}/admin/events/${eventId}`;
+  await Promise.all(admins.map((to) => safely('admin content-hold email', eventId, email.sendEventHeldForContent({
+    to, event: info.event, organizerName: info.organizerName, adminUrl, findings,
+  }))));
+  logger.info({ eventId, admins: admins.length }, 'event held for a content check; admins notified');
+}
+
+/**
+ * A listing posted from the attendee app was sent for review (2026-12-05).
+ * App listings always wait for an admin, so every admin is told: with what
+ * the content check found when it found something (the same email as a
+ * dashboard event held for content), otherwise as a new listing to look at.
+ */
+async function notifyAppListing({ eventId, origin, findings = [], spamNotes = [], live = false }) {
+  if (findings.length) return notifyContentHold({ eventId, origin, findings: [...findings, ...spamNotes] });
+  if (live || spamNotes.length) {
+    return notifyReview({ eventId, origin, kind: live ? 'app_listing_live' : 'app_listing', notes: spamNotes });
+  }
+  const email = require('./emailService');
+  const info = await loadForEmail(eventId);
+  if (!info) return;
+  const admins = await adminRecipients().catch((err) => {
+    logger.error({ err: err.message }, 'app listing: could not list admins to notify');
+    return [];
+  });
+  const adminUrl = `${origin}/admin/events/${eventId}`;
+  await Promise.all(admins.map((to) => safely('admin app-listing email', eventId, email.sendAppListingForReview({
+    to, event: info.event, organizerName: info.organizerName, adminUrl,
+  }))));
+  logger.info({ eventId, admins: admins.length }, 'app listing waiting for review; admins notified');
+}
+
+/**
+ * Every admin is told something needs a look (2026-12-05): kind 'spam' (held
+ * by the spam check), 'conversion' (a listing asking to sell tickets),
+ * 'app_listing' / 'app_listing_live' (emailService REVIEW_NOTICES).
+ */
+async function notifyReview({ eventId, origin, kind, notes = [] }) {
+  const email = require('./emailService');
+  const info = await loadForEmail(eventId);
+  if (!info) return;
+  const admins = await adminRecipients().catch((err) => {
+    logger.error({ err: err.message }, `${kind} notice: could not list admins to notify`);
+    return [];
+  });
+  const adminUrl = `${origin}/admin/events/${eventId}`;
+  await Promise.all(admins.map((to) => safely(`admin ${kind} email`, eventId, email.sendReviewNotice({
+    to, kind, event: info.event, organizerName: info.organizerName, adminUrl, notes,
+  }))));
+  logger.info({ eventId, kind, admins: admins.length }, 'admins notified for review');
+}
+
 /** Fire and forget from a request handler: the response never waits on mail. */
 function inBackground(label, promise) {
   Promise.resolve(promise).catch((err) => logger.error({ err: err.message }, `${label} failed`));
@@ -152,5 +216,5 @@ function inBackground(label, promise) {
 
 module.exports = {
   requiresApproval, notifyPublished, notifySalesOpened, notifyOrganizer, refreshPublicPages, adminRecipients, inBackground,
-  loadForEmail,
+  loadForEmail, notifyContentHold, notifyAppListing, notifyReview,
 };

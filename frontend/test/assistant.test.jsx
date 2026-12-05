@@ -89,6 +89,22 @@ describe('with AI', () => {
     expect(kept.at(-1).text).toBe('You can have your tickets sent again.');
   });
 
+  test('a fresh chat opens on the welcome: a starter card asks its question (2026-12-04)', async () => {
+    post.mockResolvedValue({ mode: 'basic', reply: 'You can have your tickets sent again.', events: [], link: null, suggestions: [] });
+    const user = await openChat();
+    const panel = screen.getByRole('dialog', { name: 'Eventsli Assistant' });
+    expect(within(panel).getByText('Popular questions')).toBeInTheDocument();
+    // No "new conversation" button on a conversation that has not started.
+    expect(within(panel).queryByRole('button', { name: 'Start a new conversation' })).not.toBeInTheDocument();
+
+    await user.click(within(panel).getByRole('button', { name: WELCOME.suggestions[1] }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect(post.mock.calls[0][1].messages).toEqual([{ role: 'user', text: WELCOME.suggestions[1] }]);
+    expect(await within(panel).findByText('You can have your tickets sent again.')).toBeInTheDocument();
+    expect(within(panel).queryByText('Popular questions')).not.toBeInTheDocument();
+    expect(within(panel).getByRole('button', { name: 'Start a new conversation' })).toBeInTheDocument();
+  });
+
   test('Escape closes it, and the button says so while it is open', async () => {
     const user = await openChat();
     expect(screen.getByRole('button', { name: 'Close the Eventsli assistant' })).toHaveAttribute('aria-expanded', 'true');

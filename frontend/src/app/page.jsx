@@ -6,6 +6,7 @@ import VideoBand from './components/landing/VideoBand';
 import ChatBubble from './components/landing/ChatBubble';
 import VisitBeacon from './components/landing/VisitBeacon';
 import NearbyEvents from './components/landing/NearbyEvents';
+import RecommendedEvents from './components/landing/RecommendedEvents';
 import PaymentPlatforms from './components/landing/PaymentPlatforms';
 import { serverFetch } from './utils/apiClient';
 import { jsonLdScript } from './utils/jsonLd';
@@ -123,6 +124,9 @@ export default async function HomePage() {
           a "Nothing is on sale just yet" that already says so (owner's review,
           2026-10-16). The sponsors are still on the page, in PartnersBand. */}
       {(cities === null || cities.length > 0) && <NearbyEvents initialCities={cities} />}
+      {/* Recommended order, labelled as such (owner, 2026-12-05). The feed
+          below stays in plain date order. */}
+      <RecommendedEvents />
       <PopularEvents copy={copy} categories={categories} events={events} failed={failed} />
       <HostTools />
       <Steps />

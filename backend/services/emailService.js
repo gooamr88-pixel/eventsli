@@ -403,6 +403,37 @@ async function sendInvoiceSettled({ to, organizerName, invoice, event, url, gate
 }
 
 /**
+ * A door phone with no signal let in guests the server would have refused
+ * (doorConflictNotice.js). Sent while the event is on, so the team can act.
+ */
+async function sendDoorConflicts({ to, organizerName, event, device, guests, more = 0, url }) {
+  const n = guests.length + more;
+  const rows = guests.map((g) => `
+        <li style="margin:0 0 10px">
+          <strong>${escapeHtml(g.who)}</strong><br>
+          ${escapeHtml(g.what)}${g.at ? `<br><span style="color:${T.MUTED}">Let in ${escapeHtml(g.at)}</span>` : ''}
+        </li>`).join('');
+  return send({
+    to,
+    subject: `Door alert: ${n} guest${n === 1 ? '' : 's'} let in offline who shouldn’t have been — ${event.title}`,
+    html: T.layout({
+      title: 'Check your door',
+      preheader: `A check-in phone without signal let in ${n} guest${n === 1 ? '' : 's'} the server would have refused.`,
+      reason: 'You are receiving this because you have an organizer account on Eventsli.',
+      body: `
+        ${T.p(`Hi ${escapeHtml(organizerName || 'there')},`)}
+        ${T.note('danger', `A check-in phone${device ? ` (<strong>${escapeHtml(device)}</strong>)` : ''} lost its signal and let in <strong>${n} guest${n === 1 ? '' : 's'}</strong> from its saved list. When it reconnected, the server found that ${n === 1 ? 'this ticket' : 'these tickets'} should not have got in.`)}
+        <ul style="padding-left:18px;margin:0 0 16px">${rows}</ul>
+        ${more ? T.p(`And ${more} more on the door list.`, { small: true }) : ''}
+        ${T.p('Your door team may want to find them. Every one is marked “Needs a look” on the event’s attendee list.')}
+        ${T.p('To keep this rare: keep check-in phones online where you can. Each one picks up cancellations within 15 seconds whenever it has signal.', { small: true, color: T.MUTED })}
+        ${T.eventCard(event)}
+        ${url ? T.button(url, 'Open the door list') : ''}`,
+    }),
+  });
+}
+
+/**
  * An organizer uploaded a receipt. Nothing reopens on the claim — an admin has
  * to look at it — and nothing used to tell an admin there was anything to look
  * at, so a receipt could wait unseen while the gate stayed shut.
@@ -618,6 +649,104 @@ async function sendEventPublishedToAdmins({ to, event, organizerName, adminUrl, 
         ${T.eventCard({ ...event, organizerName })}
         ${adminUrl ? T.button(adminUrl, 'Review it in the admin console') : ''}
         ${T.p(`If something is wrong, <strong>Reject</strong> takes it down and emails the organizer your reason; <strong>Suspend</strong> and <strong>Cancel</strong> do the same.${publicUrl ? ` Public page: <a href="${escapeHtml(publicUrl)}">${escapeHtml(publicUrl)}</a>` : ''}`, { small: true, color: T.MUTED })}`,
+    }),
+  });
+}
+
+/**
+ * A listing posted from the attendee app is waiting for review (2026-12-05).
+ * App listings never go live without an admin.
+ */
+async function sendAppListingForReview({ to, event, organizerName, adminUrl }) {
+  return send({
+    to,
+    subject: `Listing to review — ${event.title}`,
+    html: T.layout({
+      title: 'A listing from the app is waiting for review',
+      preheader: `${organizerName || 'Someone'} posted ${event.title} from the Eventsli app. It goes live once approved.`,
+      reason: 'You are receiving this because you are an Eventsli administrator.',
+      body: `
+        ${T.p(`<strong>${escapeHtml(organizerName || 'Someone')}</strong> posted an event from the Eventsli app. It is a listing only (no tickets) and it is <strong>not live</strong>: it waits in the approval queue until someone approves it.`)}
+        ${T.eventCard({ ...event, organizerName })}
+        ${adminUrl ? T.button(adminUrl, 'Review it in the admin console') : ''}
+        ${T.p('The content check found nothing. <strong>Approve</strong> puts it live; <strong>Reject</strong> emails the host your reason.', { small: true, color: T.MUTED })}`,
+    }),
+  });
+}
+
+/**
+ * Something other than the content rule needs an admin (2026-12-05): the spam
+ * check held an event, a host asked to turn a listing into a ticketed event,
+ * or a trusted host's app listing went live without waiting. One template;
+ * `kind` picks the words.
+ */
+const REVIEW_NOTICES = Object.freeze({
+  spam: {
+    subject: 'Spam check needed',
+    title: 'An event was held by the spam check',
+    intro: (who) => `<strong>${who}</strong> submitted an event that looks like spam to the automatic check. It is <strong>not live</strong>; it waits in the approval queue.`,
+    after: '<strong>Approve</strong> if it is genuine. <strong>Reject</strong> emails the organizer your reason.',
+  },
+  conversion: {
+    subject: 'Ticket sales to review',
+    title: 'A listing wants to sell tickets',
+    intro: (who) => `<strong>${who}</strong> turned a free listing into a ticketed event. The listing stays live as it is; the ticketed version is <strong>not live</strong> until someone approves it. Approving it replaces the listing.`,
+    after: 'Check the tickets, prices and payment set-up as for any new ticketed event. <strong>Reject</strong> keeps the listing as it is.',
+  },
+  app_listing: {
+    subject: 'Listing to review',
+    title: 'A listing from the app is waiting for review',
+    intro: (who) => `<strong>${who}</strong> posted an event from the Eventsli app. It is a listing only (no tickets) and it is <strong>not live</strong>: it waits in the approval queue until someone approves it.`,
+    after: '<strong>Approve</strong> puts it live; <strong>Reject</strong> emails the host your reason.',
+  },
+  app_listing_live: {
+    subject: 'Listing went live',
+    title: 'A trusted host’s listing went live',
+    intro: (who) => `<strong>${who}</strong> is a trusted host, so their listing from the Eventsli app went <strong>live straight away</strong> (the content and spam checks found nothing). Look it over when you can.`,
+    after: 'If it should not be up, suspend it from the admin console. To make every app listing wait again, turn off “Trusted hosts’ clean app listings go live without waiting” in Settings.',
+  },
+});
+
+async function sendReviewNotice({ to, kind, event, organizerName, adminUrl, notes = [] }) {
+  const words = REVIEW_NOTICES[kind] || REVIEW_NOTICES.app_listing;
+  const who = escapeHtml(organizerName || 'An organizer');
+  const items = notes.slice(0, 12).map((f) => `&bull; ${escapeHtml(f)}`).join('<br>');
+  return send({
+    to,
+    subject: `${words.subject} — ${event.title}`,
+    html: T.layout({
+      title: words.title,
+      preheader: `${organizerName || 'An organizer'} — ${event.title}.`,
+      reason: 'You are receiving this because you are an Eventsli administrator.',
+      body: `
+        ${T.p(words.intro(who))}
+        ${T.eventCard({ ...event, organizerName })}
+        ${items ? T.note('warning', `<strong>What to look at</strong><br>${items}`) : ''}
+        ${adminUrl ? T.button(adminUrl, 'Open it in the admin console') : ''}
+        ${T.p(words.after, { small: true, color: T.MUTED })}`,
+    }),
+  });
+}
+
+/**
+ * The content rule (2026-12-04) held a new event for a person. Lists what was
+ * found so the admin can judge it from the email.
+ */
+async function sendEventHeldForContent({ to, event, organizerName, adminUrl, findings = [] }) {
+  const items = findings.slice(0, 12).map((f) => `&bull; ${escapeHtml(f)}`).join('<br>');
+  return send({
+    to,
+    subject: `Content check needed — ${event.title}`,
+    html: T.layout({
+      title: 'An event is waiting for a content check',
+      preheader: `${organizerName || 'An organizer'} submitted ${event.title}. It was held because something may break the content rule.`,
+      reason: 'You are receiving this because you are an Eventsli administrator.',
+      body: `
+        ${T.p(`<strong>${escapeHtml(organizerName || 'An organizer')}</strong> submitted an event that may break the content rule (no events built around alcohol, gambling, adult content or drugs). It is <strong>not live</strong>; it waits in the approval queue.`)}
+        ${T.eventCard({ ...event, organizerName })}
+        ${items ? T.note('warning', `<strong>What the check found</strong><br>${items}`) : ''}
+        ${adminUrl ? T.button(adminUrl, 'Review it in the admin console') : ''}
+        ${T.p('<strong>Approve</strong> if it is fine (the same findings will not hold it again). <strong>Reject</strong> emails the organizer your reason.', { small: true, color: T.MUTED })}`,
     }),
   });
 }
@@ -1023,6 +1152,7 @@ async function sendOrganizerMessage({ to, organizerName, event = {}, senderName,
 
 module.exports = {
   sendOfflineReserved,
+  sendDoorConflicts,
   sendOfflineReservedToOrganizer,
   sendOfflineBuyerSent,
   sendOfflineCancelled,
@@ -1047,6 +1177,9 @@ module.exports = {
   sendEventCancelledByAdmin,
   sendEventRestored,
   sendEventPublishedToAdmins,
+  sendEventHeldForContent,
+  sendAppListingForReview,
+  sendReviewNotice,
   sendTicketTransferred,
   sendGuestBooked,
   sendSaleToOrganizer,

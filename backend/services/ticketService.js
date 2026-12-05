@@ -190,7 +190,7 @@ async function receivedBy(email) {
              ticket_tiers ( name ),
              ticket_addons ( event_addons ( name, sort_order ) ),
              orders!inner ( status ),
-             events ( id, title, slug, starts_at, ends_at, timezone, venue_name, city, cover_url, status )`)
+             events ( id, title, slug, starts_at, ends_at, timezone, venue_name, city, cover_url, category, status )`)
     .eq('attendee_email', address)
     .gt('transfer_count', 0)
     .eq('orders.status', 'paid')
@@ -275,7 +275,11 @@ function shape(t, { holder = false } = {}) {
     // The buyer's copy of a ticket they gave away: no code, and the page says why.
     transferredAway: transferred && !holder,
     scannedAt: t.scanned_at,
-    qr: transferred && !holder
+    // No code for a ticket that no longer gets in: given away, or voided (a
+    // refund, or the organizer cancelling one ticket of an order). The door
+    // refuses it anyway (check_in_ticket_v2); not drawing it keeps a phone or a
+    // printout from looking like an entry pass it is not (2026-12-04).
+    qr: (transferred && !holder) || t.status === 'void'
       ? null
       : issueQrToken({ ticketId: t.id, eventId: t.event_id, version: t.qr_version || 0 }),
   };

@@ -61,7 +61,9 @@ function holdInMemory() {
 const renderCheckout = () => render(<QueryClientProvider client={queryClient}><Checkout /></QueryClientProvider>);
 
 async function fillAndAgree(name = 'Sara Ali', email = 'sara@example.com') {
-  await fireEvent.changeText(await screen.findByLabelText(/Full name|First name/), name);
+  const [first, ...rest] = name.split(' ');
+  await fireEvent.changeText(await screen.findByLabelText('First name'), first);
+  await fireEvent.changeText(screen.getByLabelText('Last name'), rest.join(' '));
   const emailField = screen.queryByLabelText(/Email/);
   if (emailField) await fireEvent.changeText(emailField, email);
   await fireEvent.press(screen.getByRole('checkbox'));
@@ -104,11 +106,15 @@ it('refuses to pay without a name and without the terms', async () => {
   holdInMemory();
   api.quote.mockResolvedValue(quoteOf(5000));
   await renderCheckout();
-  await screen.findByText('Order Summary');
+  await screen.findByText('ORDER SUMMARY');
   await fireEvent.press(screen.getByRole('button', { name: /^Pay / }));
-  expect(screen.getByText('Enter your full name.')).toBeTruthy();
+  expect(screen.getByText('Enter your first name.')).toBeTruthy();
 
-  await fireEvent.changeText(screen.getByLabelText('Full name'), 'Sara Ali');
+  // First and last name are two boxes (2026-12-04); a paid order needs both.
+  await fireEvent.changeText(screen.getByLabelText('First name'), 'Sara');
+  await fireEvent.press(screen.getByRole('button', { name: /^Pay / }));
+  expect(screen.getByText('Enter your last name.')).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText('Last name'), 'Ali');
   await fireEvent.changeText(screen.getByLabelText('Email for your tickets'), 'sara@example.com');
   await fireEvent.press(screen.getByRole('button', { name: /^Pay / }));
   expect(screen.getByText('Accept the terms to continue.')).toBeTruthy();
@@ -169,7 +175,7 @@ it('gives the seats back when the person leaves checkout', async () => {
   holdInMemory();
   api.quote.mockResolvedValue(quoteOf(5000));
   const view = await renderCheckout();
-  await screen.findByText('Order Summary');
+  await screen.findByText('ORDER SUMMARY');
   await view.unmount();
   expect(api.release).toHaveBeenCalledWith('res-1', 'HOLD');
   expect(useReservation.getState().current).toBeNull();
@@ -180,7 +186,34 @@ it('keeps the seats once a payment page was opened for them', async () => {
   useReservation.getState().setSession('cs_test_1234567890');
   api.quote.mockResolvedValue(quoteOf(5000));
   const view = await renderCheckout();
-  await screen.findByText('Order Summary');
+  await screen.findByText('ORDER SUMMARY');
   await view.unmount();
   expect(api.release).not.toHaveBeenCalled();
+});
+
+it('pays the organizer directly: picks a method, reserves, and opens the payment page (2026-12-04)', async () => {
+  holdInMemory();
+  api.quote.mockResolvedValue(quoteOf(5000));
+  api.offlineOptions.mockResolvedValue({
+    card: true, available: true, dueAt: '2026-12-18T19:00:00Z', totalCents: 4800, currency: 'CAD',
+    methods: [{ id: 'm-zelle', kind: 'zelle', label: 'Zelle', requireProof: false }],
+    lines: [{ label: 'Tickets', amountCents: 4800 }],
+  });
+  api.reserveOffline.mockResolvedValue({
+    id: 'op-1', accessToken: 'tok-1', status: 'awaiting', reference: 'EVT-1', amountCents: 4800, currency: 'CAD',
+    dueAt: '2026-12-18T19:00:00Z', method: { label: 'Zelle' }, sentAt: null, proof: null, proofRequired: false, orderId: null, event: null, organizer: null,
+  });
+  await renderCheckout();
+  await fireEvent.press(await screen.findByRole('radio', { name: /Pay the organizer directly/ }));
+  await fillAndAgree();
+  // No method yet: refused, nothing reserved.
+  await fireEvent.press(screen.getByRole('button', { name: 'Reserve and get payment details' }));
+  expect(screen.getByText('Choose how you will pay the organizer.')).toBeTruthy();
+  expect(api.reserveOffline).not.toHaveBeenCalled();
+
+  await fireEvent.press(screen.getByRole('radio', { name: 'Zelle' }));
+  await fireEvent.press(screen.getByRole('button', { name: 'Reserve and get payment details' }));
+  await waitFor(() => expect(api.reserveOffline).toHaveBeenCalledWith('res-1', 'HOLD', expect.objectContaining({ methodId: 'm-zelle', name: 'Sara Ali' }), null));
+  expect(api.startCheckout).not.toHaveBeenCalled();
+  expect(router.replace).toHaveBeenCalledWith({ pathname: '/checkout/offline/[id]', params: { id: 'op-1', token: 'tok-1', fresh: '1' } });
 });

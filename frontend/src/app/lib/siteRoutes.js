@@ -40,6 +40,8 @@ export const PUBLIC_PAGES = [
   { path: '/privacy', changeFrequency: 'yearly', priority: 0.3 },
   // The public opt-in page carriers ask for in a toll-free / 10DLC registration.
   { path: '/sms-terms', changeFrequency: 'yearly', priority: 0.3 },
+  // The content rule (2026-12-04): what can and cannot be on Eventsli.
+  { path: '/guidelines', changeFrequency: 'yearly', priority: 0.4 },
 ];
 
 /**
@@ -153,6 +155,7 @@ export const FOOTER_GROUPS = [
       { path: '/terms/organizer', label: 'Organizer agreement' },
       { path: '/privacy', label: 'Privacy policy' },
       { path: '/sms-terms', label: 'Text message terms' },
+      { path: '/guidelines', label: 'Content guidelines' },
     ],
   },
 ];

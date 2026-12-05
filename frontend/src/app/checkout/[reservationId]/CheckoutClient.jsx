@@ -21,7 +21,7 @@ import { Loading } from '../../components/Feedback';
 import NavIcon from '../../components/shell/NavIcon';
 import SignatureDialog from './SignatureDialog';
 import PayOptions, { usePayOptions } from './PayOptions';
-import ExtrasAdded from './ExtrasAdded';
+import CheckoutExtras from './CheckoutExtras';
 import { cardFeeNote } from '../../lib/cardFee';
 import HolderForms, { holderPayload } from './HolderForms';
 import { addressLine } from '../../lib/venueAddress';
@@ -74,6 +74,10 @@ export default function CheckoutClient({ reservationId }) {
   const [leadSeeded, setLeadSeeded] = useState(false);
   // Optional texts: a number, and separate transactional / marketing boxes.
   const [phone, setPhone] = useState('');
+  // The text-updates block and the discount box start folded (owner,
+  // 2026-12-04: "form is very terrible") — one tap opens each.
+  const [smsOpen, setSmsOpen] = useState(false);
+  const [promoOpen, setPromoOpen] = useState(false);
 
   /**
    * A cart's next checkout starts with the details given at the last one
@@ -444,16 +448,36 @@ export default function CheckoutClient({ reservationId }) {
   }
   const leadName = free ? leadContact(quote, holderValues).name : buyer.name;
 
+  /**
+   * THE STEPS, NUMBERED (owner, 2026-12-04: "form is very terrible"). The left
+   * column is the form, in the order it is filled — your details, extras, how
+   * you pay — and the right column is ONE order card: what you are buying,
+   * the figures, the agreement and the button. It was the other way round:
+   * the summary on the left beside the form, and the payment choice, the
+   * breakdown and a second total on the right, with the total said four times.
+   * Numbers only when there are two steps or more.
+   */
+  const hasExtras = (quote.addonsOffered || []).length > 0;
+  const showPayStep = !free && Boolean(payOptions?.available);
+  let stepNo = 0;
+  const steps = {
+    details: !free ? ++stepNo : null,
+    extras: hasExtras ? ++stepNo : null,
+    pay: showPayStep ? ++stepNo : null,
+  };
+  if (stepNo < 2) { steps.details = null; steps.extras = null; steps.pay = null; }
+  const smsShown = smsOpen || Boolean(phone);
+  const payLabel = free ? 'Get my free tickets' : offlineMode ? 'Reserve and get payment details' : `Pay ${formatMoney(quote.totalCents, quote.currency)}`;
+
   return (
     /**
-     * ONE FORM around the whole page (owner's reference, 2026-11-15): the
-     * buyer's details sit in the left column and the agreement and the button
-     * in the right, and both belong to the same submit. The discount code is
-     * not a nested form (HTML has none) — its button is `type="button"` and
-     * Enter in its box applies it rather than paying.
+     * ONE FORM around the whole page: the details in the left column and the
+     * agreement and the button in the right belong to the same submit. The
+     * discount code is not a nested form (HTML has none) — its button is
+     * `type="button"` and Enter in its box applies it rather than paying.
      */
     <>
-    <form onSubmit={askToSign} className="es-co">
+    <form onSubmit={askToSign} className="es-co es-co--steps">
       <HoldBar expired={expired} remaining={remaining} totalMs={quote.heldForMs} noun={noun} />
 
       <nav aria-label="Breadcrumb" className="es-co__crumbs">
@@ -467,16 +491,128 @@ export default function CheckoutClient({ reservationId }) {
 
       <div className="es-co__grid">
         <div className="es-co__main">
-          {/* ── The order summary ─────────────────────────────────────── */}
-          {/* Redone 2026-11-22 (owner: "enhance it more professionally"): one
-              white card — the event as a compact row, then every line of the
-              order (tickets and extras), "Free" where a price is zero. */}
-          <section className="es-co__summary" aria-labelledby="co-summary">
-            <div className="es-co__summary-head">
-              <h2 id="co-summary" className="es-co__h2">Order summary</h2>
-              {ev.slug && (
-                <Link href={`/e/${ev.slug}`} className="es-co__edit">Event details</Link>
+          {/* ── 1 · Where the tickets go — a paid order only; a free one
+                asks the ticket holders alone (below). ─────────────────── */}
+          {!free && (
+          <section className="es-co__card es-co__details" aria-labelledby="co-details">
+            <StepHead n={steps.details} icon="user" id="co-details" title="Your details"
+              lede="Where we send your tickets. No account needed." />
+            <div className="es-co__fields">
+              {/* FIRST AND LAST NAME, TWO BOXES (owner, 2026-11-24). The first is
+                  required on every booking (owner, 2026-11-22); the last too
+                  when the organizer requires both on every ticket
+                  (holder_details 'full'). The API still receives one `name`
+                  and refuses a missing last name itself. */}
+              <Field
+                label="First name"
+                name="firstName"
+                type="text"
+                required
+                maxLength={60}
+                autoComplete="given-name"
+                value={buyer.first}
+                onChange={(e) => setBuyer((b) => withName(b, e.target.value, b.last))}
+              />
+              <Field
+                label="Last name"
+                name="lastName"
+                type="text"
+                required={quote.holders?.mode === 'full'}
+                optional={quote.holders?.mode !== 'full'}
+                maxLength={60}
+                autoComplete="family-name"
+                value={buyer.last}
+                onChange={(e) => setBuyer((b) => withName(b, b.first, e.target.value))}
+              />
+              {/* Required: the API refuses without one — the tickets go there. */}
+              <div className="es-co__wide">
+                <Field
+                  label="Email address"
+                  name="email"
+                  type="email"
+                  icon="mail"
+                  required
+                  inputMode="email"
+                  autoComplete="email"
+                  placeholder="you@example.com"
+                  hint={quote.holders?.mode === 'full'
+                    ? 'Your tickets arrive here. Your first and last name are printed on them.'
+                    : 'Your tickets and receipt arrive here.'}
+                  value={buyer.email}
+                  onChange={(e) => setBuyer((b) => ({ ...b, email: e.target.value }))}
+                />
+              </div>
+            </div>
+            {/* Optional texts, folded until asked for: the consent wording and
+                its separate, unticked boxes are unchanged once open. */}
+            <div className="es-co__sms">
+              {smsShown ? (
+                <SmsConsentFields mode="checkout" compact value={sms} onChange={setSms} phone={phone} onPhone={setPhone} showPhone
+                  organizerName={ev.organizerName} />
+              ) : (
+                <button type="button" className="es-co__addsms" onClick={() => setSmsOpen(true)}>
+                  <NavIcon name="phone" size={16} />
+                  <span>Also get your tickets by text</span>
+                  <small>Optional</small>
+                </button>
               )}
+            </div>
+          </section>
+          )}
+
+          {/* Whose guest (2026-11-23): the organizer's hosts, when they ask. */}
+          <GuestOfField
+            guestOf={quote.guestOf} value={guestOfId}
+            onChange={(id) => { setGuestOfChoice(id); setGuestOfError(null); }}
+            error={guestOfError}
+          />
+
+          {/* Who each ticket is for — two tickets and up, as the event asks
+              (2026-11-19); on a free order, always, with the lead guest first. */}
+          <HolderForms holders={free ? { mode: quote.holders?.mode || 'optional', slots: holderSlots } : quote.holders}
+            values={holderValues} onChange={setHolderValues}
+            buyer={buyer} phone={phone} error={holderError} lead={free} />
+
+          {/* ── 2 · Extras, chosen right here (2026-12-04). ──────────────── */}
+          {hasExtras && (
+            <CheckoutExtras
+              quote={quote}
+              reservationId={reservationId}
+              headers={token(reservation)}
+              organizerName={ev.organizerName}
+              onChanged={loadQuote}
+              step={steps.extras}
+            />
+          )}
+
+          {/* ── 3 · Card now, or pay the organizer — only when the event
+                takes both; card-only says so beside the button. ──────── */}
+          {showPayStep && (
+            <section className="es-co__card" aria-labelledby="co-pay">
+              <StepHead n={steps.pay} icon="card" id="co-pay" title="How will you pay?" />
+              <PayOptions
+                bare
+                options={payOptions}
+                mode={offlineMode ? 'offline' : 'card'}
+                onMode={setPayMode}
+                methodId={methodId}
+                onMethod={setMethodId}
+                timezone={ev.timezone}
+                cardTotalCents={quote.totalCents}
+                currency={quote.currency}
+              />
+            </section>
+          )}
+        </div>
+
+        <aside className="es-co__side">
+          {/* A free order says so, loudly: the buyer is not about to be charged. */}
+          {free && <FreeStamp />}
+
+          <section className="es-co__summary es-co__order" aria-labelledby="co-summary">
+            <div className="es-co__summary-head">
+              <h2 id="co-summary" className="es-co__h2">Your order</h2>
+              {ev.slug && <Link href={`/e/${ev.slug}`} className="es-co__edit">Event details</Link>}
             </div>
 
             <div className="es-co__event">
@@ -523,124 +659,6 @@ export default function CheckoutClient({ reservationId }) {
               </ul>
             ) : null}
 
-            <div className="es-co__summary-foot">
-              <span>Admits {quote.admits} {quote.admits === 1 ? 'person' : 'people'}</span>
-              <b className="es-nums">{priceOrFree(quote.totalCents, quote.currency)}</b>
-            </div>
-          </section>
-
-          {/* ── Extras: chosen with the tickets before checkout (owner,
-                2026-11-22); here the buyer is told plainly whether they
-                added any, with the way back to change them. ──────────── */}
-          <ExtrasAdded
-            quote={quote}
-            organizerName={ev.organizerName}
-            backHref={ev.slug ? (reservation.kind === 'general' ? `/e/${ev.slug}#event-tickets` : `/e/${ev.slug}/seats`) : null}
-          />
-
-          {/* ── Where the tickets go — a paid order only; a free one asks
-                the ticket holders alone (below). ─────────────────────── */}
-          {!free && (
-          /* REDESIGNED (owner, 2026-11-24: "very terrible in design"): a
-             header with one short line, the two names side by side, the email
-             across the full width with its icon, and the optional text
-             updates in a block of their own — instead of a half-width email
-             beside empty space and three loose "Optional" headings. */
-          <section className="es-co__card es-co__details" aria-labelledby="co-details">
-            <div className="es-co__details-head">
-              <span className="es-co__details-icon" aria-hidden="true"><NavIcon name="user" size={20} /></span>
-              <div className="fx-min0">
-                <h2 id="co-details" className="es-co__h2">Your details</h2>
-                {/* Guest checkout is a first-class path: an email, no account. */}
-                <p className="es-co__details-lede">Where we send your tickets. No account needed.</p>
-              </div>
-            </div>
-            <div className="es-co__fields">
-              {/* FIRST AND LAST NAME, TWO BOXES (owner, 2026-11-24). The first is
-                  required on every booking (owner, 2026-11-22); the last too
-                  when the organizer requires both on every ticket
-                  (holder_details 'full') — a one-ticket order's ticket is named
-                  from these. The API still receives one `name` and refuses a
-                  missing last name itself. */}
-              <Field
-                label="First name"
-                name="firstName"
-                type="text"
-                required
-                maxLength={60}
-                autoComplete="given-name"
-                value={buyer.first}
-                onChange={(e) => setBuyer((b) => withName(b, e.target.value, b.last))}
-              />
-              <Field
-                label="Last name"
-                name="lastName"
-                type="text"
-                required={quote.holders?.mode === 'full'}
-                optional={quote.holders?.mode !== 'full'}
-                maxLength={60}
-                autoComplete="family-name"
-                hint={quote.holders?.mode === 'full' ? 'This event prints your first and last name on the ticket.' : null}
-                value={buyer.last}
-                onChange={(e) => setBuyer((b) => withName(b, b.first, e.target.value))}
-              />
-              {/* Required: the API refuses without one — the tickets go there. */}
-              <div className="es-co__wide">
-                <Field
-                  label="Email address"
-                  name="email"
-                  type="email"
-                  icon="mail"
-                  required
-                  inputMode="email"
-                  autoComplete="email"
-                  placeholder="you@example.com"
-                  hint="Your tickets and receipt arrive here — please check it for typos."
-                  value={buyer.email}
-                  onChange={(e) => setBuyer((b) => ({ ...b, email: e.target.value }))}
-                />
-              </div>
-            </div>
-            <div className="es-co__sms">
-              <SmsConsentFields mode="checkout" compact value={sms} onChange={setSms} phone={phone} onPhone={setPhone} showPhone
-                organizerName={ev.organizerName} />
-            </div>
-          </section>
-          )}
-
-          {/* Who each ticket is for — two tickets and up, as the event asks
-              (2026-11-19); on a free order, always, with the lead guest first. */}
-          {/* Whose guest (2026-11-23): the organizer's hosts, when they ask. */}
-          <GuestOfField
-            guestOf={quote.guestOf} value={guestOfId}
-            onChange={(id) => { setGuestOfChoice(id); setGuestOfError(null); }}
-            error={guestOfError}
-          />
-
-          <HolderForms holders={free ? { mode: quote.holders?.mode || 'optional', slots: holderSlots } : quote.holders}
-            values={holderValues} onChange={setHolderValues}
-            buyer={buyer} phone={phone} error={holderError} lead={free} />
-        </div>
-
-        <aside className="es-co__side">
-          {/* A free order says so, loudly, the way the reference does: the
-              buyer is not about to be charged, and that is good news. */}
-          {free && <FreeStamp />}
-
-          <section className="es-co__total" aria-labelledby="co-total">
-            <h2 id="co-total" className="sr-only">Total and payment</h2>
-
-            <PayOptions
-              options={payOptions}
-              mode={offlineMode ? 'offline' : 'card'}
-              onMode={setPayMode}
-              methodId={methodId}
-              onMethod={setMethodId}
-              timezone={ev.timezone}
-              cardTotalCents={quote.totalCents}
-              currency={quote.currency}
-            />
-
             {!free && (
               <dl className="es-co__breakdown">
                 {((offlineMode && Array.isArray(payOptions.lines)) ? payOptions.lines : quote.lines).map((line) => (
@@ -663,7 +681,7 @@ export default function CheckoutClient({ reservationId }) {
                     <span><NavIcon name="tag" size={16} /> {discount.label} applied</span>
                     <button type="button" onClick={removePromo} disabled={busy === 'promo'} className="es-co__link">Remove</button>
                   </div>
-                ) : (
+                ) : promoOpen ? (
                   <div className="es-co__promo-row">
                     <input
                       value={promoCode}
@@ -672,6 +690,8 @@ export default function CheckoutClient({ reservationId }) {
                       placeholder="Discount code"
                       aria-label="Discount code"
                       className="es-input"
+                      // Opened by the buyer's own tap on "Have a discount code?".
+                      autoFocus
                     />
                     <button
                       type="button"
@@ -682,21 +702,24 @@ export default function CheckoutClient({ reservationId }) {
                       Apply
                     </button>
                   </div>
+                ) : (
+                  <button type="button" className="es-co__promo-open" onClick={() => setPromoOpen(true)}>
+                    <NavIcon name="tag" size={15} /> Have a discount code?
+                  </button>
                 )}
                 {promoError && <p role="alert" className="text-sm text-danger">{describeError(promoError).recovery}</p>}
               </div>
             )}
 
             <div className="es-co__total-row">
-              <span>Total amount</span>
+              <span>Total <small>· {quote.admits} {quote.admits === 1 ? 'person' : 'people'}</small></span>
               <b className="es-nums">{free ? 'Free' : formatMoney(offlineMode ? payOptions.totalCents : quote.totalCents, quote.currency)}</b>
             </div>
 
             {/* BRD §02 — the terms are accepted before buying, and the API
-                records the acceptance against the version shown. One box now
-                carries all three statements the reference had as three: the
-                terms, no refunds from Eventsli, and one entry per e-ticket.
-                Every word is still in front of the buyer; only the taps went. */}
+                records the acceptance against the version shown. One box
+                carries the terms, no refunds from Eventsli, and one entry per
+                e-ticket. */}
             <div className="es-co__agree">
               <label>
                 <input type="checkbox" required checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
@@ -733,7 +756,7 @@ export default function CheckoutClient({ reservationId }) {
               <NavIcon name={free ? 'ticket' : offlineMode ? 'cash' : 'lock'} size={20} />
               {busy === 'pay'
                 ? (free ? 'Getting your tickets…' : offlineMode ? 'Reserving…' : 'Taking you to payment…')
-                : free ? 'Get my free tickets' : offlineMode ? 'Reserve and get payment details' : `Pay ${formatMoney(quote.totalCents, quote.currency)}`}
+                : payLabel}
             </button>
             <p className="es-co__secure">
               <NavIcon name="pencil" size={16} />
@@ -741,7 +764,7 @@ export default function CheckoutClient({ reservationId }) {
                 ? 'You will sign to confirm, and your tickets appear straight away.'
                 : offlineMode
                   ? 'You will sign to confirm. You pay the organizer directly — Eventsli never takes this payment.'
-                  : 'You will sign to confirm, then finish on Stripe, our payment processor. Your card details never reach us.'}
+                  : 'You will sign to confirm, then pay securely on Stripe. Your card details never reach us.'}
             </p>
 
             <button type="button" onClick={abandon} disabled={busy === 'release'} className="es-co__release">
@@ -762,10 +785,25 @@ export default function CheckoutClient({ reservationId }) {
         error={signError}
         free={free}
         defaultName={leadName}
-        actionLabel={free ? 'Get my free tickets' : offlineMode ? 'Reserve and get payment details' : `Pay ${formatMoney(quote.totalCents, quote.currency)}`}
+        actionLabel={payLabel}
         busyLabel={free ? 'Getting your tickets…' : offlineMode ? 'Reserving…' : 'Taking you to payment…'}
       />
     </>
+  );
+}
+
+/** A step's heading: its number (or an icon when the form has one step). */
+function StepHead({ n, icon, id, title, lede = null }) {
+  return (
+    <div className="es-co__details-head">
+      {n
+        ? <span className="es-co__stepnum" aria-hidden="true">{n}</span>
+        : <span className="es-co__details-icon" aria-hidden="true"><NavIcon name={icon} size={20} /></span>}
+      <div className="fx-min0">
+        <h2 id={id} className="es-co__h2">{title}</h2>
+        {lede && <p className="es-co__details-lede">{lede}</p>}
+      </div>
+    </div>
   );
 }
 

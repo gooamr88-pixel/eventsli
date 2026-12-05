@@ -21,20 +21,23 @@ import { colors, space } from '@/ui/theme';
  * rather than a second copy of the rules here that drifts.
  */
 export default function SignUp() {
-  const [name, setName] = useState('');
+  // First and last name in two boxes (owner, 2026-12-04); the account keeps one full name.
+  const [first, setFirst] = useState('');
+  const [last, setLast] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   async function submit() {
-    if (name.trim().length < 2) return setError('Enter your name.');
+    if (!first.trim()) return setError('Enter your first name.');
+    if (!last.trim()) return setError('Enter your last name.');
     if (!email.trim()) return setError('Enter your email.');
     if (!password) return setError('Choose a password.');
     setBusy(true);
     setError(null);
     try {
-      await register(name.trim(), email.trim(), password);
+      await register(`${first.trim()} ${last.trim()}`, email.trim(), password);
       usePendingSignUp.getState().set(email.trim(), password);
       router.replace('/verify');
     } catch (err) {
@@ -55,7 +58,10 @@ export default function SignUp() {
           <Text variant="display" accessibilityRole="header">Create account</Text>
           <Text variant="body" color={colors.muted}>Save events, get reminders, and keep every ticket in one place.</Text>
         </View>
-        <Field label="Full name" icon="user" value={name} onChangeText={setName} autoComplete="name" textContentType="name" placeholder="First and last name" />
+        <View style={styles.names}>
+          <View style={{ flex: 1 }}><Field label="First name" value={first} onChangeText={setFirst} autoComplete="given-name" textContentType="givenName" /></View>
+          <View style={{ flex: 1 }}><Field label="Last name" value={last} onChangeText={setLast} autoComplete="family-name" textContentType="familyName" /></View>
+        </View>
         <Field
           label="Email"
           icon="mail"
@@ -92,6 +98,7 @@ export default function SignUp() {
 }
 
 const styles = StyleSheet.create({
+  names: { flexDirection: 'row', gap: space.md },
   root: { flex: 1, backgroundColor: colors.surface },
   body: { padding: space.xl, gap: space.lg },
 });

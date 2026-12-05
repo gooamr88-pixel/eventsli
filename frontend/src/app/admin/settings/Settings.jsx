@@ -47,6 +47,31 @@ const FORMS = {
       { name: 'require_approval', label: 'Review events before they go live', type: 'boolean' },
     ],
   },
+  // Ranking and balance (2026-12-05): backend utils/ranking.js.
+  discovery: {
+    title: 'Free listings in discovery',
+    hint: 'Free, display-only listings may take at most this share of the top results (search, recommended lists) and of each Tonight section while ticketed events are available. They are never hidden when there is nothing else to show.',
+    fields: [
+      { name: 'listing_share_pct', label: 'Most of the top results free listings may take', unit: '%', step: '1', min: 10, max: 100 },
+      // The recommended order's weights (any scale; only their proportions
+      // matter) and its two curves. Admin › Discovery shows how each version
+      // of these did on clicks and purchases.
+      { name: 'weight_quality', label: 'Weight: quality (photo, description, venue, host trust)', step: '1', min: 0, max: 100 },
+      { name: 'weight_location', label: 'Weight: location (near the visitor)', step: '1', min: 0, max: 100 },
+      { name: 'weight_timing', label: 'Weight: timing (coming up soon)', step: '1', min: 0, max: 100 },
+      { name: 'weight_interest', label: 'Weight: interests (kinds of events they book and save)', step: '1', min: 0, max: 100 },
+      { name: 'timing_days', label: 'How fast “soon” fades', unit: 'days', step: '1', min: 1, max: 365 },
+      { name: 'distance_km', label: 'Distance at which “near” counts half', unit: 'km', step: '1', min: 1, max: 1000 },
+    ],
+  },
+  // Trusted hosts (2026-12-05): backend utils/trustScore.js.
+  app_listings: {
+    title: 'Listings posted from the app',
+    hint: 'Off: every listing posted from the Eventsli app waits for an admin. On: a trusted host’s listing (trust score 70 or more) goes live at once when the content and spam checks find nothing, and admins are emailed to look afterwards.',
+    fields: [
+      { name: 'auto_publish_trusted', label: 'Trusted hosts’ clean app listings go live without waiting', type: 'boolean' },
+    ],
+  },
   currencies: {
     title: 'Countries open to organizers',
     hint: 'Where organizers can sign up and create events, and where buyers can pay by card. The currency follows the country and cannot be chosen separately.',

@@ -1,10 +1,11 @@
 'use client';
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { PUBLIC_API_URL } from '../utils/apiClient';
 import { formatMoney } from '../utils/money';
 import { formatEventTime } from '../lib/eventTime';
+import { trackPurchase } from '../lib/discoveryTrack';
 import NavIcon from '../components/shell/NavIcon';
 import PrintableTicket from './PrintableTicket';
 import CartNudge from '../components/cart/CartNudge';
@@ -57,6 +58,14 @@ export default function OrderConfirmation({
   const [bw, setBw] = useState(false);
   const [mode, setMode] = useState(null); // 'all' | 'selected' while printing
   const [hint, setHint] = useState(null);
+
+  // Credits the list this event was opened from, if any (lib/discoveryTrack).
+  const eventKey = event?.id || event?.slug || null;
+  useEffect(() => {
+    if (eventKey) trackPurchase({ id: event?.id, slug: event?.slug });
+    // Once per event shown, not per re-render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [eventKey]);
 
   const ids = tickets.map((t) => t.id);
   const chosen = ids.filter((id) => !excluded.has(id));

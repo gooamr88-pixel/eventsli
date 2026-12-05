@@ -142,6 +142,12 @@ export default function TicketStub({ ticket, qrSrc, timeZone = null, prominent =
               <div className="es-tkt__missing">
                 Given away — the new holder has the code.
               </div>
+            ) : !qrSrc && void_ ? (
+              // A voided ticket gets no code from the API (2026-12-04): the
+              // door refuses it, so nothing here may look like an entry pass.
+              <div className="es-tkt__missing">
+                Cancelled — this ticket no longer gets in.
+              </div>
             ) : !qrSrc ? (
               <div className="es-tkt__missing">
                 Code unavailable — reload, or ask the organizer to resend your ticket.

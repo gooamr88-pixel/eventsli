@@ -230,10 +230,12 @@ async function scan({
   if (!decoded) {
     // A phone let somebody in, with no signal, on a code that is not ours. The
     // answer cannot change that; the organizer must at least be able to see it.
+    const refused = { ok: false, result: 'invalid', message: 'That code was not issued by us.' };
     if (offlineAdmitted === true) {
-      await logForgedOffline({ qr, eventId, deviceId, clientScanId, occurredAt });
+      const flagged = await logForgedOffline({ qr, eventId, deviceId, clientScanId, occurredAt });
+      if (flagged) return { ...refused, conflict: true, letInOffline: true, ticket_id: flagged.ticketId, fresh: flagged.fresh };
     }
-    return { ok: false, result: 'invalid', message: 'That code was not issued by us.' };
+    return refused;
   }
 
   // A valid ticket for ANOTHER event must not open this door. Without this, one
@@ -263,7 +265,50 @@ async function scan({
     logger.warn({ err: error.message, eventId, deviceId }, 'scan: the check-in function did not answer');
     return { ok: false, result: 'error', message: UNAVAILABLE_MESSAGE, unavailable: true };
   }
+
+  // The phone ALREADY let this person in, with no signal, and the server says
+  // the ticket could not get in: cancelled or refunded after the phone's last
+  // sync, passed on, or the event shut. The refusal cannot undo the entry, so
+  // it is flagged as a conflict, the door phone shows it, and the organizer is
+  // emailed (2026-12-04; before, it was logged as a plain refusal, unflagged).
+  if (offlineAdmitted === true && data && data.ok === false && LET_IN_WRONGLY.has(data.result)) {
+    const fresh = await flagOfflineAdmission({
+      ticketId: decoded.ticketId, eventId, deviceId, clientScanId, occurredAt, result: data.result, message: data.message,
+    });
+    return { ...data, conflict: true, letInOffline: true, fresh };
+  }
   return withAddons(data, decoded.ticketId);
+}
+
+/** Refusals that, for a ticket a phone already let in offline, mean someone is inside who should not be. */
+const LET_IN_WRONGLY = new Set(['void', 'transferred', 'event_cancelled', 'event_not_open']);
+
+/**
+ * Records an offline admission the server would have refused, as a conflict
+ * on the ticket (the door list's "Needs a look" filter and the ticket's
+ * history). Keyed on the phone's scan id, so the same upload sent twice
+ * writes once — and alerts once. Returns true when this upload is the first
+ * to report it; false when already known or the record could not be written.
+ * Never throws: the upload's answer matters more than the flag.
+ */
+async function flagOfflineAdmission({ ticketId, eventId, deviceId, clientScanId, occurredAt, result, message }) {
+  try {
+    const when = occurredAt && !Number.isNaN(Date.parse(occurredAt)) ? occurredAt : new Date().toISOString();
+    const { error } = await supabase.from('scans').insert({
+      ticket_id: ticketId, event_id: eventId, device_id: deviceId, result,
+      occurred_at: when, method: 'offline', conflict: true,
+      client_scan_id: typeof clientScanId === 'string' && clientScanId ? clientScanId : null,
+      detail: `let in offline before the phone heard: ${message || result}`,
+    });
+    // 23505: an earlier upload of this same scan already recorded it.
+    if (error && error.code === '23505') return false;
+    if (error) throw new Error(error.message);
+    logger.warn({ eventId, deviceId, ticketId, result }, 'scan: a ticket the server refuses was let in offline');
+    return true;
+  } catch (err) {
+    logger.warn({ err: err.message, eventId, deviceId }, 'scan: could not flag an offline admission');
+    return false;
+  }
 }
 
 const UNAVAILABLE_MESSAGE = 'The check-in server could not decide this scan. It is sent again shortly.';
@@ -276,15 +321,16 @@ const UNAVAILABLE_MESSAGE = 'The check-in server could not decide this scan. It 
  * scan id: a re-upload writes nothing new.
  */
 async function logForgedOffline({ qr, eventId, deviceId, clientScanId, occurredAt }) {
+  // Returns { ticketId, fresh } when flagged on a ticket at this event, else null.
   try {
     const parts = String(qr || '').split('.');
-    if (parts.length !== 3) return;
+    if (parts.length !== 3) return null;
     const claims = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
     const ticketId = typeof claims?.tid === 'string' && UUID_RE.test(claims.tid) ? claims.tid : null;
-    if (!ticketId) return;
+    if (!ticketId) return null;
     const { data: ticket } = await supabase.from('tickets').select('id')
       .eq('id', ticketId).eq('event_id', eventId).maybeSingle();
-    if (!ticket) return;
+    if (!ticket) return null;
     const when = occurredAt && !Number.isNaN(Date.parse(occurredAt)) ? occurredAt : new Date().toISOString();
     const { error } = await supabase.from('scans').insert({
       ticket_id: ticket.id, event_id: eventId, device_id: deviceId, result: 'invalid',
@@ -294,9 +340,12 @@ async function logForgedOffline({ qr, eventId, deviceId, clientScanId, occurredA
     });
     // 23505: this scan was already logged by an earlier upload.
     if (error && error.code !== '23505') throw new Error(error.message);
+    if (error) return { ticketId: ticket.id, fresh: false };
     logger.warn({ eventId, deviceId, ticketId: ticket.id }, 'scan: a code that is not ours was admitted offline');
+    return { ticketId: ticket.id, fresh: true };
   } catch (err) {
     logger.warn({ err: err.message, eventId, deviceId }, 'scan: could not log a forged offline admission');
+    return null;
   }
 }
 
@@ -435,7 +484,24 @@ async function syncBatch({ deviceId, eventId, scans }) {
       results[index] = { clientScanId: s.clientScanId, ...r };
     }
   });
-  return results;
+
+  // Tell the organizer, once per upload, about anyone this upload reveals got
+  // in who should not have: a ticket cancelled or passed on after the phone's
+  // last sync, a forged code, or one ticket let in at two doors. Not awaited:
+  // the door phone's upload must not wait on an email.
+  const alerts = results
+    .map((r, i) => ({ ...r, occurredAt: queue[i]?.occurredAt || null }))
+    .filter((r) => r.conflict && !r.replay && (r.letInOffline ? r.fresh : true));
+  if (alerts.length) {
+    require('./doorConflictNotice').notifyDoorConflicts({ eventId, deviceId, conflicts: alerts })
+      .catch((err) => logger.error({ err: err.message, eventId }, 'door conflict notice failed'));
+  }
+  // `fresh` is the server's bookkeeping, not part of the answer.
+  return results.map((r) => {
+    if (!r || !('fresh' in r)) return r;
+    const { fresh: _fresh, ...rest } = r;
+    return rest;
+  });
 }
 
 async function gateStatus(eventId) {

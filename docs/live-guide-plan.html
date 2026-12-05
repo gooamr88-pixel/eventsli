@@ -1,0 +1,571 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Eventsli Tonight: Revised Product Plan</title>
+<style>
+  :root {
+    --bg: #ffffff; --surface: #f8f8f8; --text: #111018; --muted: #4a4a55; --border: #eaeaea;
+    --accent: #d61f2c; --accent-soft: #fff1f2; --yellow: #ffcc00; --ok: #166534; --ok-soft: #e7f6ec;
+    --warn: #92400e; --warn-soft: #fdf3e2; --code: #f4f4f6; --link: #b3141f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111018; --surface: #1b1a24; --text: #f4f4f6; --muted: #c9c8d6; --border: #2c2b38;
+      --accent: #ff7b83; --accent-soft: #2a1418; --ok: #7bd99c; --ok-soft: #12261a;
+      --warn: #f5c27a; --warn-soft: #2a1f10; --code: #23222e; --link: #ff9aa1;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 900px; margin: 0 auto; padding: 32px 18px 96px; }
+  a { color: var(--link); }
+  .tag { display: inline-block; background: var(--yellow); color: #111018; font-weight: 700; font-size: 13px; padding: 3px 10px; border-radius: 999px; }
+  h1 { font-family: Montserrat, system-ui, sans-serif; font-size: 34px; line-height: 1.15; margin: 14px 0 8px; letter-spacing: -0.01em; }
+  .lede { color: var(--muted); font-size: 18px; margin: 0 0 18px; }
+  .meta { color: var(--muted); font-size: 14px; }
+  nav { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 16px 22px; margin: 24px 0 32px; }
+  nav ol { margin: 0; padding-left: 20px; columns: 2; column-gap: 32px; }
+  nav a { color: var(--text); text-decoration: none; }
+  nav a:hover { text-decoration: underline; }
+  section { border-top: 1px solid var(--border); padding-top: 26px; margin-top: 30px; }
+  h2 { display: flex; align-items: center; gap: 12px; font-family: Montserrat, system-ui, sans-serif; font-size: 24px; margin: 0 0 10px; }
+  h2 .n { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); color: #fff; display: grid; place-items: center; font-size: 16px; }
+  h3 { font-size: 17px; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; }
+  ul, ol { margin: 0 0 12px; padding-left: 22px; }
+  li { margin: 4px 0; }
+  sup a { text-decoration: none; font-size: 12px; }
+  .note, .warn, .ok, .big { border-radius: 12px; padding: 14px 18px; margin: 16px 0; }
+  .note { background: var(--accent-soft); }
+  .warn { background: var(--warn-soft); color: var(--warn); }
+  .ok { background: var(--ok-soft); color: var(--ok); }
+  .big { background: var(--surface); border: 2px solid var(--accent); }
+  .big p:last-child, .note p:last-child, .warn p:last-child, .ok p:last-child { margin-bottom: 0; }
+  table { width: 100%; border-collapse: collapse; margin: 12px 0 18px; font-size: 14.5px; }
+  th, td { text-align: left; vertical-align: top; padding: 9px 10px; border-bottom: 1px solid var(--border); }
+  th { background: var(--surface); font-weight: 650; }
+  .scroll { overflow-x: auto; }
+  code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 0.9em; background: var(--code); padding: 1px 6px; border-radius: 6px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 14px 0; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 14px 16px; }
+  .card h4 { margin: 0 0 6px; font-size: 15.5px; }
+  .card p { margin: 0; font-size: 14.5px; color: var(--muted); }
+  .phones { display: flex; flex-wrap: wrap; gap: 22px; justify-content: center; margin: 18px 0; }
+  .phone { width: 320px; border: 10px solid #111018; border-radius: 34px; background: var(--bg); padding: 14px; font-size: 14px; box-shadow: 0 10px 30px rgba(0,0,0,.12); }
+  .phone .bar { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; margin-bottom: 8px; }
+  .phone .title { font-family: Montserrat, system-ui, sans-serif; font-weight: 800; font-size: 20px; margin: 2px 0 8px; }
+  .phone .chips { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .phone .hero { background: #111018; color: #fff; border-radius: 16px; padding: 12px 14px; margin-bottom: 10px; }
+  .phone .hero small { color: var(--yellow); font-weight: 700; letter-spacing: .05em; }
+  .phone .row { border: 1px solid var(--border); border-radius: 12px; padding: 9px 12px; margin: 8px 0; }
+  .phone .row span { color: var(--muted); font-size: 12px; display: block; }
+  .phone .lbl { font-size: 11px; font-weight: 750; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 12px 0 2px; }
+  .phone .btn { float: right; background: var(--accent); color: #fff; font-size: 12px; font-weight: 700; border-radius: 999px; padding: 3px 10px; margin-left: 8px; }
+  .pill { display: inline-block; font-size: 12px; font-weight: 650; padding: 2px 8px; border-radius: 999px; background: var(--code); }
+  .pill.y { background: var(--yellow); color: #111018; }
+  .pill.r { background: var(--accent); color: #fff; }
+  .cut { text-decoration: line-through; color: var(--muted); }
+  .sources li { font-size: 14px; margin: 6px 0; word-break: break-word; }
+  footer { margin-top: 48px; color: var(--muted); font-size: 13px; }
+  @media (max-width: 680px) { nav ol { columns: 1; } h1 { font-size: 28px; } .phone { width: 100%; max-width: 340px; } }
+</style>
+</head>
+<body>
+<main>
+
+<header>
+  <span class="tag">Revision 2 · focused on going out</span>
+  <h1>Eventsli Tonight</h1>
+  <p class="lede">Open Eventsli and see, within seconds, what's on tonight and tomorrow near you, then book it in one tap. Once you have a ticket, the event page becomes the most useful page for that night: the organizer's tips, what to expect, live updates at the door, and your group. Eventsli carries no alcohol-centred or otherwise prohibited events at all.</p>
+  <p class="meta">4 December 2026 · Replaces the first draft (the wider "live guide") · All countries, with Egypt and Ramadan 2027 as the launch moment · Sources in [brackets], listed at the end · No app code was changed for this plan.</p>
+</header>
+
+<div class="note">
+  <p><strong>What changed from the first draft:</strong> hotels, restaurants, tours and trip planning are out, because our users are mostly locals who use Google for food and won't book hotels through us. The focus is now two things: <strong>Tonight</strong> (finding and booking something to go to) and the <strong>Event Day page</strong> (making a bought ticket as useful as possible). A content rule has been added: alcohol-centred and otherwise prohibited events and venues are not allowed on Eventsli at all.</p>
+</div>
+
+<nav>
+  <strong>Contents</strong>
+  <ol>
+    <li><a href="#verdict">The short version</a></li>
+    <li><a href="#pushback">Where I'd push back</a></li>
+    <li><a href="#cuts">What we cut, keep and add</a></li>
+    <li><a href="#research">What the best going-out apps teach us</a></li>
+    <li><a href="#tonight">Product 1: Tonight</a></li>
+    <li><a href="#eventday">Product 2: the Event Day page</a></li>
+    <li><a href="#seasons">Seasons: Ramadan first</a></li>
+    <li><a href="#groups">Going as a group</a></li>
+    <li><a href="#booking">One-tap booking, honestly</a></li>
+    <li><a href="#rule">The content rule</a></li>
+    <li><a href="#organizers">What organizers do and get</a></li>
+    <li><a href="#eventsli">How it plugs into Eventsli</a></li>
+    <li><a href="#money">Business model</a></li>
+    <li><a href="#risks">Risks</a></li>
+    <li><a href="#roadmap">Roadmap to Ramadan</a></li>
+    <li><a href="#metrics">How we'll know it works</a></li>
+    <li><a href="#decisions">Decisions (locked)</a></li>
+    <li><a href="#sources">Sources</a></li>
+  </ol>
+</nav>
+
+<section id="verdict">
+  <h2><span class="n">1</span>The short version</h2>
+  <div class="big">
+    <p><strong>Eventsli becomes the place you check before going out.</strong> It has two screens that matter:</p>
+    <ol>
+      <li><strong>Tonight:</strong> what's on now, tonight, tomorrow and this weekend, sorted by start time and how long it takes to get there. Each card has a one-tap "Get tickets."</li>
+      <li><strong>The Event Day page:</strong> after you buy, it changes with the clock. Before the event it shows what to expect and the organizer's tips. On the day it shows your gate, door status and live updates. Afterwards it asks for a review from people who were actually there.</li>
+    </ol>
+    <p>What makes it different isn't AI or more listings. It's three things nobody in Egypt joins up today: <strong>the organizer speaking directly to ticket holders</strong>, <strong>booking as a group</strong> (tables, friends, pay your share), and <strong>a clean, family-safe line-up</strong> you can trust without checking.</p>
+  </div>
+  <p><strong>Launch moment:</strong> Ramadan 2027, expected to start around 8 February <sup><a href="#s15">[15]</a><a href="#s16">[16]</a></sup>, about nine weeks from now. Ramadan nights in Cairo are a huge going-out season. Venues run tents every night, the culture ministry ran more than 4,000 events in 2026 <sup><a href="#s19">[19]</a></sup>, and guides tell people to book tents directly with each venue, often by phone or WhatsApp <sup><a href="#s17">[17]</a><a href="#s18">[18]</a></sup>. That's exactly the gap our table booking fills, and it's a season that fits the content rule naturally.</p>
+</section>
+
+<section id="pushback">
+  <h2><span class="n">2</span>Where I'd push back</h2>
+
+  <h3>1. "Tonight" fails without enough events. Supply comes before screens.</h3>
+  <p>In most cities, on most nights, Eventsli has nothing on "tonight" yet. A Tonight screen that's empty three nights out of four teaches people not to open it. So:</p>
+  <ul>
+    <li><strong>The screen flexes, and says so honestly.</strong> Starting soon → Tonight → Tomorrow → This weekend → Coming soon. If nothing is close, it widens the area and tells you ("Nothing tonight within 30 min, here's what's on within an hour").</li>
+    <li><strong>Recurring events.</strong> A weekly comedy night, a Friday family show or a Ramadan tent open for 30 nights becomes one listing with many dates. This is the cheapest way to fill "tonight," and Eventsli doesn't support it yet.</li>
+    <li><strong>Win organizers season by season.</strong> Ramadan tents first, then Eid, then summer.</li>
+  </ul>
+
+  <h3>2. "One tap" isn't true in Egypt yet</h3>
+  <p>Card checkout on Eventsli runs only where verified (Canada and the US today). Elsewhere it's pay-the-organizer. In Egypt, wallets and InstaPay lead growth while card use is still limited <sup><a href="#s25">[25]</a></sup>. Until we have a local payment partner (Paymob or Fawry), "one tap" in Egypt means "one tap to hold your seats, then pay." Free events can be truly one tap today. <strong>Start the local payment partner's paperwork now</strong>, because merchant onboarding takes time.</p>
+
+  <h3>3. People go out in groups. Build for the group, not the individual.</h3>
+  <p>Ramadan suhoor, Christmas parties, galas, birthdays and family nights are almost never one person. Eventsli already has table seating, open tables and per-ticket holders. Adding "invite friends to this table, each pays their share" plus a WhatsApp share card would beat anything we found. Partiful's growth shows how much people value the group-planning layer <sup><a href="#s4">[4]</a></sup>.</p>
+
+  <h3>4. "Near me" should mean travel time, not kilometres</h3>
+  <p>In Cairo, 12 km can be 20 minutes or 90. Let people choose their areas ("New Cairo, Zayed, Maadi") and sort by estimated travel time rather than straight-line distance. That's more useful, and it's also more private than tracking exact location.</p>
+
+  <h3>5. The content rule is a brand promise, but it has a cost. Decide the line now.</h3>
+  <p>Done well, "everything on Eventsli is alcohol-free and family-safe" is a real reason to trust the app, and not only in Egypt. In the US the share of adults who drink hit a record low of 54% in 2025, and 50% among under-35s <sup><a href="#s13">[13]</a><a href="#s14">[14]</a></sup>. But much of Egypt's summer North Coast music calendar is held at beach bars and clubs with 21+ rules <sup><a href="#s21">[21]</a><a href="#s22">[22]</a></sup>, so the rule will cost us some supply there. That's fine, as long as it's a choice we make on purpose and enforce when events are created, not after complaints. Details in <a href="#rule">section 10</a>.</p>
+
+  <h3>6. Keep AI in the back room</h3>
+  <p>With a local audience and a focused catalogue, an "Ask" chat box isn't the headline any more. Use the AI we already run to do the quiet jobs: drafting an organizer's "what to expect" from their description, screening new events against the content rule, and understanding searches like "family thing Friday under 500." Don't build a chat screen.</p>
+</section>
+
+<section id="cuts">
+  <h2><span class="n">3</span>What we cut, keep and add</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Cut</th><th>Why</th></tr>
+    <tr><td class="cut">Hotels and "stay nearby"</td><td>Locals don't need them and won't book them through us</td></tr>
+    <tr><td class="cut">Restaurants, "eat before / after"</td><td>People already use Google for food. It also risks recommending venues that break the content rule.</td></tr>
+    <tr><td class="cut">Tours, attractions, heritage links, fair-price cards</td><td>Built for tourists, not our users</td></tr>
+    <tr><td class="cut">Multi-day trip mode, itineraries</td><td>Google Maps already does this for free in 200+ countries <sup><a href="#s1">[1]</a></sup></td></tr>
+    <tr><td class="cut">Places database (Overture, Google Places for the public)</td><td>No longer needed. Saves cost and terms risk.</td></tr>
+    <tr><td class="cut">Affiliate revenue (Booking.com, tour sites)</td><td>Gone with the features above</td></tr>
+    <tr><td class="cut">"Ask" chat screen</td><td>AI moves behind the scenes (see push-back 6)</td></tr>
+  </table>
+  </div>
+  <div class="scroll">
+  <table>
+    <tr><th>Keep from the first draft</th><th>Add</th></tr>
+    <tr>
+      <td>
+        <ul>
+          <li>The ticket as context (seat, gate, times)</li>
+          <li>The organizer's voice (tips, updates)</li>
+          <li>Live door status from check-in scans</li>
+          <li>Reviews only from scanned ticket holders</li>
+          <li>Event Day page saved for offline use</li>
+          <li>Lock-screen Live Activity on event day</li>
+          <li>Inside the attendee app and website, not a new app</li>
+          <li>"Maps never move by themselves"</li>
+        </ul>
+      </td>
+      <td>
+        <ul>
+          <li><strong>Tonight</strong> screen, sorted by start time and travel time</li>
+          <li><strong>Recurring events</strong> (nightly, weekly)</li>
+          <li><strong>Seasonal hubs:</strong> Ramadan, Eid, Christmas and New Year, summer</li>
+          <li><strong>Group booking:</strong> invite to my table, pay your share</li>
+          <li><strong>Follow</strong> organizers and venues, plus a daily "Tonight" alert</li>
+          <li><strong>Waiting list</strong> for sold-out events</li>
+          <li><strong>Structured "Know before you go"</strong></li>
+          <li><strong>Organizer live updates</strong> pushed to ticket holders</li>
+          <li><strong>The content rule</strong> and how we enforce it</li>
+          <li><strong>A local payment partner</strong> for Egypt</li>
+        </ul>
+      </td>
+    </tr>
+  </table>
+  </div>
+</section>
+
+<section id="research">
+  <h2><span class="n">4</span>What the best going-out apps teach us</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>App</th><th>What works</th><th>Lesson for us</th></tr>
+    <tr><td><strong>DICE</strong> (global)</td><td>The full price shown up front. A waiting list for sold-out shows. Following friends and seeing what they're going to. Recommendations from your music taste <sup><a href="#s2">[2]</a><a href="#s3">[3]</a></sup>.</td><td>Honesty and the waiting list build loyalty. Its friend and transfer features draw the most complaints <sup><a href="#s2">[2]</a></sup>, so group features have to be simple and reliable.</td></tr>
+    <tr><td><strong>Fever</strong> (global)</td><td>A city feed of things to do, plus its own events <sup><a href="#s7">[7]</a></sup>.</td><td>A strong feed needs owned or exclusive supply. Our version is organizers who sell only on Eventsli.</td></tr>
+    <tr><td><strong>Eventbrite</strong> (global)</td><td>4.6M events and 258M tickets in 2025 <sup><a href="#s5">[5]</a></sup>. Its marketplace drives a share of sales, estimated by a competitor at about 30% <sup><a href="#s6">[6]</a></sup>.</td><td>A discovery screen is something organizers will pay for, if it's proven to bring them buyers. Report "sold through Tonight" to organizers.</td></tr>
+    <tr><td><strong>Partiful</strong> (US)</td><td>Group invites. Added 2M users in 2025. 60%+ of its active users open it weekly <sup><a href="#s4">[4]</a></sup>.</td><td>The group, not the individual, drives repeat use.</td></tr>
+    <tr><td><strong>Gametime</strong> (US)</td><td>"Last call" tickets after the start. Says nearly 60% of its purchases happen within 36 hours of the event <sup><a href="#s10">[10]</a></sup>.</td><td>"Starting soon" is a real moment for some events. Other studies show Gen Z buying earlier and being price-sensitive <sup><a href="#s11">[11]</a><a href="#s12">[12]</a></sup>, so we need both early-bird pricing and "tonight."</td></tr>
+    <tr><td><strong>Webook</strong> (Saudi Arabia)</td><td>One app for events, with an AI booking assistant on WhatsApp <sup><a href="#s8">[8]</a><a href="#s9">[9]</a></sup>.</td><td>WhatsApp is where groups decide. Our share and invite flow should land there.</td></tr>
+    <tr><td><strong>Egypt today</strong></td><td>Several ticket sellers <sup><a href="#s27">[27]</a></sup>. Tents and many venues take bookings by phone or WhatsApp <sup><a href="#s17">[17]</a><a href="#s18">[18]</a></sup>. Discovery happens on social media: about 22M people reachable on Instagram in Oct 2026 <sup><a href="#s24">[24]</a></sup>, and 51.6M social media users <sup><a href="#s23">[23]</a></sup>.</td><td>Nobody gives one trusted "tonight" view with group table booking. Every event should have a share card made for Instagram Stories and WhatsApp, because that's where discovery starts.</td></tr>
+  </table>
+  </div>
+</section>
+
+<section id="tonight">
+  <h2><span class="n">5</span>Product 1: Tonight</h2>
+  <p>This becomes the attendee app's home screen, and the website's homepage gets the same top section.</p>
+  <div class="phones">
+    <div class="phone" aria-label="Sketch of the Tonight screen">
+      <div class="bar"><span>Thu · 18:05</span><span>New Cairo ▾</span></div>
+      <div class="title">Tonight</div>
+      <div class="chips"><span class="pill y">All</span><span class="pill">Family</span><span class="pill">Music</span><span class="pill">Comedy</span><span class="pill">Free</span><span class="pill">Ramadan</span></div>
+      <div class="lbl">Starting soon</div>
+      <div class="row"><span class="btn">Get tickets</span><strong>Stand-up night</strong><span>19:00 · 15 min away · from EGP 250 · 12 left</span></div>
+      <div class="lbl">Tonight</div>
+      <div class="row"><span class="btn">Book table</span><strong>Ramadan tent: suhoor & oud</strong><span>After Taraweeh · 25 min · tables of 4–8</span></div>
+      <div class="row"><span class="btn">Get tickets</span><strong>Family magic show</strong><span>20:00 · 30 min · from EGP 150</span></div>
+      <div class="lbl">Tomorrow · From organizers you follow</div>
+      <div class="row"><span class="btn">Get tickets</span><strong>Live band concert</strong><span>Fri 21:00 · 40 min · 70% sold</span></div>
+      <div class="lbl">This weekend</div>
+      <div class="row"><strong>6 more events</strong><span>See all →</span></div>
+    </div>
+  </div>
+  <h3>Rules for the screen</h3>
+  <ul>
+    <li><strong>Time first.</strong> Sections in this order: Starting soon (in the next 3 hours and still selling), Tonight, Tomorrow, This weekend. Within each, order by start time, then travel time.</li>
+    <li><strong>Every card answers three questions at a glance:</strong> when, how far, how much. It also shows a "selling fast" or "12 left" signal, but only when it's true.</li>
+    <li><strong>The button matches the event:</strong> "Get tickets," "Book table," "RSVP free," or "Join waiting list."</li>
+    <li><strong>Your areas, not GPS.</strong> Pick up to three areas once (home, work, weekend). Approximate location is an optional extra. Travel time starts as an estimate, with live traffic later.</li>
+    <li><strong>Quick filters:</strong> Family, Music, Comedy, Free, plus the current season (for example, Ramadan). Category and venue filters already exist.</li>
+    <li><strong>Never empty:</strong> widen the area or time window and say so. The last resort is "Coming soon" events with "Notify me" (already built).</li>
+    <li><strong>One alert a day at most:</strong> "Tonight near you: 3 events, 1 from an organizer you follow," at a time the user picks (default 5pm). Off by default until the user follows someone or saves an area.</li>
+    <li><strong>Only content that passes the rule</strong> appears on this screen, in alerts and in search (<a href="#rule">section 10</a>).</li>
+    <li><strong>Later:</strong> a home-screen widget showing the next three things tonight.</li>
+  </ul>
+</section>
+
+<section id="eventday">
+  <h2><span class="n">6</span>Product 2: the Event Day page</h2>
+  <p>One page per ticket (app and web) that changes with the clock. It reuses the current ticket and event screens and adds what's missing.</p>
+  <div class="scroll">
+  <table>
+    <tr><th>Moment</th><th>What the page leads with</th></tr>
+    <tr><td><strong>Just bought</strong></td><td>Your tickets and seats, add to calendar, invite your group, share card, "Know before you go"</td></tr>
+    <tr><td><strong>Days before</strong></td><td>Countdown, what to expect, the line-up or schedule, the organizer's tips, transfer a ticket</td></tr>
+    <tr><td><strong>Event day</strong></td><td>When to leave, getting there and parking, your gate and entry, weather. Ramadan events also show the iftar or suhoor time for that venue.</td></tr>
+    <tr><td><strong>Doors open</strong></td><td>Door status from check-in scans ("Gate B is moving fast"), your QR code full-screen, seat or table on the map, live updates</td></tr>
+    <tr><td><strong>During</strong></td><td>"Now on stage" from the schedule, vendor booths on the floor plan, message the organizer</td></tr>
+    <tr><td><strong>After</strong></td><td>A 10-second review (scanned ticket holders only), photos, follow the organizer, "their next event"</td></tr>
+  </table>
+  </div>
+
+  <h3>"Know before you go": structured, not a wall of text</h3>
+  <p>Organizers fill a short form. Each field is optional, gets an icon, and shows only if filled. The AI can draft it from the event description for the organizer to approve.</p>
+  <div class="grid">
+    <div class="card"><h4>Timing</h4><p>Doors · start · expected end · last entry · iftar/suhoor served at</p></div>
+    <div class="card"><h4>Entry</h4><p>Which gate · ID needed · age limit · bag rules · re-entry · what to show at the door</p></div>
+    <div class="card"><h4>Who it suits</h4><p>Family-friendly · kids' ages · women's or family seating · accessibility · quiet areas</p></div>
+    <div class="card"><h4>On site</h4><p>Food available · prayer area · parking · toilets · cash or card at stalls · smoking area</p></div>
+    <div class="card"><h4>Dress & bring</h4><p>Dress code · what to bring · what's not allowed</p></div>
+    <div class="card"><h4>Organizer's tips</h4><p>Free text: "Arrive by 8, parking fills fast," "Use the north entrance"</p></div>
+  </div>
+
+  <h3>Live updates from the organizer</h3>
+  <p>Organizers get a "Post update" button in the dashboard and the check-in app ("Doors delayed 20 minutes," "Gate C now open," "Rain plan: moving indoors"). Each update appears at the top of the page and, if the organizer chooses, is sent as a push to ticket holders. These are notices, not event edits, so they don't wait for the admin review that live-event edits go through today. They are rate-limited, and the content rule still applies.</p>
+
+  <div class="phones">
+    <div class="phone" aria-label="Sketch of the Event Day page">
+      <div class="bar"><span>Fri · 20:41</span><span>Doors open</span></div>
+      <div class="hero"><small>DOORS OPEN · STARTS 21:00</small><br><strong>Live band concert</strong><br><span style="font-size:12px;opacity:.8">Table 12 · 4 guests · Gate B</span></div>
+      <div class="row"><span class="pill r">Update · 20:30</span> Gate C is now open too, shorter line.</div>
+      <div class="row"><strong>Gate B is moving fast</strong><span>62% of guests already in</span></div>
+      <div class="row"><strong>Show my QR</strong><span>Works offline</span></div>
+      <div class="row"><strong>Know before you go</strong><span>Family-friendly · prayer area · free parking north lot</span></div>
+      <div class="row"><strong>Tonight's schedule</strong><span>21:00 Opening · 21:30 Main set · 23:00 End</span></div>
+      <div class="row"><strong>Your group</strong><span>Sara ✓ · Omar ✓ · Mona (not paid yet)</span></div>
+    </div>
+  </div>
+</section>
+
+<section id="seasons">
+  <h2><span class="n">7</span>Seasons: Ramadan first</h2>
+  <p>A season hub is a themed version of Tonight that appears for its dates: its own banner, filters and copy. Seasons are configured per market, so each country gets its own calendar.</p>
+
+  <h3>Ramadan 2027 (expected ~8 Feb – ~9 Mar) <sup><a href="#s15">[15]</a><a href="#s16">[16]</a></sup></h3>
+  <ul>
+    <li><strong>Times that make sense in Ramadan:</strong> each event can be set to "at iftar," "after Taraweeh" or "suhoor." The app shows the actual time for that venue's location and date, calculated on the device, and the organizer can override it.</li>
+    <li><strong>Nightly tents as one listing:</strong> recurring dates, per-night table maps, and "Tonight / Tomorrow" availability at a glance.</li>
+    <li><strong>Tables for groups:</strong> book a table for 4–10, invite family or friends, and each pays their share (<a href="#groups">section 8</a>).</li>
+    <li><strong>Filters for the season:</strong> Iftar, Suhoor, Family, Religious & cultural (the existing Faith and Culture categories), Kids.</li>
+    <li><strong>Supply plan:</strong> sign up tents and cultural venues in December and January, while they're still planning. The popular tents need booking well ahead <sup><a href="#s20">[20]</a></sup>. Pitch "your tables, booked and paid, no more phone calls," using the table maps they can draw in Venue Studio.</li>
+    <li><strong>Eid al-Fitr</strong> follows straight after: family outings, concerts, kids' shows. The same hub switches to "Eid."</li>
+  </ul>
+
+  <h3>Other seasons</h3>
+  <ul>
+    <li><strong>Christmas and New Year:</strong> too close to build anything new this year. Use the existing "Holidays & seasonal" category for a simple banner now, and build the full hub for December 2027 (Christmas parties, family New Year, church concerts).</li>
+    <li><strong>Summer (Egypt's North Coast, Sahel):</strong> high demand, but much of the music calendar is built around beach bars and clubs <sup><a href="#s21">[21]</a><a href="#s22">[22]</a></sup>. Focus on family concerts, festivals and cultural nights that pass the rule.</li>
+    <li><strong>Other countries:</strong> the same tool covers Ramadan and Eid wherever Muslim communities live (including Canada and the US), plus each market's own holidays.</li>
+  </ul>
+</section>
+
+<section id="groups">
+  <h2><span class="n">8</span>Going as a group</h2>
+  <ol>
+    <li><strong>Share card:</strong> every event and every booking produces a clean card sized for WhatsApp and Instagram Stories, with live "X left." Tapping it opens the event page (web or app).</li>
+    <li><strong>Invite to my booking:</strong> the buyer adds people by name or phone. This reuses ticket holders, which already exist. Each person gets their own ticket on their phone, and transfer already exists.</li>
+    <li><strong>Pay your share</strong> (the big one): book a table, then send each friend a link to pay their part. The table is held for a set time, and the organizer sees "3 of 5 paid." This works with card where available and pay-the-organizer elsewhere.</li>
+    <li><strong>Going with:</strong> private by default. Your group sees each other on the Event Day page. Nothing is shown publicly about who is going. This matters for privacy, especially for women and families.</li>
+    <li><strong>Later:</strong> follow friends (opt-in), and a "friends are going" note on Tonight cards, but only between people who both agreed.</li>
+  </ol>
+</section>
+
+<section id="booking">
+  <h2><span class="n">9</span>One-tap booking, honestly</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Case</th><th>Today</th><th>Target</th></tr>
+    <tr><td>Free events</td><td>First name only</td><td>One tap for signed-in users</td></tr>
+    <tr><td>Card markets (CA/US)</td><td>Stripe checkout</td><td>Saved details + Apple Pay / Google Pay in one sheet</td></tr>
+    <tr><td>Egypt and other card-limited markets</td><td>Pay the organizer (InstaPay, wallet, cash) with receipt upload</td><td>A local payment partner (Paymob or Fawry) for cards, wallets and InstaPay in-app. Until then: "hold seats in one tap, pay within X minutes."</td></tr>
+    <tr><td>Tables, groups</td><td>Buyer pays for the whole table</td><td>Pay-your-share links with a hold timer</td></tr>
+    <tr><td>Sold out</td><td>Nothing</td><td>Waiting list, with returned tickets offered to the next person in line <sup><a href="#s3">[3]</a></sup></td></tr>
+  </table>
+  </div>
+  <p class="meta">Stripe serves businesses in 46 countries <sup><a href="#s26">[26]</a></sup>. Eventsli's card checkout runs only where it has been verified.</p>
+</section>
+
+<section id="rule">
+  <h2><span class="n">10</span>The content rule</h2>
+  <div class="big">
+    <p><strong>The rule (decided 4 December 2026):</strong> events and venues built around alcohol, gambling, sexual or adult content, drugs, or other clearly prohibited activities are <strong>not allowed on Eventsli at all</strong>. They can't be listed, sold, promoted or sponsored. Because they never get published, they can never appear on Tonight, Home, season hubs, search, alerts, emails or share cards either.</p>
+  </div>
+  <h3>What it covers</h3>
+  <ul>
+    <li><strong>Not allowed:</strong> bar, pub and wine nights, brewery or wine festivals, "open bar" parties, pub crawls, casino or betting nights, adult shows, anything where alcohol or a prohibited activity is the main draw or the selling point.</li>
+    <li><strong>Grey zones (decided):</strong>
+      <ul>
+        <li>A concert in a hall that happens to have a bar is <strong>allowed</strong>, as long as the listing doesn't mention or advertise drinks.</li>
+        <li>Events at venues that are themselves bars, pubs, clubs or casinos are <strong>not allowed</strong>.</li>
+        <li>The "Nightlife" category is renamed <strong>"Late night"</strong>, and every event in it goes through the checks below. "Food & drink" stays, for food festivals and markets.</li>
+      </ul>
+    </li>
+  </ul>
+  <h3>How we enforce it (at creation, not after complaints)</h3>
+  <ol>
+    <li><strong>The organizer declares it:</strong> a required question when creating an event ("Is alcohol served or promoted?"), plus a policy checkbox.</li>
+    <li><strong>Automatic screening:</strong> the AI we already run checks the title, description, images and venue name against the rule, and flags anything doubtful for review instead of publishing it.</li>
+    <li><strong>A venue list:</strong> admins mark venues that are bars or clubs. Events there are held back automatically.</li>
+    <li><strong>Admin review queue:</strong> flagged events go to the existing approval queue. Admins approve it or reject it with a reason the organizer can fix.</li>
+    <li><strong>User reports:</strong> "This event breaks Eventsli's guidelines" on every event page.</li>
+    <li><strong>Sponsors too:</strong> sponsor logos and offers go through the same check.</li>
+    <li><strong>A public guidelines page</strong> in plain language, so organizers know the line before they create an event.</li>
+  </ol>
+</section>
+
+<section id="organizers">
+  <h2><span class="n">11</span>What organizers do and get</h2>
+  <div class="grid">
+    <div class="card"><h4>They do</h4><p>Fill "Know before you go" (AI-drafted). Post live updates. Set recurring dates. Choose a "starting soon" price if they want one. Answer the content question.</p></div>
+    <div class="card"><h4>They get</h4><p>Buyers from Tonight and the season hubs ("23 tickets sold through Tonight"). Followers who get notified about new events. Group bookings for tables. Fewer "where's the gate?" messages.</p></div>
+    <div class="card"><h4>Optional, paid</h4><p>A "Featured" slot on Tonight or a season hub, always labelled and subject to the content rule.</p></div>
+  </div>
+</section>
+
+<section id="eventsli">
+  <h2><span class="n">12</span>How it plugs into Eventsli</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Already built</th><th>Used for</th></tr>
+    <tr><td>Near-me events (<code>/public/events/near</code>, <code>/public/cities/nearest</code>), city and venue filters, categories</td><td>The base query for Tonight</td></tr>
+    <tr><td>Events in the venue's own timezone</td><td>Correct "tonight" and "tomorrow" for every country</td></tr>
+    <tr><td>Highlights, policies, schedule (<code>event_schedule</code>), hosts, sponsors, vendors and floor plan</td><td>"Know before you go," "Now on stage," booths on the map</td></tr>
+    <tr><td>Table seating, open tables, theatre seating, Venue Studio</td><td>Ramadan tents and group tables</td></tr>
+    <tr><td>Ticket holders, transfer, resend, add to calendar, message organizer</td><td>Inviting your group, the Event Day page</td></tr>
+    <tr><td>Check-in app scans</td><td>Door status, and "verified attendee" for reviews</td></tr>
+    <tr><td>App notifications (manual + rules), Expo push, FCM</td><td>The daily Tonight alert, live updates, "doors open"</td></tr>
+    <tr><td>Coming soon + "Notify me"</td><td>Never-empty fallback, the waiting list's starting point</td></tr>
+    <tr><td>Offline (pay-the-organizer) checkout, markets</td><td>Booking where cards are limited, hold-then-pay</td></tr>
+    <tr><td>AI layer (event drafts, assistant, quotas)</td><td>Drafting "Know before you go," content screening, smart search</td></tr>
+    <tr><td>Admin approval queue, live-event change review</td><td>The content rule's review step</td></tr>
+    <tr><td>Organizer profiles</td><td>Following organizers</td></tr>
+  </table>
+  </div>
+  <h3>New pieces</h3>
+  <ul>
+    <li><strong>Data:</strong>
+      <ul>
+        <li>Event dates (recurring occurrences), plus a "relative time" option for iftar, Taraweeh and suhoor.</li>
+        <li>Structured "Know before you go" fields.</li>
+        <li>Organizer updates.</li>
+        <li>Follows (organizer and venue).</li>
+        <li>Saved areas.</li>
+        <li>A waiting list.</li>
+        <li>Group bookings with per-person payment status.</li>
+        <li>Verified reviews.</li>
+        <li>Content declaration and screening results.</li>
+        <li>A venue flag list.</li>
+        <li>Season definitions per market.</li>
+      </ul>
+    </li>
+    <li><strong>API:</strong>
+      <ul>
+        <li><code>GET /public/tonight?areas…&amp;date</code>: one call returning the sections already grouped and filtered by the rule.</li>
+        <li><code>GET /app/tickets/:id/day</code>: the Event Day page in one call, cached for offline.</li>
+        <li>Organizer update and follow endpoints.</li>
+      </ul>
+    </li>
+    <li><strong>App:</strong> Tonight replaces the current Home layout, plus the Event Day page, share cards, area picker and group invite flow.</li>
+    <li><strong>Web:</strong> the same Tonight section on the homepage, and the Event Day view on the ticket page.</li>
+    <li><strong>Dashboard:</strong> "Know before you go" form, "Post update," recurring dates, followers count, "sold through Tonight" report, content declaration.</li>
+    <li><strong>Admin:</strong> season manager, venue flag list, content review filter, Featured slots.</li>
+  </ul>
+</section>
+
+<section id="money">
+  <h2><span class="n">13</span>Business model</h2>
+  <ul>
+    <li><strong>Ticket fees</strong> on more tickets: the whole point. Tonight, season hubs, follows and the waiting list all exist to sell the next ticket.</li>
+    <li><strong>Featured slots</strong> for organizers on Tonight and season hubs. Always labelled, capped at one in five cards, and the content rule applies.</li>
+    <li><strong>Season sponsorship</strong> ("Ramadan nights on Eventsli, presented by…") for brands that pass the rule.</li>
+    <li><strong>No affiliate income and no consumer subscription.</strong> Free for attendees.</li>
+  </ul>
+</section>
+
+<section id="risks">
+  <h2><span class="n">14</span>Risks</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Risk</th><th>Mitigation</th></tr>
+    <tr><td><strong>Empty Tonight screen</strong> (not enough events)</td><td>Flexible time window and area, recurring events, Coming soon fallback, a season-by-season organizer drive. Don't market Tonight in a city until it has events most nights.</td></tr>
+    <tr><td><strong>Missing Ramadan</strong> (late build or late sign-ups)</td><td>Ship in phases (below). Start organizer sign-ups in December, independent of the build.</td></tr>
+    <tr><td><strong>Content rule gaps</strong> (an alcohol-centred event slips through)</td><td>Screening at creation, venue list, user reports, fast takedown, a public guidelines page</td></tr>
+    <tr><td><strong>Lost supply</strong> from the rule (beach clubs, bars)</td><td>Accept it as a brand choice. Replace it with family, cultural, comedy and seasonal supply.</td></tr>
+    <tr><td><strong>Payments in Egypt</strong></td><td>Hold-then-pay now. Start the local payment partner's paperwork now.</td></tr>
+    <tr><td><strong>Fake urgency</strong> ("only 3 left" when it isn't true)</td><td>Scarcity labels only from real stock. Never invented.</td></tr>
+    <tr><td><strong>Group payment disputes</strong> (friend never pays)</td><td>Hold timer, buyer can cover the rest or release the seats, clear organizer view</td></tr>
+    <tr><td><strong>Alert fatigue</strong></td><td>At most one Tonight alert a day, each type switchable, organizer updates rate-limited</td></tr>
+    <tr><td><strong>Privacy</strong> (location, who's going)</td><td>Areas instead of GPS by default. "Going with" visible only inside the group. Follows are private.</td></tr>
+  </table>
+  </div>
+</section>
+
+<section id="roadmap">
+  <h2><span class="n">15</span>Roadmap to Ramadan</h2>
+  <div class="scroll">
+  <table>
+    <tr><th>Phase</th><th>When</th><th>Ships</th></tr>
+    <tr><td><strong>A · Foundations</strong></td><td>Now → mid-January</td><td>
+      <ul>
+        <li>Content rule (declaration, screening, venue list, guidelines page).</li>
+        <li>Tonight screen (app + web) with areas and the flexible window.</li>
+        <li>Event Day page v1: "Know before you go," schedule, getting there, offline.</li>
+        <li>Share cards.</li>
+        <li>Start the local payment partner's paperwork.</li>
+        <li>Start Ramadan organizer sign-ups.</li>
+      </ul>
+    </td></tr>
+    <tr><td><strong>B · Ramadan-ready</strong></td><td>Mid-January → ~1 February</td><td>
+      <ul>
+        <li>Recurring nightly events.</li>
+        <li>Iftar, Taraweeh and suhoor relative times.</li>
+        <li>Ramadan hub.</li>
+        <li>Organizer live updates with push.</li>
+        <li>Door status on the Event Day page.</li>
+        <li>Daily Tonight alert.</li>
+        <li>Invite-your-group (holders).</li>
+      </ul>
+    </td></tr>
+    <tr><td><strong>C · Run Ramadan & Eid</strong></td><td>~8 February → mid-March</td><td>
+      <ul>
+        <li>Watch the numbers daily and fix quickly.</li>
+        <li>Pay-your-share if it's ready in time. Otherwise the buyer pays for the whole table, as today.</li>
+        <li>The hub switches to Eid.</li>
+      </ul>
+    </td></tr>
+    <tr><td><strong>D · Deepen</strong></td><td>After Eid → summer</td><td>
+      <ul>
+        <li>Follow organizers and venues.</li>
+        <li>Waiting list.</li>
+        <li>Verified reviews.</li>
+        <li>Lock-screen Live Activity.</li>
+        <li>Local payment partner live in-app.</li>
+        <li>Featured slots.</li>
+        <li>Home-screen widget.</li>
+        <li>Summer hub.</li>
+        <li>Arabic, if you choose it for the local push.</li>
+      </ul>
+    </td></tr>
+  </table>
+  </div>
+</section>
+
+<section id="metrics">
+  <h2><span class="n">16</span>How we'll know it works</h2>
+  <ul>
+    <li><strong>Tonight coverage:</strong> the share of nights a user's areas have at least 3 bookable events. Don't advertise a city below this.</li>
+    <li><strong>Tonight → ticket conversion,</strong> and tickets sold through Tonight per week (reported to organizers too).</li>
+    <li><strong>Repeat going-out:</strong> buyers who buy again within 30 days.</li>
+    <li><strong>Group size:</strong> average tickets per booking, and pay-your-share completion rate.</li>
+    <li><strong>Event Day page opens</strong> on event day per ticket, and fewer "where/when" messages to organizers.</li>
+    <li><strong>Rule health:</strong> events flagged, time to decision, user reports that turned out to be valid.</li>
+    <li><strong>Ramadan:</strong> number of tents and venues signed, tables booked, nights with sold-out tables.</li>
+  </ul>
+</section>
+
+<section id="decisions">
+  <h2><span class="n">17</span>Decisions (locked 4 December 2026)</h2>
+  <p class="meta">You chose the content rule's scope. You asked me to decide the rest ("do best").</p>
+  <ol>
+    <li><strong>Content rule:</strong> not allowed on Eventsli at all (your decision). Grey zones as in section 10.</li>
+    <li><strong>Launch:</strong> Ramadan 2027, Greater Cairo first. Other cities get Tonight as soon as they have events most nights.</li>
+    <li><strong>Pay-your-share:</strong> Phase D, so it can't put Ramadan at risk. For Ramadan, one person books and pays for the table and invites the group as ticket holders, which works today.</li>
+    <li><strong>Local payment partner:</strong> yes. Start onboarding with a local partner (Paymob or Fawry) now. This needs you to apply, because it's a merchant application in the company's name.</li>
+    <li><strong>Featured slots:</strong> allowed in Phase D. Always labelled, at most one in five cards, and the content rule applies.</li>
+    <li><strong>Arabic:</strong> after Ramadan (Phase D). The app and web are English today, and a proper right-to-left Arabic version shouldn't be rushed. Organizers can already write their event text in Arabic.</li>
+  </ol>
+  <div class="ok"><p><strong>Build order:</strong> Phase A starts with the content rule, because every later screen depends on the catalogue being clean. Then the Tonight screen, then the Event Day page.</p></div>
+</section>
+
+<section id="sources">
+  <h2><span class="n">18</span>Sources</h2>
+  <p class="meta">Searched 4 December 2026. Company figures are self-reported unless noted. Ramadan dates are astronomical forecasts and depend on moon sighting.</p>
+  <ol class="sources">
+    <li id="s1">TechCrunch: Google Maps can now build trip itineraries with real-time details (16 Nov 2026). <a href="https://techcrunch.com/2026/11/16/google-maps-can-now-build-trip-itineraries-with-real-time-details-about-each-stop/">techcrunch.com</a></li>
+    <li id="s2">App Store: DICE – Live Shows (features and user reviews). <a href="https://apps.apple.com/gb/app/dice-live-shows/id898358948">apps.apple.com</a></li>
+    <li id="s3">TicketNews: Mobile ticketing app DICE puts fans first with transparency, waiting lists. <a href="https://www.ticketnews.com/2019/09/mobile-ticketing-app-dice-puts-fans-first-with-transparency-waiting-lists/">ticketnews.com</a></li>
+    <li id="s4">CNBC via NBC: Meet Partiful, the Gen Z party-planning staple. <a href="https://www.nbcnewyork.com/news/business/money-report/meet-partiful-the-gen-z-party-planning-staple-thats-taking-on-apple/6231135/">nbcnewyork.com</a></li>
+    <li id="s5">Eventbrite, Inc. Form 10-K, fiscal year 2025. <a href="https://www.sec.gov/Archives/edgar/data/1475115/000147511526000005/eb-20251231.htm">sec.gov</a></li>
+    <li id="s6">Ticket Tailor (a competitor): The event discovery myth. <a href="https://www.tickettailor.com/blog/the-event-discovery-myth-why-more-event-organisers-are-ditching-big-ticketing-platforms">tickettailor.com</a></li>
+    <li id="s7">Wikipedia: Fever (app). <a href="https://en.wikipedia.org/wiki/Fever_(app)">wikipedia.org</a></li>
+    <li id="s8">Zawya: webook.com launches AI booking assistant across X, Instagram, WhatsApp. <a href="https://www.zawya.com/en/press-release/companies-news/webook.com-launches-ai-booking-assistant-across-x-instagram-whatsapp-and-its-app-423332">zawya.com</a></li>
+    <li id="s9">App Store: webook.com – fun things to do. <a href="https://apps.apple.com/app/id6468667896">apps.apple.com</a></li>
+    <li id="s10">Gametime: LastCall, get in after the event starts. <a href="https://gametime.co/blog/gametime-last-call-last-minute-events">gametime.co</a></li>
+    <li id="s11">TicketNews: Study shows Gen Z ticket buyers shift to early-bird deals (Jul 2025). <a href="https://www.ticketnews.com/2025/07/study-gen-z-ticket-buyers-shift-to-early-bird-deals">ticketnews.com</a></li>
+    <li id="s12">eMarketer: Gen Z consumers are turned off by high-priced events. <a href="https://www.emarketer.com/content/gen-z-consumers-turned-off-by-high-priced-events">emarketer.com</a></li>
+    <li id="s13">Gallup: Americans' drinking remains at record low (2025). <a href="https://news.gallup.com/poll/713534/americans-drinking-remains-at-record-low.aspx">news.gallup.com</a></li>
+    <li id="s14">Fortune: Gen Z drinking attitudes, Gallup survey (Aug 2025). <a href="https://fortune.com/2025/08/13/gen-z-drinking-alcohol-attitudes-gallup-survey/">fortune.com</a></li>
+    <li id="s15">The National: Ramadan 2027 dates and Eid Al Fitr holiday. <a href="https://www.thenationalnews.com/news/uae/2026/09/09/ramadan-2027-dates-eid-al-fitr-holiday/">thenationalnews.com</a></li>
+    <li id="s16">Gulf News: When is Ramadan 2027? <a href="https://gulfnews.com/uae/ramadan/when-is-ramadan-2027-the-expected-date-moon-sighting-and-eid-explained-1.500630523">gulfnews.com</a></li>
+    <li id="s17">Bayut Egypt: Ramadan tents in Cairo worth booking (2026). <a href="https://www.bayut.eg/mybayut/en/ramadan-tents-in-cairo-worth-booking-2026-2/">bayut.eg</a></li>
+    <li id="s18">Scene Eats: A guide to Ramadan tents and experiences for 2026. <a href="https://sceneeats.com/Guides/A-Guide-to-Ramadan-Tents-Experiences-for-2026">sceneeats.com</a></li>
+    <li id="s19">Scene Now: More than 4,000 cultural events scheduled during Ramadan in Egypt. <a href="https://scenenow.com/ArtsAndCulture/More-Than-4-000-Cultural-Events-Scheduled-During-Ramadan-in-Egypt">scenenow.com</a></li>
+    <li id="s20">Wego: Ramadan in Egypt. <a href="https://blog.wego.com/ramadan-in-egypt/">blog.wego.com</a></li>
+    <li id="s21">Scoop Empire: Every must-see concert in Sahel this summer. <a href="https://scoopempire.com/your-guide-to-every-must-see-concert-in-sahel-this-summer/">scoopempire.com</a></li>
+    <li id="s22">Songkick: Adriatique at Zahra North Coast (21+, advance tickets only). <a href="https://www.songkick.com/concerts/43304677-adriatique-at-zahra-north-coast">songkick.com</a></li>
+    <li id="s23">DataReportal: Digital 2026 – Egypt. <a href="https://datareportal.com/reports/digital-2026-egypt">datareportal.com</a></li>
+    <li id="s24">Ahram Online: Instagram's advertising audience in Egypt. <a href="https://english.ahram.org.eg/News/583270.aspx">english.ahram.org.eg</a></li>
+    <li id="s25">IBS Intelligence: Egypt's card payments grow but digital wallets take the lead. <a href="https://ibsintelligence.com/ibsi-news/egypts-card-payments-grow-but-digital-wallets-take-the-lead/">ibsintelligence.com</a></li>
+    <li id="s26">Stripe: Global businesses (availability). <a href="https://stripe.com/use-cases/global-businesses">stripe.com</a></li>
+    <li id="s27">IQ Magazine: International Ticketing Report 2025 – Egypt. <a href="https://www.iqmagazine.com/publications/international-ticketing-report-2025/egypt/">iqmagazine.com</a></li>
+  </ol>
+</section>
+
+<footer>Eventsli · Tonight plan · revision 2 · 4 December 2026. This is a plan only. No app code, data or settings were changed.</footer>
+</main>
+</body>
+</html>

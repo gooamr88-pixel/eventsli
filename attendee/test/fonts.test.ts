@@ -31,22 +31,23 @@ test('no screen names a font by string — always through theme `fonts`', () => 
   expect(offenders).toEqual([]);
 });
 
-test('headings are Bold, never ExtraBold or Black', () => {
+// 2026-12-04 (owner: too big, too heavy): headings SemiBold or Bold, one step smaller.
+test('headings are SemiBold or Bold, never ExtraBold or Black', () => {
   for (const v of ['title', 'section', 'heading', 'screenTitle', 'display', 'hero'] as const) {
-    expect(type[v].fontFamily).toBe('Inter_700Bold');
+    expect(['Inter_600SemiBold', 'Inter_700Bold']).toContain(type[v].fontFamily);
   }
 });
 
 test('reading sizes stay big enough to read', () => {
-  expect(type.body.fontSize).toBeGreaterThanOrEqual(16);
-  expect(type.small.fontSize).toBeGreaterThanOrEqual(15);
-  expect(type.caption.fontSize).toBeGreaterThanOrEqual(13);
+  expect(type.body.fontSize).toBeGreaterThanOrEqual(15);
+  expect(type.small.fontSize).toBeGreaterThanOrEqual(14);
+  expect(type.caption.fontSize).toBeGreaterThanOrEqual(12);
   const tiny = all.flatMap(({ p, s }) => [...s.matchAll(/fontSize:\s*(\d+)/g)]
     .filter((m) => Number(m[1]) < 11).map((m) => `${p}: ${m[0]}`));
   expect(tiny).toEqual([]);
 });
 
 test('a section heading stands well above the text under it', () => {
-  expect(type.section.fontSize).toBeGreaterThanOrEqual(type.body.fontSize + 6);
+  expect(type.section.fontSize).toBeGreaterThanOrEqual(type.body.fontSize + 4);
   expect(type.section.fontSize).toBeGreaterThan(type.title.fontSize);
 });

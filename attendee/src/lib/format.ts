@@ -28,10 +28,14 @@ export function eventDate(iso: string | null | undefined, timeZone?: string | nu
   return safe(() => new Date(iso).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', ...zone(timeZone) }));
 }
 
-/** "8:00 PM" */
+/**
+ * "8:00 PM". iOS writes a narrow no-break space before AM/PM ("12:00 AM"),
+ * so it is made a plain space here — otherwise listedTime's "no time entered"
+ * check never matched on an iPhone and lists read "12:00 AM" (2026-12-04).
+ */
 export function eventTime(iso: string | null | undefined, timeZone?: string | null): string {
   if (!iso) return '';
-  return safe(() => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...zone(timeZone) }));
+  return safe(() => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', ...zone(timeZone) })).replace(/[  ]/g, ' ');
 }
 
 /** "Nov 20, 2026 • 8:00 PM" */
@@ -193,4 +197,13 @@ export function daysUntil(startsAt: string, timeZone: string | null | undefined,
     }
   };
   return Math.round((Date.parse(day(Date.parse(startsAt))) - Date.parse(day(now))) / 86_400_000);
+}
+
+/**
+ * "Yousef Amr Mahmoud" → first "Yousef", last "Amr Mahmoud". Accounts keep one
+ * full name; the app asks first and last in two boxes (2026-12-04).
+ */
+export function splitName(full: string | null | undefined): { first: string; last: string } {
+  const parts = (full ?? '').trim().split(/\s+/).filter(Boolean);
+  return { first: parts[0] ?? '', last: parts.slice(1).join(' ') };
 }

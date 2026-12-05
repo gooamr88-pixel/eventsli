@@ -17,6 +17,9 @@ router.get('/saved-events/ids', c.savedEventIds);
 router.put('/saved-events/:eventId', param('eventId').isUUID(), validate, c.saveEvent);
 router.delete('/saved-events/:eventId', param('eventId').isUUID(), validate, c.unsaveEvent);
 
+// The kinds of events this person books and saves, for recommendations (2026-12-05).
+router.get('/interests', require('../controllers/discoveryEngagementController').interests);
+
 // ─── Notifications ─────────────────────────────────────────────────────────
 router.get('/notifications', c.notifications);
 router.post(

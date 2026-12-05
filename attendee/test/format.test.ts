@@ -1,6 +1,6 @@
 import type { Order } from '../src/api/types';
 import { isUpcoming } from '../src/hooks/useTickets';
-import { countdown, daysUntil, eventHours, eventLongDay, eventTime, eventSpanText, minorDigits, money, price } from '../src/lib/format';
+import { countdown, daysUntil, eventHours, eventLongDay, eventTime, eventSpanText, minorDigits, listedTime, money, price, splitName } from '../src/lib/format';
 
 /**
  * Money is an integer in the currency's MINOR unit. Dividing everything by 100
@@ -101,5 +101,31 @@ describe('the next-event pass day words', () => {
   });
   test('next week counts calendar days', () => {
     expect(daysUntil('2026-12-11T05:00:00Z', ny, now)).toBe(8);
+  });
+});
+
+describe('splitName', () => {
+  it('splits at the first space and keeps the rest as the last name', () => {
+    expect(splitName('Yousef Amr Mahmoud')).toEqual({ first: 'Yousef', last: 'Amr Mahmoud' });
+    expect(splitName('  Cher ')).toEqual({ first: 'Cher', last: '' });
+    expect(splitName(null)).toEqual({ first: '', last: '' });
+  });
+});
+
+describe('listedTime on iPhone', () => {
+  it('hides midnight even when the clock writes a narrow space before AM (iOS)', () => {
+    expect(listedTime('2026-12-31T08:00:00Z', 'America/Los_Angeles')).toBe('');
+    expect(eventTime('2026-12-31T08:00:00Z', 'America/Los_Angeles')).toBe('12:00 AM');
+    expect(eventTime('2026-12-12T02:00:00Z', 'America/Chicago')).toBe('8:00 PM');
+  });
+  it('treats the iPhone narrow no-break space as a plain one', () => {
+    const spy = jest.spyOn(Date.prototype, 'toLocaleTimeString').mockReturnValue('12:00 AM');
+    try {
+      expect(listedTime('2026-12-31T08:00:00Z', 'America/Los_Angeles')).toBe('');
+      spy.mockReturnValue('8:00 PM');
+      expect(eventTime('2026-12-12T02:00:00Z', 'America/Chicago')).toBe('8:00 PM');
+    } finally {
+      spy.mockRestore();
+    }
   });
 });

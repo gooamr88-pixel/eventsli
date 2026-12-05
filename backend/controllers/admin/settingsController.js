@@ -275,8 +275,12 @@ async function clearAudit(req, res, next) {
     const days = scope === 'older' ? Number(req.body.days) : null;
     const before = scope === 'older' ? new Date(Date.now() - days * 86_400_000).toISOString() : new Date().toISOString();
 
+    // Moderation entries (content.*) are not cleared: the database keeps them
+    // for seven years (admin_audit_keep_moderation, 20270103090000), and one
+    // of them in the range would refuse the whole delete.
     const { error, count } = await supabase.from('admin_audit').delete({ count: 'exact' })
       .neq('action', 'audit.cleared')
+      .not('action', 'like', 'content.%')
       .lt('created_at', before);
     if (error) throw new Error(`audit clear failed: ${error.message}`);
 

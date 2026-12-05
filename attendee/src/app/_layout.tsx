@@ -3,6 +3,10 @@ import { Inter_500Medium } from '@expo-google-fonts/inter/500Medium';
 import { Inter_600SemiBold } from '@expo-google-fonts/inter/600SemiBold';
 import { Inter_700Bold } from '@expo-google-fonts/inter/700Bold';
 import { Inter_800ExtraBold } from '@expo-google-fonts/inter/800ExtraBold';
+import { IBMPlexSansArabic_400Regular } from '@expo-google-fonts/ibm-plex-sans-arabic/400Regular';
+import { IBMPlexSansArabic_500Medium } from '@expo-google-fonts/ibm-plex-sans-arabic/500Medium';
+import { IBMPlexSansArabic_600SemiBold } from '@expo-google-fonts/ibm-plex-sans-arabic/600SemiBold';
+import { IBMPlexSansArabic_700Bold } from '@expo-google-fonts/ibm-plex-sans-arabic/700Bold';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { useFonts } from 'expo-font';
 import { Stack, type ErrorBoundaryProps } from 'expo-router';
@@ -16,6 +20,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { useSession } from '@/auth/session';
 import { usePendingSignUp } from '@/auth/pending';
 import { renderDemoHold, renderDemoMode, renderDemoPendingEmail } from '@/dev/renderDemo';
+import { useLang } from '@/lib/i18n';
 import { useReservation } from '@/lib/reservation';
 import { lockLeftToRight } from '@/lib/ltr';
 import { lockPhonesToPortrait } from '@/lib/orientation';
@@ -53,6 +58,8 @@ export default function RootLayout() {
   const [fontsReady, fontError] = useFonts({
     // One family for the whole app (ui/theme.ts `fonts`, 2026-12-02).
     Inter_400Regular, Inter_500Medium, Inter_600SemiBold, Inter_700Bold, Inter_800ExtraBold,
+    // Arabic text — organizers' Arabic titles, and Tonight / Event Day in Arabic (2026-12-04).
+    IBMPlexSansArabic_400Regular, IBMPlexSansArabic_500Medium, IBMPlexSansArabic_600SemiBold, IBMPlexSansArabic_700Bold,
   });
   const fontsLoaded = fontsReady || Boolean(fontError);
   const hydrated = useSession((s) => s.hydrated);
@@ -64,6 +71,8 @@ export default function RootLayout() {
 
   useEffect(() => {
     void useSession.getState().hydrate();
+    // English or Arabic for Tonight and the Event Day page (lib/i18n.ts).
+    void useLang.getState().load();
     // The Checkout frame's hold, in a development web render only (dev/renderDemo.ts).
     const demoHold = renderDemoHold();
     if (demoHold) useReservation.getState().start(demoHold);
@@ -109,11 +118,18 @@ export default function RootLayout() {
             <Stack.Screen name="event/[slug]/seats" />
             <Stack.Screen name="checkout/[reservationId]" />
             <Stack.Screen name="checkout/confirmed" options={{ gestureEnabled: false, animation: 'fade' }} />
+            <Stack.Screen name="checkout/offline/[id]" />
             <Stack.Screen name="ticket/[orderId]" />
+            {/* The going-out guide (2026-12-04): Tonight, and the Event Day page. */}
+            <Stack.Screen name="tonight" />
+            <Stack.Screen name="day/[eventId]" />
             <Stack.Screen name="organizer/[slug]" />
             <Stack.Screen name="notifications" />
             <Stack.Screen name="settings" />
             <Stack.Screen name="resend" />
+            {/* Post an event from the app (2026-12-05): display-only, always reviewed. */}
+            <Stack.Screen name="host/index" />
+            <Stack.Screen name="host/new" options={{ presentation: 'modal', gestureEnabled: false }} />
             <Stack.Screen name="city" options={{ presentation: 'modal' }} />
           </Stack>
           {/* The app's own dialog, for every confirm and notice (ui/Dialog.tsx). */}

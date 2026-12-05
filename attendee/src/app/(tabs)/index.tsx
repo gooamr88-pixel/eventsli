@@ -12,8 +12,9 @@ import { messageFor } from '@/api/client';
 import { categories, notifications, sponsors, trending } from '@/api/endpoints';
 import type { EventCard } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
-import { upcomingQuery } from '@/hooks/useCategoryCovers';
+import { upcomingQuery, usePrefer } from '@/hooks/useCategoryCovers';
 import { useNearMe } from '@/hooks/useNearMe';
+import { useTonight } from '@/hooks/useTonight';
 import { useSaved } from '@/hooks/useSaved';
 import { isUpcoming, useTickets } from '@/hooks/useTickets';
 import { NO_FILTERS, toParams, type Filters } from '@/lib/filters';
@@ -26,6 +27,8 @@ import { asCard, useRecent } from '@/lib/recent';
 import { Empty, Failed, Section } from '@/ui/bits';
 import { categoryLook } from '@/ui/categoryLook';
 import { openEvent } from '@/ui/EventCard';
+import { WhyLine } from '@/ui/WhyLine';
+import { trackClick, trackImpressions } from '@/lib/discoveryTrack';
 import { EventRail } from '@/ui/EventRail';
 import { FilterSheet } from '@/ui/FilterSheet';
 import { Icon } from '@/ui/Icon';
@@ -36,6 +39,7 @@ import { NextEventPass } from '@/ui/NextEventPass';
 import { Pressy, Skeleton } from '@/ui/motion';
 import { SiteCard } from '@/ui/SiteCard';
 import { SponsorStrip } from '@/ui/SponsorStrip';
+import { TonightBand } from '@/ui/TonightBand';
 import { Text } from '@/ui/Text';
 import { colors, fonts, space } from '@/ui/theme';
 
@@ -82,12 +86,15 @@ export default function Home() {
   const recent = useRecent((s) => s.items);
   useEffect(() => { void useRecent.getState().load(); }, []);
   const nearMe = useNearMe();
+  // Tonight near you (2026-12-04): the chosen city, else the phone's position if already allowed.
+  const tonightFeed = useTonight(nearMe);
 
   const where = city?.city;
   const hot = useQuery({ queryKey: ['trending'], queryFn: trending });
   const cats = useQuery({ queryKey: ['categories'], queryFn: categories, staleTime: 3_600_000 });
   const partners = useQuery({ queryKey: ['sponsors'], queryFn: sponsors, staleTime: 3_600_000 });
-  const upcoming = useQuery(upcomingQuery(where, token));
+  const prefer = usePrefer();
+  const upcoming = useQuery(upcomingQuery(where, token, prefer));
   const unread = useQuery({
     queryKey: ['notifications', 'unread'],
     queryFn: () => notifications(token as string, 1).then((r) => Number(r.meta?.unread ?? 0)),
@@ -105,11 +112,15 @@ export default function Home() {
   const perPage = cols * 2;
   const popular = all.slice(0, perPage * 4);
   const cardW = Math.floor((inner - space.md * (cols - 1)) / cols);
+  // Discovery engagement (2026-12-05): what Popular showed and what was opened.
+  const trackCtx = useMemo(() => ({ ...(prefer ? { prefer } : {}), ...(where ? { nearCity: where } : {}) }), [prefer, where]);
+  useEffect(() => { if (popular.length) trackImpressions('app_home', 'recommended', trackCtx, popular); }, [popular, trackCtx]);
+  const openPopular = (e: EventCard, position: number) => trackClick('app_home', 'recommended', trackCtx, e, position);
   // Four and a bit across, so the row shows it scrolls.
   const tileW = Math.floor((inner - space.md * 4) / 4.4);
   const name = user?.fullName?.trim() || user?.email?.split('@')[0] || '';
 
-  const refresh = () => { void hot.refetch(); void upcoming.refetch(); void cats.refetch(); void partners.refetch(); };
+  const refresh = () => { void hot.refetch(); void upcoming.refetch(); void cats.refetch(); void partners.refetch(); void tonightFeed.refetch(); };
   const toExplore = (params?: Record<string, string>) => router.push({ pathname: '/(tabs)/explore', params });
   // The filter button: the website's filters in a sheet (owner, 2026-12-02);
   // "Show events" opens Explore with them. `n` makes the same choice twice
@@ -169,6 +180,11 @@ export default function Home() {
             to it — one tap to the QR (2026-12-02). ── */}
         {nextOrder ? <Container style={styles.section}><NextEventPass order={nextOrder} /></Container> : null}
 
+        {/* ── Tonight near you (2026-12-04, Live Guide plan §5): what's on now,
+            tonight and tomorrow, each with its booking button. ── */}
+        <TonightBand feed={tonightFeed.data} loading={tonightFeed.isLoading} city={where} gutter={gutter}
+          width={Math.min(190, Math.floor((inner - space.md * 2) / 2.3))} />
+
         {/* ── Explore Categories ── */}
         {shownCats.length ? (
           <View style={styles.section}>
@@ -203,7 +219,7 @@ export default function Home() {
           )}
         </Container>
         {!upcoming.isError && !upcoming.isLoading && popular.length ? (
-          <PopularPages events={popular} perPage={perPage} width={inner} gutter={gutter} cardW={cardW} isSaved={isSaved} flip={flip} />
+          <PopularPages events={popular} perPage={perPage} width={inner} gutter={gutter} cardW={cardW} isSaved={isSaved} flip={flip} onOpen={openPopular} />
         ) : null}
 
         {/* ── Near you ── */}
@@ -285,9 +301,10 @@ function Hero({ events, width, gutter }: { events: EventCard[]; width: number; g
  * site's cards, `perPage` of them, and a swipe moves a whole page. Dots under
  * it say which page, as under the hero. One page: no swipe, no dots.
  */
-function PopularPages({ events, perPage, width, gutter, cardW, isSaved, flip }: {
+function PopularPages({ events, perPage, width, gutter, cardW, isSaved, flip, onOpen }: {
   events: EventCard[]; perPage: number; width: number; gutter: number; cardW: number;
   isSaved: (id: string) => boolean; flip: (id: string) => void;
+  onOpen: (e: EventCard, position: number) => void;
 }) {
   const [page, setPage] = useState(0);
   const pages = useMemo(() => {
@@ -308,9 +325,16 @@ function PopularPages({ events, perPage, width, gutter, cardW, isSaved, flip }: 
         decelerationRate="fast"
         contentContainerStyle={{ paddingHorizontal: gutter, gap: gutter }}
         onMomentumScrollEnd={(ev) => setPage(Math.min(pages.length - 1, Math.max(0, Math.round(ev.nativeEvent.contentOffset.x / step))))}
-        renderItem={({ item }) => (
+        renderItem={({ item, index }) => (
           <View style={[styles.grid, { width }]}>
-            {item.map((e) => <SiteCard key={e.id} event={e} width={cardW} saved={isSaved(e.id)} onHeart={() => flip(e.id)} onPress={() => openEvent(e)} />)}
+            {item.map((e, i) => (
+              <View key={e.id} style={{ width: cardW, gap: 4 }}>
+                <SiteCard event={e} width={cardW} saved={isSaved(e.id)} onHeart={() => flip(e.id)}
+                  onPress={() => { onOpen(e, index * perPage + i); openEvent(e); }} />
+                {/* Why it is recommended (2026-12-05). */}
+                <WhyLine reasons={e.recommended?.reasons} />
+              </View>
+            ))}
           </View>
         )}
       />

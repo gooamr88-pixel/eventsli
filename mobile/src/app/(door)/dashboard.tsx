@@ -52,6 +52,8 @@ export default function Dashboard() {
   const [downloading, setDownloading] = useState(false);
   const held = pendingCount(records);
   const conflicts = records.filter((r) => r.answer?.conflict).length;
+  // Of those, guests let in on a ticket cancelled after the last sync (2026-12-04).
+  const letInWrongly = records.filter((r) => r.answer?.conflict && r.answer.letInOffline).length;
 
   const event = me.data?.event;
   const stats = status.data?.stats ?? me.data?.stats ?? null;
@@ -187,7 +189,11 @@ export default function Dashboard() {
       {gate?.locked && !gate.override ? (
         <Notice icon="ban" tone="danger" text={lockedNote(gate.reason) ?? 'Scanning is switched off for this event.'} />
       ) : conflicts > 0 ? (
-        <Notice icon="alert" tone="warning" text={`${conflicts} guest${conflicts === 1 ? '' : 's'} let in at two doors offline`} onPress={() => router.push('/settings/data-sync')} />
+        <Notice icon="alert" tone="warning" text={letInWrongly === conflicts
+          ? `${conflicts} guest${conflicts === 1 ? '' : 's'} let in offline on a cancelled ticket`
+          : letInWrongly > 0
+            ? `${conflicts} guests let in offline who shouldn’t have been`
+            : `${conflicts} guest${conflicts === 1 ? '' : 's'} let in at two doors offline`} onPress={() => router.push('/settings/data-sync')} />
       ) : held > 0 ? (
         <Notice icon="cloudUpload" tone="info" text={`${held} check-in${held === 1 ? '' : 's'} waiting to sync`} onPress={() => router.push(offline ? '/offline' : '/sync')} />
       ) : offline ? (

@@ -207,6 +207,11 @@ const JOBS = [
   // Daily. Archives each log a super admin gave a rule to in Admin › Logs
   // (services/logService.js, 2026-11-29). No rule, nothing happens.
   { name: 'log-retention', everyMs: 24 * 3_600_000, run: () => withLeaderLock('log-retention', () => require('./logService').runRules(), 1800), immediate: false },
+  // Host trust scores (2026-12-05): hosts active in the last 30 days, daily.
+  // Discovery (2026-12-05): the cap counters to the database; old engagement rows out.
+  { name: 'discovery-cap-flush', everyMs: 10 * 60_000, run: () => require('./discoveryMetrics').flushCap(), immediate: false },
+  { name: 'discovery-retention', everyMs: 24 * 3_600_000, run: () => withLeaderLock('discovery-retention', () => require('./discoveryMetrics').purge(), 1800), immediate: false },
+  { name: 'trust-scores', everyMs: 24 * 3_600_000, run: () => withLeaderLock('trust-scores', () => require('./trustService').refreshActive(), 1800), immediate: false },
   // SMS: dispatch, campaigns, reminders, reconciliation — services/sms/jobs.js.
   ...require('./sms/jobs').jobs(withLeaderLock),
 ];

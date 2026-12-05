@@ -103,6 +103,12 @@ export type ScanAnswer = {
   message?: string;
   replay?: boolean;
   conflict?: boolean;
+  /**
+   * This phone let the guest in with no signal, and the server refuses the
+   * ticket (cancelled or passed on after the phone's last sync, a forged
+   * code). Flagged as a conflict; the organizer is emailed (2026-12-04).
+   */
+  letInOffline?: boolean;
   scanned_at?: string;
   ticket_id?: string;
   attendee?: string | null;

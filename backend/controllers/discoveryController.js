@@ -9,6 +9,9 @@ const categoryService = require('../services/categoryService');
 const ticketDetails = require('../services/ticketDetails');
 const purchasability = require('../services/purchasability');
 const eventAccess = require('../services/eventAccess');
+const ranking = require('../utils/ranking');
+const discoverySettings = require('../services/discoverySettings');
+const discoveryMetrics = require('../services/discoveryMetrics');
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -39,10 +42,12 @@ const SELECT = `
   accepts_stripe, accepts_manual, coming_soon, organizer_id,
   is_private, access_password_set_at, access_password_min, access_password_max,
   locked_preview, locked_reveal,
-  updated_at,
-  organizers ( display_name, country ),
+  updated_at, spam_screen,
+  organizers ( display_name, country, trust_score ),
   event_categories ( label )
 `;
+// `spam_screen` and `organizers.trust_score` are read only to RANK (utils/
+// ranking.js, `?sort=recommended`). `shape` never returns either.
 // `country` is read only to decide whether card checkout is on for the event
 // (services/purchasability.js). `shape` never returns it.
 // `event_categories ( label )`: the label the admin gave the category, so every
@@ -257,13 +262,28 @@ async function listEvents(req, res, next, { phraseSearch = false } = {}) {
      * a teaser next, then the listings — each group soonest first.
      * 'ticketed' sorts after 'display_only', hence descending.
      */
-    if (req.query.ticketedFirst === 'true') {
+    // Recommended order (2026-12-05) replaces "ticketed first": the balance
+    // step there keeps listings to their share without burying them.
+    const recommended = req.query.sort === 'recommended';
+    if (req.query.ticketedFirst === 'true' && !recommended) {
       step((q) => q.order('listing_type', { ascending: false }).order('coming_soon', { ascending: true }));
     }
 
-    const { data, error, count } = pastToo
-      ? await upcomingThenCompleted(build, p)
-      : await build({ count: 'exact' }).order(p.sort, { ascending }).range(p.from, p.to);
+    let result;
+    if (recommended) {
+      const tuned = await discoverySettings.ranking();
+      result = await recommendedPage(build, p, {
+        ctx: { ...rankingContext(req.query), weights: tuned.weights, tuning: tuned.tuning },
+        share: tuned.share,
+        version: tuned.version,
+        pastToo,
+      });
+    } else if (pastToo) {
+      result = await upcomingThenCompleted(build, p);
+    } else {
+      result = await build({ count: 'exact' }).order(p.sort, { ascending }).range(p.from, p.to);
+    }
+    const { data, error, count } = result;
     if (error && p.q && !phraseSearch) {
       // The word-by-word filter nests and/or; should the database API ever
       // refuse that form, search falls back to the old whole-phrase match
@@ -295,6 +315,8 @@ async function listEvents(req, res, next, { phraseSearch = false } = {}) {
           availability: avail.get(e.id) ?? null,
           ...(partners ? { partners: partners.get(e.id) || EMPTY_PARTNERS } : {}),
           openCalls: calls.get(e.id) || NO_CALLS,
+          // Why it is here, in the visitor's words (recommended order only).
+          ...(result.why ? { recommended: { reasons: result.why.get(e.id) || [], version: result.version } } : {}),
         })),
       { pagination: buildMeta(p, count) },
     );
@@ -375,6 +397,74 @@ async function listingOpenCalls(events) {
     if (sponsors.has(id) || vendors.has(id)) out.set(id, { sponsors: sponsors.has(id), vendors: vendors.has(id) });
   }
   return out;
+}
+
+/**
+ * ─────────────────────────────────────────────────────────────────────────────
+ * RECOMMENDED ORDER (`?sort=recommended`, 2026-12-05). utils/ranking.js scores
+ * each upcoming event on quality, place, timing and interests; balanceMix then
+ * keeps free display-only listings to their share of every top slice
+ * (Settings › discovery.listing_share_pct) while ticketed events remain.
+ *
+ * The person's place and interests come IN THE URL, never from a session:
+ * the list is public and cached per URL for 30 seconds, so the same URL must
+ * give everybody the same answer.
+ *   prefer=music,comedy   categories, most wanted first (≤ 5)
+ *   nearLat/nearLng       a point (clients round it to one decimal, ~10 km)
+ *   nearCity/nearCountry  a place when there is no point
+ *   city/country          the filters count as a place too
+ *
+ * Ranking needs the whole field, not a page of it: up to WINDOW upcoming
+ * events matching the filters are read soonest first, ranked in memory, then
+ * paged. Beyond WINDOW the furthest-out events are not offered here (they
+ * still are by the default order). With `withPast` the completed events
+ * follow, most recently finished first, exactly as before.
+ * ─────────────────────────────────────────────────────────────────────────────
+ */
+const WINDOW = 400;
+
+function rankingContext(q) {
+  const num = (v) => (v === undefined || v === '' ? NaN : Number(v));
+  const prefer = String(q.prefer || '').split(',').map((s) => s.trim()).filter(Boolean).slice(0, 5);
+  return {
+    prefer,
+    where: {
+      lat: num(q.nearLat),
+      lng: num(q.nearLng),
+      city: q.nearCity || q.city || null,
+      country: (q.nearCountry || q.country || '').toUpperCase() || null,
+    },
+  };
+}
+
+async function recommendedPage(build, p, { ctx, share, version, pastToo }) {
+  const now = new Date().toISOString();
+  const up = await build().gte('ends_at', now).order('starts_at', { ascending: true }).limit(WINDOW);
+  if (up.error) return up;
+  const scored = ranking.rankScored(up.data || [], { ...ctx, now: Date.now() });
+  const plain = scored.map((r) => r.row);
+  const ranked = ranking.balanceMix(plain, { maxShare: share });
+  // Monitoring the cap (2026-12-05): what it changed on THIS page.
+  discoveryMetrics.recordCap('list', ranking.capStats(plain.slice(p.from), ranked.slice(p.from), p.to - p.from + 1));
+  const rows = ranked.slice(p.from, p.to + 1);
+  const why = new Map();
+  const partsOf = new Map(scored.map((r) => [r.row.id, r.parts]));
+  for (const row of rows) why.set(row.id, ranking.reasons(row, partsOf.get(row.id), { ...ctx, now: Date.now() }));
+  const extra = { why, version };
+  if (!pastToo) return { data: rows, error: null, count: ranked.length, ...extra };
+
+  const done = await build({ count: 'exact', head: true }).lt('ends_at', now);
+  if (done.error) return done;
+  const doneCount = done.count || 0;
+  const need = (p.to - p.from + 1) - rows.length;
+  const from = Math.max(0, p.from - ranked.length);
+  if (need > 0 && from < doneCount) {
+    const r = await build().lt('ends_at', now).order('ends_at', { ascending: false })
+      .range(from, Math.min(from + need - 1, doneCount - 1));
+    if (r.error) return r;
+    rows.push(...(r.data || []));
+  }
+  return { data: rows, error: null, count: ranked.length + doneCount, ...extra };
 }
 
 /**
@@ -492,6 +582,14 @@ async function eventBySlug(req, res, next) {
 
     if (error) throw new Error(error.message);
     if (!event) {
+      // A listing that became a ticketed event (services/listingConversion.js)
+      // points at its replacement, so old links and saved cards still land.
+      const moved = await require('../services/listingConversion').movedTo(req.params.slug);
+      if (moved) {
+        return sendFail(res, {
+          status: 404, error: 'EVENT_MOVED', message: 'This event now sells tickets on a new page.', meta: { slug: moved },
+        });
+      }
       return sendFail(res, {
         status: 404, error: 'EVENT_NOT_FOUND', message: 'That event is not available.',
       });

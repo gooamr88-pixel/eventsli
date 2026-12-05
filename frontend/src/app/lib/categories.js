@@ -11,7 +11,7 @@
  * it to the migrations' seeds.
  */
 export const FALLBACK_LABELS = Object.freeze({
-  music: 'Music', festival: 'Festivals', nightlife: 'Nightlife', arts: 'Arts & theatre',
+  music: 'Music', festival: 'Festivals', nightlife: 'Late night', arts: 'Arts & theatre',
   comedy: 'Comedy', sports: 'Sports', food_drink: 'Food & drink', film: 'Film',
   business: 'Business', education: 'Workshops', community: 'Community', family: 'Family',
   other: 'Everything else',

@@ -117,6 +117,8 @@ export function listenForPush(): () => void {
   const received = Notifications.addNotificationReceivedListener(() => {
     void queryClient.invalidateQueries({ queryKey: ['notifications'] });
     void queryClient.invalidateQueries({ queryKey: ['tickets'] });
+    // "Moved to Saturday" / "Cancelled": the Event Day page reloads too.
+    void queryClient.invalidateQueries({ queryKey: ['event-day'] });
   });
   const tapped = Notifications.addNotificationResponseReceivedListener(openOnce);
   return () => {

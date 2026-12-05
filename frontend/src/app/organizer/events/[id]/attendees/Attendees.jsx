@@ -36,9 +36,10 @@ const CHECKED = [
   { value: '', label: 'Everyone' },
   { value: 'true', label: 'In' },
   { value: 'false', label: 'Not yet' },
-  // Offline conflicts: two check-in phones with no signal both let the same
-  // ticket in. Both people are inside; this is the list to follow up from.
-  { value: 'conflict', label: 'Let in twice' },
+  // Offline conflicts: a check-in phone with no signal let in someone the
+  // server would have refused — the same ticket at two doors, or a ticket
+  // cancelled after the phone's last sync. This is the list to follow up from.
+  { value: 'conflict', label: 'Needs a look' },
 ];
 
 export default function Attendees({ eventId }) {
@@ -154,11 +155,18 @@ export default function Attendees({ eventId }) {
                     <span className="es-pill es-pill--accent">
                       In{a.checkedInAt ? ` · ${formatEventTime(a.checkedInAt, timezone, { date: false })}` : ''}
                     </span>
-                    {a.conflict && (
+                    {a.conflict && a.conflictKind !== 'refused' && (
                       <span className="es-pill es-pill--warning" title="Two check-in phones with no signal both let this ticket in. Both people may be inside.">
                         Let in at two doors
                       </span>
                     )}
+                  </span>
+                ) : a.conflict && a.conflictKind === 'refused' ? (
+                  <span className="inline-flex flex-wrap justify-end gap-1">
+                    {a.status === 'void' ? <span className="es-pill es-pill--danger">Void</span> : null}
+                    <span className="es-pill es-pill--warning" title="A check-in phone with no signal let this ticket in from its saved list. The ticket had been cancelled, refunded or passed on after that phone last synced.">
+                      Let in offline after it was cancelled
+                    </span>
                   </span>
                 ) : a.status === 'void' ? (
                   <span className="es-pill es-pill--danger">Void</span>

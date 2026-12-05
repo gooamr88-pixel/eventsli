@@ -115,6 +115,12 @@ export const ERRORS = Object.freeze(Object.fromEntries([
   // at checkout (BRD §21) — so it names neither.
   E('TERMS_NOT_ACCEPTED', 'Accept the terms first',
     'Read and accept the terms, then try again.'),
+  // The content rule (2026-12-04). The API's message is the one shown; these
+  // are the fallbacks.
+  E('CONTENT_NOT_DECLARED', 'Answer the content question',
+    'Confirm the event follows the Eventsli content guidelines, then try again.'),
+  E('CONTENT_NOT_ALLOWED', 'This event can’t be on Eventsli',
+    'Eventsli doesn’t carry events built around alcohol, gambling, adult content or drugs.'),
   // The checkout signature (2026-11-15). The API's own message says what was
   // wrong with the drawing; these are the fallbacks.
   E('SIGNATURE_REQUIRED', 'Sign to continue',

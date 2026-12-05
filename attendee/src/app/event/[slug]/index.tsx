@@ -11,14 +11,16 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ApiError, messageFor } from '@/api/client';
-import { eventBySlug, listEvents, notifyWhenOnSale, seatMap } from '@/api/endpoints';
+import { eventBySlug, listEvents, notifyWhenOnSale, reportEvent, seatMap, type ReportReason } from '@/api/endpoints';
 import type { EventCard as EventCardType, EventDetail, Tier } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
 import { useSaved } from '@/hooks/useSaved';
-import { countdownParts, useNow } from '@/lib/countdown';
-import { eventHours, eventLongDay, eventTime, price } from '@/lib/format';
+import { useNow } from '@/lib/countdown';
+import { daysUntil, eventHours, eventLongDay, eventTime, price } from '@/lib/format';
 import { imageUrl } from '@/lib/images';
 import { splitAbout } from '@/lib/about';
+import { factLines, pickText, pickTip } from '@/lib/guideFacts';
+import { clock } from '@/lib/i18n';
 import { useRecent } from '@/lib/recent';
 import { buildModel } from '@/seating/model';
 import { SeatMapView } from '@/seating/SeatMapView';
@@ -62,6 +64,7 @@ export default function EventScreen() {
   const qc = useQueryClient();
   const [more, setMore] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [viewer, setViewer] = useState<number | null>(null);
 
   const q = useQuery({
@@ -84,6 +87,9 @@ export default function EventScreen() {
 
   // Remember it for Home's "Recently Viewed" once the real event is here.
   useEffect(() => { if (e && !preview) useRecent.getState().add(e); }, [e, preview]);
+  // A free listing replaced by its ticketed event (2026-12-05): open that one.
+  const movedTo = q.error instanceof ApiError && q.error.code === 'EVENT_MOVED' ? String(q.error.meta?.slug ?? '') : '';
+  useEffect(() => { if (movedTo) router.replace(`/event/${movedTo}`); }, [movedTo]);
 
   const heroH = tablet ? 400 : 330;
   const scrollY = useSharedValue(0);
@@ -107,7 +113,10 @@ export default function EventScreen() {
     return (
       <View style={styles.root}>
         <Header />
-        {code === 'EVENT_NOT_FOUND' ? (
+        {code === 'EVENT_MOVED' ? (
+          <Empty icon="ticket" title="This event now sells tickets" body="It moved to a new page." action="Open it"
+            onAction={() => { if (movedTo) router.replace(`/event/${movedTo}`); }} />
+        ) : code === 'EVENT_NOT_FOUND' ? (
           <Empty icon="calendar" title="This event is not available" body="It may have ended, or been taken down by its organizer." action="Explore events" onAction={() => router.replace('/(tabs)/explore')} />
         ) : code === 'EVENT_PRIVATE' ? (
           <Empty icon="lock" title="A private event" body="Its organizer has it behind a password. Open the invitation to unlock it." action="Open invitation"
@@ -170,7 +179,7 @@ export default function EventScreen() {
               </View>
 
               <View style={styles.facts}>
-                <Fact icon="calendar" title={eventLongDay(e.startsAt, e.timezone)} sub={eventHours(e.startsAt, e.endsAt, e.timezone)} />
+                <WhenFact e={e} />
                 {e.venue || fullAddress ? (
                   <Fact icon="pin" title={e.venue || fullAddress} sub={e.venue && address && !sameText(address, e.venue) ? address : undefined}
                     onPress={() => openMaps(e)} hint="Opens the venue in Maps" />
@@ -188,24 +197,6 @@ export default function EventScreen() {
                 {cost === 'Listing' ? <Fact icon="ticket" title="Tickets are sold by the organizer" /> : null}
               </View>
 
-              {!e.isPast && !e.comingSoon ? <Countdown startsAt={e.startsAt} /> : null}
-
-              {/* Booking, up front (2026-12-03, owner: "booking not clear"):
-                  the lowest price, how many kinds of ticket, and the way in. */}
-              {!preview && !blocker && !e.comingSoon && fromPrice && cost !== 'Listing' ? (
-                <Pressable accessibilityRole="button" accessibilityLabel={`Tickets ${fromPrice.label === 'From' ? 'from ' : ''}${fromPrice.value}. ${tiers.length} ${tiers.length === 1 ? 'type' : 'types'}. ${bookLabel}`}
-                  onPress={next} style={({ pressed }) => [styles.buy, pressed && { opacity: 0.85 }]}>
-                  <View style={{ flex: 1 }}>
-                    <Text variant="caption" weight="semibold" color="rgba(255,255,255,0.75)">{fromPrice.label === 'From' ? 'TICKETS FROM' : 'TICKETS'}</Text>
-                    <Text style={styles.buyPrice}>{fromPrice.value}</Text>
-                    {tiers.length ? <Text variant="caption" color="rgba(255,255,255,0.75)">{tiers.length} {tiers.length === 1 ? 'ticket type' : 'ticket types'}{reserved ? ' · pick your seats' : ''}</Text> : null}
-                  </View>
-                  <View style={styles.buyGo}>
-                    <Text variant="small" weight="bold" color={colors.onHighlight}>{bookLabel}</Text>
-                    <Icon name="arrow" size={16} color={colors.onHighlight} strokeWidth={2.4} />
-                  </View>
-                </Pressable>
-              ) : null}
             </Animated.View>
 
             {preview ? (
@@ -280,7 +271,7 @@ export default function EventScreen() {
             ) : null}
 
             {reserved ? (
-              <Block title="Seating Map" action="Choose seats" onAction={next}>
+              <Block title="Seating Map">
                 <Pressable accessibilityRole="button" accessibilityLabel="Open the seating map" onPress={next} style={styles.mapCard}>
                   {model ? <SeatMapView model={model} currency={e.currency ?? 'USD'} interactive={false} style={styles.mapPreview} />
                     : <Skeleton height={200} round={16} />}
@@ -289,6 +280,8 @@ export default function EventScreen() {
             ) : null}
 
             <Venue e={e} />
+
+            <KnowBefore e={e} />
 
             {/* The small print and the sponsors, together at the end (2026-12-03: fewer sections). */}
             {e.policies?.length || e.sponsors?.length ? (
@@ -317,6 +310,13 @@ export default function EventScreen() {
           </Container>
 
           <EventRail title="Similar Events" events={others} loading={similar.isLoading && Boolean(e.category)} isSaved={isSaved} flip={flip} />
+
+          {/* The content rule (2026-12-04): a quiet link, last on the page. */}
+          {!preview ? (
+            <Pressable onPress={() => setReportOpen(true)} accessibilityRole="button" hitSlop={12} style={styles.reportLink}>
+              <Text variant="small" color={colors.muted} style={{ textDecorationLine: 'underline' }}>Report this event</Text>
+            </Pressable>
+          ) : null}
         </View>
       </Animated.ScrollView>
 
@@ -343,6 +343,7 @@ export default function EventScreen() {
 
       <Gallery photos={photos} index={viewer} onClose={() => setViewer(null)} />
       <NotifySheet visible={notifyOpen} onClose={() => setNotifyOpen(false)} slug={e.slug} title={e.title} />
+      <ReportSheet visible={reportOpen} onClose={() => setReportOpen(false)} slug={e.slug} title={e.title} />
     </View>
   );
 }
@@ -358,7 +359,7 @@ function Fact({ icon, title, sub, onPress, hint, logo, initials }: {
   const body = (
     <View style={styles.fact}>
       {logo ? <Image source={{ uri: imageUrl(logo, 44) ?? undefined }} style={styles.factIcon} contentFit="cover" />
-        : initials ? <View style={[styles.factIcon, styles.factInitials]}><Text variant="label" weight="bold" color={colors.onHighlight}>{initials}</Text></View>
+        : initials ? <View style={[styles.factIcon, styles.factInitials]}><Text variant="small" weight="bold" color={colors.text}>{initials}</Text></View>
           : <View style={styles.factIcon}><Icon name={icon} size={20} color={colors.accent} strokeWidth={2} /></View>}
       <View style={{ flex: 1, gap: 1 }}>
         <Text variant="label" weight="semibold">{title}</Text>
@@ -390,13 +391,64 @@ function placeLine(venue: string | null | undefined, address: string): string {
 
 function whyNot(e: EventDetail): string | null {
   if (e.isPast) return 'This event has ended.';
-  if (e.displayOnly) return 'Tickets for this event are sold elsewhere.';
+  // A listing (dashboard or posted from the app, 2026-12-05): nothing is sold, here or
+  // necessarily anywhere — the website's words (EventPurchasePanel).
+  if (e.displayOnly) return 'Listed for information. No tickets are sold here.';
   if (e.availability?.soldOut) return 'Sold out';
   if (!e.purchasable) return 'Tickets are not sold in the app for this event.';
   return null;
 }
 
 /** A titled section of the page, appearing as it scrolls into the app. */
+/**
+ * "Know Before You Go" (2026-12-04, Live Guide): the organizer's own answers
+ * from the dashboard's Event day guide — doors, dress code, family seating,
+ * age, parking, bags — and their tips, so a person can decide before buying.
+ * Ticket holders get the same, with their plan, on the Event Day page.
+ * Nothing shows when the organizer has said nothing.
+ */
+function KnowBefore({ e }: { e: EventDetail }) {
+  const g = e.dayGuide;
+  if (!g || g.empty) return null;
+  const lines = factLines(g.facts, 'en');
+  const dress = pickText(g.dressCode, 'en');
+  const doors = g.doorsOpenAt ? clock(g.doorsOpenAt, e.timezone, 'en') : null;
+  const tips = g.tips.map((t) => pickTip(t, 'en')).filter((t): t is string => Boolean(t));
+  const rows: { key: string; icon: IconName; text: string; warn?: boolean }[] = [
+    ...(doors ? [{ key: 'doors', icon: 'clock' as IconName, text: `Doors open at ${doors}` }] : []),
+    ...(dress ? [{ key: 'dress', icon: 'sparkle' as IconName, text: `Dress code: ${dress}` }] : []),
+    ...lines,
+  ];
+  if (!rows.length && !tips.length) return null;
+  return (
+    <Block title="Know Before You Go">
+      {rows.length ? (
+        <View style={styles.knowGrid}>
+          {rows.map((r) => (
+            <View key={r.key} style={styles.knowRow}>
+              <View style={[styles.knowIcon, r.warn && styles.knowIconWarn]}>
+                <Icon name={r.icon} size={16} color={r.warn ? colors.warning : colors.text} strokeWidth={2} />
+              </View>
+              <Text variant="small" weight="semibold" style={{ flex: 1 }}>{r.text}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+      {tips.length ? (
+        <View style={[styles.tipsCard, rows.length ? { marginTop: space.md } : null]}>
+          <Text variant="overline" color={colors.muted}>FROM THE ORGANIZER</Text>
+          {tips.map((t, i) => (
+            <View key={i} style={styles.tipRow}>
+              <Text variant="small" weight="bold" color={colors.accent} style={styles.tipNum}>{i + 1}</Text>
+              <Text variant="small" style={{ flex: 1 }}>{t}</Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </Block>
+  );
+}
+
 function Block({ title, action, onAction, children }: { title: string; action?: string; onAction?: () => void; children: ReactNode }) {
   return (
     <Animated.View entering={FadeInDown.duration(300)}>
@@ -406,29 +458,21 @@ function Block({ title, action, onAction, children }: { title: string; action?: 
   );
 }
 
-/** Days · Hours · Mins · Secs until the doors, or "Happening now". */
-function Countdown({ startsAt }: { startsAt: string }) {
-  const now = useNow(1000);
-  const parts = countdownParts(Date.parse(startsAt) - now);
-  if (!parts) {
-    return <View style={styles.live}><View style={styles.liveDot} /><Text variant="small" weight="bold" color={colors.accent}>Happening now</Text></View>;
-  }
-  const cells: [number, string][] = [[parts.days, 'days'], [parts.hours, 'hrs'], [parts.minutes, 'min'], [parts.seconds, 'sec']];
-  // One slim strip, "Starts in  09 days 07 hrs 13 min 11 sec" — the four
-  // big boxes it replaces weighed as much as the title (2026-12-02).
-  return (
-    <View style={styles.countdown} accessible accessibilityLabel={`Starts in ${parts.days} days, ${parts.hours} hours and ${parts.minutes} minutes`}>
-      <Text variant="small" weight="semibold" color={colors.accent}>Starts in</Text>
-      <View style={styles.cells}>
-        {cells.map(([n, label]) => (
-          <View key={label} style={styles.cell}>
-            <Text variant="label" weight="bold" style={{ fontVariant: ['tabular-nums'] }}>{String(n).padStart(2, '0')}</Text>
-            <Text variant="caption" color={colors.muted}>{label}</Text>
-          </View>
-        ))}
-      </View>
-    </View>
-  );
+/**
+ * The date fact: "Friday, Dec 11, 2026" over "9:00 PM – 2:00 AM · In 7 days".
+ * The separate countdown strip and the dark "Tickets from" box went
+ * (2026-12-04, owner: too crowded) — the bottom bar already says the price
+ * and the way in.
+ */
+function WhenFact({ e }: { e: EventDetail }) {
+  const now = useNow(60_000);
+  const start = Date.parse(e.startsAt);
+  const end = e.endsAt ? Date.parse(e.endsAt) : start + 4 * 3_600_000;
+  const days = daysUntil(e.startsAt, e.timezone, now);
+  const soon = e.isPast || e.comingSoon ? ''
+    : now >= start && now < end ? 'Happening now'
+      : days === 0 ? 'Today' : days === 1 ? 'Tomorrow' : days > 1 ? `In ${days} days` : '';
+  return <Fact icon="calendar" title={eventLongDay(e.startsAt, e.timezone)} sub={[eventHours(e.startsAt, e.endsAt, e.timezone), soon].filter(Boolean).join(' · ')} />;
 }
 
 /**
@@ -444,7 +488,7 @@ function TierCard({ t, currency, onPress }: { t: Tier; currency: string | undefi
     <View style={[styles.tierCard, off && { opacity: 0.55 }]}>
       <View style={[styles.tierEdge, off && { backgroundColor: colors.borderStrong }]} />
       <View style={styles.tierMain}>
-        <Text variant="label" weight="bold" numberOfLines={2}>{t.name}</Text>
+        <Text variant="label" weight="semibold" numberOfLines={2}>{t.name}</Text>
         {t.description ? <Text variant="caption" color={colors.muted} numberOfLines={2}>{t.description}</Text> : null}
         {note ? (
           <View style={[styles.tierNote, t.soldOut ? { backgroundColor: colors.coral50 } : null]}>
@@ -452,10 +496,12 @@ function TierCard({ t, currency, onPress }: { t: Tier; currency: string | undefi
           </View>
         ) : null}
       </View>
-      <View style={styles.tierTear} />
+      {/* The price on one line beside the name, a small chevron after it —
+          the stacked price-over-arrow made every row a different shape
+          (2026-12-04, owner: UX "very terrible"). */}
       <View style={styles.tierStub}>
-        <Text style={[styles.tierPrice, off && { color: colors.subtle }]} numberOfLines={1} adjustsFontSizeToFit>{price(t.priceCents, currency)}</Text>
-        {!off && onPress ? <Icon name="arrow" size={16} color={colors.accent} strokeWidth={2.4} /> : null}
+        <Text style={[styles.tierPrice, off && { color: colors.subtle }]} numberOfLines={1}>{price(t.priceCents, currency)}</Text>
+        {!off && onPress ? <Icon name="chevronRight" size={16} color={colors.subtle} /> : null}
       </View>
     </View>
   );
@@ -595,8 +641,78 @@ function NotifySheet({ visible, onClose, slug, title }: { visible: boolean; onCl
   );
 }
 
+/**
+ * "Report this event" (the content rule, 2026-12-04): Eventsli carries no
+ * events built around alcohol, gambling, adult content or drugs. The report
+ * reaches Admin › Content rule; the organizer is never told who sent it.
+ */
+const REPORT_REASONS: [ReportReason, string][] = [
+  ['alcohol', 'It’s built around alcohol'],
+  ['gambling', 'It’s about gambling or betting'],
+  ['adult', 'It has sexual or adult content'],
+  ['drugs', 'It involves drugs'],
+  ['other', 'Something else breaks the guidelines'],
+];
+
+function ReportSheet({ visible, onClose, slug, title }: { visible: boolean; onClose: () => void; slug: string; title: string }) {
+  const token = useToken();
+  const [reason, setReason] = useState<ReportReason | null>(null);
+  const [details, setDetails] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [done, setDone] = useState(false);
+  const close = () => { onClose(); setDone(false); setReason(null); setDetails(''); setError(null); };
+
+  async function submit() {
+    if (!reason) { setError('Choose what the problem is.'); return; }
+    setBusy(true);
+    setError(null);
+    try {
+      await reportEvent(slug, reason, details.trim() || null, token);
+      haptic.success();
+      setDone(true);
+    } catch (err) {
+      setError(messageFor(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet visible={visible} onClose={close} title={done ? 'Thanks for telling us' : 'Report this event'} subtitle={title}
+      footer={done ? <Button label="Done" onPress={close} /> : <Button label="Send report" busy={busy} disabled={!reason} onPress={() => { void submit(); }} />}>
+      {done ? (
+        <Text variant="body" color={colors.muted}>Our team will look at this event against the Eventsli content guidelines. The organizer won’t be told who reported it.</Text>
+      ) : (
+        <>
+          <Text variant="body" color={colors.muted}>Eventsli doesn’t allow events built around alcohol, gambling, adult content or drugs. What’s wrong with this one?</Text>
+          <View accessibilityRole="radiogroup" style={{ gap: space.xs }}>
+            {REPORT_REASONS.map(([value, label]) => {
+              const on = reason === value;
+              return (
+                <Pressable key={value} onPress={() => { setReason(value); setError(null); }} accessibilityRole="radio" accessibilityState={{ checked: on }}
+                  style={[styles.reportOption, on && styles.reportOptionOn]}>
+                  <View style={[styles.radio, on && styles.radioOn]}>{on ? <View style={styles.radioDot} /> : null}</View>
+                  <Text variant="body" style={{ flex: 1 }}>{label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          <Field label="Anything else we should know? (optional)" value={details} onChangeText={setDetails} multiline maxLength={1000} error={error} />
+        </>
+      )}
+    </Sheet>
+  );
+}
+
 const hairline = StyleSheet.hairlineWidth * 2;
 const styles = StyleSheet.create({
+  reportLink: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: space.md, marginTop: space.md },
+  reportOption: { flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 48, paddingHorizontal: space.md, borderRadius: 12, borderWidth: hairline, borderColor: colors.border },
+  reportOptionOn: { borderColor: colors.accent, backgroundColor: colors.wash },
+  radio: { width: 22, height: 22, borderRadius: 11, borderWidth: 2, borderColor: colors.muted, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: colors.accent },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: colors.accent },
   root: { flex: 1, backgroundColor: colors.bg },
   // The stage: a blurred copy of the flyer behind it, melting into the page.
   stage: { alignItems: 'center', paddingBottom: space.lg, overflow: 'hidden' },
@@ -605,27 +721,34 @@ const styles = StyleSheet.create({
   poster: { width: '100%', aspectRatio: 4 / 5, borderRadius: 20 },
   posterHeart: { position: 'absolute', right: 12, top: 12 },
   posterTag: { position: 'absolute', left: 12, bottom: 12 },
-  title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.6, color: colors.text },
-  titleBig: { fontFamily: fonts.display, fontSize: 32, lineHeight: 38, letterSpacing: -0.8, color: colors.text },
-  tagline: { fontFamily: fonts.medium, lineHeight: 23 },
+  title: { fontFamily: fonts.bold, fontSize: 24, lineHeight: 30, letterSpacing: -0.5, color: colors.text },
+  titleBig: { fontFamily: fonts.bold, fontSize: 30, lineHeight: 36, letterSpacing: -0.8, color: colors.text },
+  tagline: { lineHeight: 22 },
   story: { fontSize: 16, lineHeight: 25 },
   facts: { gap: space.md },
   fact: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
-  factIcon: { width: 44, height: 44, borderRadius: 14, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
-  factInitials: { backgroundColor: colors.highlight },
+  factIcon: { width: 40, height: 40, borderRadius: 12, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
+  factInitials: { backgroundColor: colors.bgSunken },
+  knowGrid: { gap: space.sm },
+  knowRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
+  knowIcon: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.bgSunken },
+  knowIconWarn: { backgroundColor: colors.warningSoft },
+  tipsCard: { gap: space.sm, padding: space.lg, borderRadius: 18, backgroundColor: colors.sun100 },
+  tipRow: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  tipNum: { minWidth: 16 },
   card: { paddingHorizontal: space.lg, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   // The booking strip under the facts: night-dark, the price big, a yellow way in.
   buy: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, borderRadius: 20, backgroundColor: colors.night },
   buyPrice: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.5, color: colors.white },
   buyGo: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 16, minHeight: 46, borderRadius: 999, backgroundColor: colors.highlight },
   // A ticket type as a ticket.
-  tierCard: { flexDirection: 'row', alignItems: 'stretch', borderRadius: 16, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, overflow: 'hidden' },
-  tierEdge: { width: 5, backgroundColor: colors.accent },
-  tierMain: { flex: 1, gap: 3, paddingVertical: space.md, paddingHorizontal: space.md },
+  tierCard: { flexDirection: 'row', alignItems: 'stretch', minHeight: 60, borderRadius: 14, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white, overflow: 'hidden' },
+  tierEdge: { width: 4, backgroundColor: colors.accent },
+  tierMain: { flex: 1, gap: 2, justifyContent: 'center', paddingVertical: space.md, paddingHorizontal: space.md },
   tierNote: { alignSelf: 'flex-start', marginTop: 4, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 999, backgroundColor: colors.sun100 },
   tierTear: { width: 0, borderLeftWidth: 1.5, borderStyle: 'dashed', borderColor: colors.border, marginVertical: space.sm },
-  tierStub: { minWidth: 92, alignItems: 'center', justifyContent: 'center', gap: 2, paddingHorizontal: space.md },
-  tierPrice: { fontFamily: fonts.display, fontSize: 20, lineHeight: 26, letterSpacing: -0.4, color: colors.text },
+  tierStub: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingRight: space.md, paddingLeft: space.sm },
+  tierPrice: { fontFamily: fonts.semibold, fontSize: 17, lineHeight: 22, letterSpacing: -0.2, color: colors.text },
   addons: { gap: space.sm, marginTop: space.lg },
   addonRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   addonChip: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 40, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },

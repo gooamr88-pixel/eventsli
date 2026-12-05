@@ -69,6 +69,13 @@ router.get(
   // The homepage's Popular events (owner, 2026-11-17): events that sell
   // tickets here first, then listings, each soonest first.
   query('ticketedFirst').optional().isIn(['true', 'false']),
+  // Recommended order (2026-12-05) and what it ranks on — see recommendedPage.
+  query('sort').optional().isIn(['starts_at', 'created_at', 'title', 'recommended']),
+  query('prefer').optional().isString().trim().isLength({ max: 160 }).matches(/^[a-z0-9_]+(,[a-z0-9_]+){0,4}$/),
+  query('nearLat').optional().isFloat({ min: -90, max: 90 }),
+  query('nearLng').optional().isFloat({ min: -180, max: 180 }),
+  query('nearCity').optional().isString().trim().isLength({ min: 1, max: 120 }),
+  query('nearCountry').optional().isString().trim().isLength({ min: 2, max: 2 }),
   // Private events listed blurred (owner, 2026-11-23) — see listEvents.
   query('withPrivate').optional().isIn(['true', 'false']),
   query('city').optional().isString().trim().isLength({ min: 1, max: 120 }),
@@ -175,6 +182,31 @@ router.get('/landing', landing.landing);
 router.get('/cities', publicListCache, landing.cities);
 
 /**
+ * TONIGHT (2026-12-04, Live Guide plan §5): now, tonight, tomorrow and this
+ * weekend near the person, grouped in one call. Public — no account, no
+ * ticket. Limited per address like the other location reads, generously: it
+ * is what the app's Home opens with.
+ */
+router.get(
+  '/tonight',
+  makeLimiter({ windowMs: 60 * 1000, max: 60, name: 'tonight', message: 'Too many requests.' }),
+  query('lat').optional().isFloat({ min: -90, max: 90 }),
+  query('lng').optional().isFloat({ min: -180, max: 180 }),
+  query('city').optional().isString().trim().isLength({ min: 1, max: 120 }),
+  query('country').optional().isString().trim().isLength({ min: 2, max: 2 }),
+  query('free').optional().isIn(['true', 'false']),
+  query('category').optional().custom(categoryService.assertKnownSlug),
+  query().custom((q) => {
+    if ((q.lat === undefined) !== (q.lng === undefined)) throw new Error('Send both a latitude and a longitude.');
+    return true;
+  }),
+  validate,
+  publicListCache,
+  require('../controllers/tonightController').feed,
+);
+
+
+/**
  * The nearest city that has something on, from a pair of coordinates.
  *
  * Rate-limited: it is unauthenticated and it reads the events table, and the
@@ -205,6 +237,20 @@ router.get(
   query('limit').optional().isInt({ min: 1, max: 24 }),
   validate,
   landing.eventsNear,
+);
+
+/**
+ * Discovery engagement (2026-12-05): what a list showed, what was opened
+ * from it, what was bought. A random session id and event ids, nothing about
+ * the person. Unauthenticated, so limited per address; a refused batch costs
+ * the visitor nothing (services/discoveryMetrics.js).
+ */
+router.post(
+  '/discovery/events',
+  makeLimiter({ windowMs: 60 * 1000, max: 60, name: 'discovery-events', message: 'Too many requests.' }),
+  body('items').isArray({ min: 1, max: 60 }),
+  validate,
+  require('../controllers/discoveryEngagementController').recordBatch,
 );
 
 /**
@@ -292,6 +338,44 @@ router.post(
 
 // optionalAuth: a private event's own organizer sees it without its password.
 router.get('/events/:slug', optionalAuth, discovery.eventBySlug);
+
+// ─── Report an event (the content rule, 2026-12-04) ─────────────────────────
+// Anyone, signed in or not, may say an event breaks the guidelines. One open
+// report per person per event (services/contentModeration.js); a handful an
+// hour per address, so the queue cannot be flooded.
+router.post(
+  '/events/:slug/report',
+  optionalAuth,
+  makeLimiter({ windowMs: 60 * 60 * 1000, max: 10, name: 'content-report', message: 'Too many reports from here. Try again later.' }),
+  param('slug').isString().isLength({ min: 1, max: 200 }),
+  body('reason').isIn(['alcohol', 'gambling', 'adult', 'drugs', 'other']).withMessage('Choose what the problem is.'),
+  body('details').optional({ values: 'null' }).isString().isLength({ max: 1000 })
+    .withMessage('Keep the details under 1,000 characters.'),
+  validate,
+  async (req, res, next) => {
+    try {
+      const { created, reportId, eventId } = await require('../services/contentModeration').fileReport({
+        slug: req.params.slug, reason: req.body.reason, details: req.body.details,
+        userId: req.user?.id || null, ip: req.ip,
+      });
+      // On the event's moderation trail. No actor and no address: reporters
+      // stay private even from admins reading the trail.
+      if (created) {
+        await require('../services/auditService').writeAudit(null, {
+          action: 'content.report_filed', targetType: 'event', targetId: eventId,
+          payload: { reportId, reportReason: req.body.reason },
+        });
+      }
+      return sendOk(res, { received: true, created }, { status: created ? 201 : 200 });
+    } catch (err) {
+      if (err.code === 'EVENT_NOT_FOUND') return sendFail(res, { status: 404, error: 'EVENT_NOT_FOUND', message: err.message });
+      // The daily cap per reporter, across all events (contentModeration.fileReport).
+      if (err.code === 'RATE_LIMITED') return sendFail(res, { status: 429, error: 'RATE_LIMITED', message: err.message });
+      if (err.code === 'VALIDATION_ERROR') return sendFail(res, { status: 400, error: 'VALIDATION_ERROR', message: err.message });
+      return next(err);
+    }
+  },
+);
 
 /**
  * PRIVATE EVENTS (2026-11-22) — the password, checked on the server against a

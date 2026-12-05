@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 
 import EventCard from '../EventCard';
@@ -8,6 +8,7 @@ import NavIcon from '../shell/NavIcon';
 import { get } from '../../utils/apiClient';
 import Accent from './Accent';
 import CardRail from './CardRail';
+import { trackClick, trackImpressions } from '../../lib/discoveryTrack';
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -53,6 +54,15 @@ export default function PopularEvents({ copy, categories, events, failed }) {
   }, [active, results]);
 
   const current = results[active];
+
+  // Engagement in DATE order (2026-12-05), the baseline the recommended
+  // section is compared with (Admin › Discovery). Once per category shown.
+  const seen = useRef(new Set());
+  useEffect(() => {
+    if (!current?.rows?.length || seen.current.has(active)) return;
+    seen.current.add(active);
+    trackImpressions({ surface: 'home_feed', sort: 'date', events: current.rows });
+  }, [current, active]);
   const activeLabel = categories.find((c) => c.slug === active)?.label;
   const chips = [{ slug: '', label: 'All Events' }, ...categories.slice(0, 7)];
 
@@ -108,7 +118,9 @@ export default function PopularEvents({ copy, categories, events, failed }) {
           // Six at a time (owner, 2026-11-24): two rows of three on a desktop.
           <CardRail key={active} label="Events" pageSize={6}>
             {current.rows.map((event, i) => (
-              <li key={event.id}><EventCard event={event} priority={active === '' && i < 2} /></li>
+              <li key={event.id} onClickCapture={() => trackClick({ surface: 'home_feed', sort: 'date', event, position: i })}>
+                <EventCard event={event} priority={active === '' && i < 2} />
+              </li>
             ))}
           </CardRail>
         ) : (

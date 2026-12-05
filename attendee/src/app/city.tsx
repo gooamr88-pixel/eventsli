@@ -13,6 +13,7 @@ import { Container } from '@/ui/layout';
 import { haptic, RowSkeleton } from '@/ui/motion';
 import { Text } from '@/ui/Text';
 import { colors, fonts, radius, space } from '@/ui/theme';
+import { inputColors, inputText } from '@/ui/inputLook';
 
 /**
  * The city picker behind Home's "Cairo ▾". Only cities that have something on
@@ -73,12 +74,12 @@ export default function CityPicker() {
         <Container style={{ gap: space.xl, paddingTop: space.sm }}>
           <View style={styles.search}>
             <Icon name="search" size={20} color={colors.muted} />
-            <TextInput
+            <TextInput {...inputColors}
               value={text}
               onChangeText={setText}
               placeholder="Search cities"
               placeholderTextColor={colors.placeholder}
-              style={styles.input}
+              style={[styles.input, inputText]}
               accessibilityLabel="Search cities"
               autoCorrect={false}
               maxFontSizeMultiplier={1.4}

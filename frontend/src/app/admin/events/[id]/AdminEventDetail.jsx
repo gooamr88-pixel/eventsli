@@ -15,6 +15,7 @@ import StatusPill from '../../../organizer/StatusPill';
 import EventControls from './EventControls';
 import EventRules from './EventRules';
 import FeeEditor from './FeeEditor';
+import DayGuidePanel from './DayGuidePanel';
 import ChangeRequestBanner from '../../../organizer/events/[id]/ChangeRequestBanner';
 
 /**
@@ -132,6 +133,8 @@ export default function AdminEventDetail({ eventId }) {
         <EventRules event={event} onSaved={reload} />
         <FeeEditor event={event} onSaved={reload} />
       </div>
+
+      <DayGuidePanel eventId={event.id} />
 
       <section className="fx-stack fx-stack--sm">
         <h2 className="text-lg text-ink">Commission invoices</h2>
