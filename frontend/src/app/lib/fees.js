@@ -30,9 +30,13 @@ export function commissionRate(fees, currency) {
 /** The line under the commission: what it is charged on, and who bears it. */
 export function commissionNote(fees, currency) {
   const fixed = Number(fees?.commissionFixedCents) || 0;
-  return fixed
-    ? `Eventsli’s fee: of the ticket price, plus ${formatMoney(fixed, currency)} for each paid ticket. Never on free tickets. Always paid by you, never added to the buyer’s total.`
-    : 'Eventsli’s fee: of the ticket price. Never on free tickets. Always paid by you, never added to the buyer’s total.';
+  const base = fixed
+    ? `Eventsli’s fee: of the ticket price, plus ${formatMoney(fixed, currency)} for each paid ticket. Never on free tickets.`
+    : 'Eventsli’s fee: of the ticket price. Never on free tickets.';
+  // Who pays it is the organizer's choice per event (owner, 2026-12-05).
+  return fees?.commissionBearer === 'buyer'
+    ? `${base} Paid by buyers: added at checkout as its own “Booking fee” line (door sales: by you).`
+    : `${base} Paid by you: taken from your ticket price, never shown to buyers.`;
 }
 
 /**
@@ -60,30 +64,34 @@ export function cardFeeNote(basis, currency) {
 /**
  * WHAT THE CHECKOUT ADDS on top of the ticket prices, said before the buyer
  * gets there (owner, 2026-12-05). `payments` is the public event's
- * (discoveryController): `cardFee` when buyers pay Stripe's card fee, `tax`
- * when the event has a tax. The commission is never the buyer's, so it is
- * never named.
+ * (discoveryController): `cardFee` when buyers pay Stripe's card fee,
+ * `bookingFee` when they pay Eventsli's commission, `tax` when the event has
+ * a tax. Each is named apart, as the checkout lists them; one the organizer
+ * pays is never mentioned.
  *
- *   label     the basket row ("Card fee and tax"), or null: nothing is added
+ *   label     the basket row ("Card fee, booking fee and tax"), or null
  *   sentence  the line under a running total
  *
  * An API from before these flags gets the old, general wording.
  */
+const andList = (items) => (items.length < 2 ? items.join('')
+  : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
 export function checkoutAdds(payments) {
   if (!payments || typeof payments.cardFee !== 'boolean') {
     return { label: 'Fees and tax', sentence: 'Before fees and tax, which are shown at the checkout.' };
   }
-  const { cardFee, tax } = payments;
-  if (!cardFee && !tax) return { label: null, sentence: 'No fees are added at the checkout.' };
+  const parts = [
+    payments.cardFee && ['Card fee', 'the card processing fee'],
+    payments.bookingFee && ['Booking fee', 'the booking fee'],
+    payments.tax && ['Tax', 'tax'],
+  ].filter(Boolean);
+  if (!parts.length) return { label: null, sentence: 'No fees are added at the checkout.' };
+  const label = andList(parts.map(([short], i) => (i === 0 ? short : short.toLowerCase())));
   // Paying the organizer directly carries no card fee.
-  const cardOnly = cardFee && payments.manual ? ' The card fee applies to card payments only.' : '';
-  if (cardFee && tax) {
-    return { label: 'Card fee and tax', sentence: `Before the card processing fee and tax, which are shown at the checkout.${cardOnly}` };
-  }
-  if (cardFee) {
-    return { label: 'Card fee', sentence: `Before the card processing fee, which is shown at the checkout.${cardOnly}` };
-  }
-  return { label: 'Tax', sentence: 'Before tax, which is shown at the checkout.' };
+  const cardOnly = payments.cardFee && payments.manual ? ' The card fee applies to card payments only.' : '';
+  const sentence = `Before ${andList(parts.map(([, long]) => long))}, which ${parts.length > 1 ? 'are' : 'is'} shown at the checkout.${cardOnly}`;
+  return { label, sentence };
 }
 
 /** The payment fee as the organizer reads it on their event. */

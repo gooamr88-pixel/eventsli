@@ -33,13 +33,28 @@ describe('checkoutAdds', () => {
     expect(checkoutAdds(p({ cardFee: true, manual: true })).sentence).toMatch(/card payments only/);
   });
 
-  test('never names the commission', () => {
+  test('a booking fee the organizer pays is never mentioned', () => {
     for (const cardFee of [true, false]) {
       for (const tax of [true, false]) {
-        const { label, sentence } = checkoutAdds(p({ cardFee, tax }));
+        const { label, sentence } = checkoutAdds(p({ cardFee, tax, bookingFee: false }));
         expect(`${label} ${sentence}`).not.toMatch(/commission|Eventsli|booking/i);
       }
     }
+  });
+
+  // Owner, 2026-12-05: the Stripe fee and the booking fee, each named apart.
+  test('card fee, booking fee and tax are each named', () => {
+    expect(checkoutAdds(p({ cardFee: true, bookingFee: true, tax: true }))).toEqual({
+      label: 'Card fee, booking fee and tax',
+      sentence: 'Before the card processing fee, the booking fee and tax, which are shown at the checkout.',
+    });
+  });
+
+  test('booking fee alone: the organizer covers the card fee', () => {
+    expect(checkoutAdds(p({ bookingFee: true }))).toEqual({
+      label: 'Booking fee',
+      sentence: 'Before the booking fee, which is shown at the checkout.',
+    });
   });
 
   test('an API from before the flags keeps the general wording', () => {

@@ -45,6 +45,7 @@ export function formFromTemplate(template, base) {
     ...(e.admissionType ? { admissionType: e.admissionType } : {}),
     ...(e.purchaseMode ? { purchaseMode: e.purchaseMode } : {}),
     ...(e.feeBearer ? { feeBearer: e.feeBearer } : {}),
+    ...(e.commissionBearer ? { commissionBearer: e.commissionBearer } : {}),
     ...(e.maxTicketsPerOrder ? { maxTicketsPerOrder: String(e.maxTicketsPerOrder) } : {}),
     ...(typeof e.allowTicketTransfer === 'boolean' ? { allowTicketTransfer: e.allowTicketTransfer } : {}),
   };

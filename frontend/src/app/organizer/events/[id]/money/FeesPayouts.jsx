@@ -102,6 +102,12 @@ export default function FeesPayouts({ eventId }) {
                   <NavIcon name="info" size={14} /> Buyers paid {formatMoney(card.buyerFeeCents, currency)} in card fees on top of the ticket price, which covered Stripe’s fee.
                 </p>
               )}
+              {/* Eventsli's commission, when buyers pay it (2026-12-05). */}
+              {card.buyerBookingFeeCents > 0 && (
+                <p className="es-statement__aside">
+                  <NavIcon name="info" size={14} /> Buyers paid {formatMoney(card.buyerBookingFeeCents, currency)} in booking fees on top of the ticket price, which covered the Eventsli commission.
+                </p>
+              )}
             </dl>
           )}
         </Panel>
@@ -132,6 +138,9 @@ export default function FeesPayouts({ eventId }) {
             <dd>
               <b>{eventsliRate}</b> of each paid ticket{rates.commissionTaxPct ? `, plus ${rates.commissionTaxPct}% tax on the commission` : ''}.
               Never on free tickets. By card it is taken automatically; on offline and door sales it is invoiced to you.
+              {rates.commissionBearer === 'buyer'
+                ? ' On this event the buyer pays it, as a booking fee added at checkout, so it does not come out of your ticket price (except at the door).'
+                : ' On this event you pay it: it comes out of your ticket price.'}
             </dd>
           </div>
           <div>

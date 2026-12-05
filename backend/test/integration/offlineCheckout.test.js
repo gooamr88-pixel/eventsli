@@ -161,7 +161,7 @@ test('switched on: the event is purchasable, offline is offered with the organiz
   await setOffline({ enabled: true, payment_hours: 48, min_hours_before_event: 2 });
   const page = await client()('GET', `/public/events/${ids.slug}`);
   assert.equal(page.body.data.purchasable, true);
-  assert.deepEqual(page.body.data.payments, { card: false, manual: true, cardFee: false, tax: false });
+  assert.deepEqual(page.body.data.payments, { card: false, manual: true, cardFee: false, bookingFee: false, tax: false });
 
   const buyer = client();
   const hold = await buyer('POST', `/public/events/${ids.slug}/hold`, { lines: [{ tierId: ids.tierId, quantity: 1 }] });

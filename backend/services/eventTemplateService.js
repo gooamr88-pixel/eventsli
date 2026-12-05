@@ -86,7 +86,7 @@ function localTime(iso, timezone) {
 async function snapshotEvent(eventId, { organizerId = null } = {}) {
   let q = supabase.from('events').select(
     'id, organizer_id, title, description, category, listing_type, admission_type, purchase_mode, '
-    + 'max_tickets_per_order, allow_ticket_transfer, fee_bearer, venue_name, venue_address, city, country, '
+    + 'max_tickets_per_order, allow_ticket_transfer, fee_bearer, commission_bearer, venue_name, venue_address, city, country, '
     + 'timezone, venue_place_id, venue_lat, venue_lng, starts_at, ends_at, currency, cover_url',
   ).eq('id', eventId);
   if (organizerId) q = q.eq('organizer_id', organizerId);
@@ -138,6 +138,7 @@ async function snapshotEvent(eventId, { organizerId = null } = {}) {
       maxTicketsPerOrder: e.max_tickets_per_order,
       allowTicketTransfer: e.allow_ticket_transfer,
       feeBearer: e.fee_bearer,
+      commissionBearer: e.commission_bearer === 'buyer' ? 'buyer' : 'organizer',
       venueName: e.venue_name,
       venueAddress: e.venue_address,
       city: e.city,

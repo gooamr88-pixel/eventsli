@@ -84,7 +84,7 @@ after(async () => {
 test('dark: the event page offers card only, never "pay the organizer"', async () => {
   const page = await client()('GET', `/public/events/${ids.slug}`);
   assert.equal(page.body.data.purchasable, true);
-  assert.deepEqual(page.body.data.payments, { card: true, manual: false, cardFee: true, tax: false });
+  assert.deepEqual(page.body.data.payments, { card: true, manual: false, cardFee: true, bookingFee: false, tax: false });
 });
 
 test('dark: the checkout gets card only, and reserving offline is refused with nothing recorded', async () => {

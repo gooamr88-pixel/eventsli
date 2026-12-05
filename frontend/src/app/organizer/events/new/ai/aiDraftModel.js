@@ -151,6 +151,7 @@ export function formFromDraft(result, organizer, { comingSoon = false } = {}) {
     })),
     // Set by the organizer on the Save step, never by the AI.
     feeBearer: 'buyer',
+    commissionBearer: 'organizer',
     paymentOption: organizer?.payments?.choices?.[0] || '',
     maxTicketsPerOrder: '10',
     allowTicketTransfer: true,
@@ -256,6 +257,7 @@ export function savePlan(form, choices = [], poster = null) {
       admissionType: form.admissionType,
       purchaseMode: form.admissionType === 'reserved' ? form.purchaseMode : 'seat_only',
       feeBearer: form.feeBearer,
+      commissionBearer: form.commissionBearer || 'organizer',
       maxTicketsPerOrder: Number(form.maxTicketsPerOrder),
       allowTicketTransfer: form.allowTicketTransfer,
       ...(form.paymentOption && choices.includes(form.paymentOption) ? { paymentOption: form.paymentOption } : {}),

@@ -46,7 +46,7 @@ const SELECT = `
   cover_url, cover_path, logo_url, logo_path, highlights, venue_lat, venue_lng, currency,
   city, venue_place_id,
   commission_pct, commission_fixed_cents, commission_tax_pct, payment_fee_mode, payment_fee_pct,
-  payment_fee_fixed_cents, fee_bearer, event_tax_pct,
+  payment_fee_fixed_cents, fee_bearer, commission_bearer, event_tax_pct,
   max_tickets_per_order, allow_ticket_transfer, allow_ticket_resend, holder_details,
   rejection_reason, reviewed_at, cancelled_at, cancelled_reason,
   suspended_at, suspended_reason, terms_accepted_id, created_at, updated_at,
@@ -171,6 +171,8 @@ async function create(req, res, next) {
         admission_type: req.body.admissionType || 'reserved',
         category: req.body.category || 'other',
         fee_bearer: req.body.feeBearer || 'buyer',
+        // Only when sent: the column's default ('organizer') otherwise (2026-12-05).
+        ...(req.body.commissionBearer ? { commission_bearer: req.body.commissionBearer } : {}),
         // Only when sent, so the column defaults still decide otherwise. Both
         // were settable by PATCH alone, and no organizer screen sends a PATCH.
         ...(req.body.maxTicketsPerOrder !== undefined
@@ -522,14 +524,19 @@ async function update(req, res, next) {
           after: Object.fromEntries(changed.map((c) => [c, data[c] ?? null])),
         },
       });
-    } else if ('fee_bearer' in allowed && current.fee_bearer !== data.fee_bearer) {
-      // Who pays the card fee now changes on a live event with sales, without
-      // review (owner, 2026-12-05), so the organizer's change is on the record:
-      // a buyer asking why their fee differs from a friend's has an answer.
-      await writeAudit(req, {
-        action: 'event.fee_bearer_changed', targetType: 'event', targetId: req.params.eventId,
-        payload: { before: current.fee_bearer ?? null, after: data.fee_bearer ?? null, status: current.status },
-      });
+    } else {
+      // Who pays the card fee and the booking fee change on a live event with
+      // sales, without review (owner, 2026-12-05), so the organizer's change is
+      // on the record: a buyer asking why their fee differs from a friend's
+      // has an answer.
+      for (const column of ['fee_bearer', 'commission_bearer']) {
+        if (column in allowed && current[column] !== data[column]) {
+          await writeAudit(req, {
+            action: `event.${column}_changed`, targetType: 'event', targetId: req.params.eventId,
+            payload: { before: current[column] ?? null, after: data[column] ?? null, status: current.status },
+          });
+        }
+      }
     }
 
     // A live event's page changed: drop the cached copies — its page, the

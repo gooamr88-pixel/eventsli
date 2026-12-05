@@ -11,7 +11,7 @@ import { useCategories } from '../../../hooks/useCategories';
 import { zoneLabel as nameZone, zoneOptions } from '../../../lib/timezones';
 import { toIso } from '../../../lib/eventTime';
 import {
-  TYPES, STEP_TEXT, STEP_TEXT_DISPLAY, ADMISSION_TYPES, PURCHASE_MODES, FEE_BEARERS,
+  TYPES, STEP_TEXT, STEP_TEXT_DISPLAY, ADMISSION_TYPES, PURCHASE_MODES, FEE_BEARERS, COMMISSION_BEARERS,
   PAYMENT_OPTIONS, draftKey, initialForm, problemsFor, blockingFields, SUBMIT_ONLY_FIELDS,
 } from './wizardModel';
 import { TypeChooser, RadioCards, Review, WizardStepper } from './WizardParts';
@@ -308,6 +308,7 @@ function EventWizard({ type, organizer, template = null }) {
           admissionType: form.admissionType,
           purchaseMode: form.purchaseMode,
           feeBearer: form.feeBearer,
+          commissionBearer: form.commissionBearer || 'organizer',
           maxTicketsPerOrder: perOrder,
           allowTicketTransfer: form.allowTicketTransfer,
           ...(form.paymentOption && choices.includes(form.paymentOption) ? { paymentOption: form.paymentOption } : {}),
@@ -550,6 +551,13 @@ function EventWizard({ type, organizer, template = null }) {
                   columns={2}
                 />
               )}
+              {/* Who pays Eventsli's commission, apart from the card fee (2026-12-05). */}
+              <RadioCards
+                legend="Who pays the Eventsli booking fee?" name="commissionBearer" required
+                value={form.commissionBearer || 'organizer'} onChange={set('commissionBearer')}
+                options={COMMISSION_BEARERS.map(([value, title, desc]) => ({ value, title, desc }))}
+                columns={2}
+              />
               {/* The exact commission, before the event exists (2026-11-24). */}
               <CommissionPreview country={form.country} />
               <Field

@@ -203,6 +203,12 @@ function publicBreakdown(q) {
     });
   }
   if (b.eventTaxCents > 0) lines.push({ label: 'Tax', amountCents: b.eventTaxCents });
+  // Eventsli's commission, ONLY when the buyer pays it (owner, 2026-12-05):
+  // its own line, apart from the card fee, so the buyer sees which is whose.
+  // Includes the tax on the commission, which is part of what they pay us.
+  if (b.bookingFeeCents > 0) {
+    lines.push({ label: 'Booking fee', amountCents: b.bookingFeeCents, kind: 'booking_fee' });
+  }
   // Shown only when the buyer is the one paying it. When the organizer absorbs
   // it, putting it on the buyer's receipt as a zero would just raise questions.
   //

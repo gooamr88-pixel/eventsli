@@ -107,6 +107,8 @@ function fromEvent(event) {
     admissionType: event.admissionType || 'reserved',
     purchaseMode: event.purchaseMode || 'seat_only',
     feeBearer: event.fees?.feeBearer || 'buyer',
+    // Who pays the Eventsli booking fee (2026-12-05).
+    commissionBearer: event.fees?.commissionBearer || 'organizer',
     maxTicketsPerOrder: String(event.rules?.maxTicketsPerOrder ?? ''),
     allowTicketTransfer: Boolean(event.rules?.allowTicketTransfer),
     // On unless the organizer turned it off (2026-12-03).

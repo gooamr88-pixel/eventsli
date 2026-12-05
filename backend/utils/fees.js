@@ -23,9 +23,13 @@
  *                    The ORGANIZER remits this — it passes through us untouched.
  *   3. COMMISSION    Eventsli's cut, set by the admin per event: a PERCENTAGE
  *                    of the price PLUS a FIXED AMOUNT PER PAID TICKET (owner,
- *                    2026-11-24), e.g. "1.5% + $0.50 per ticket". Always borne
- *                    by the ORGANIZER: never added to the buyer's total.
- *                    Free tickets carry none, and it never exceeds the price.
+ *                    2026-11-24), e.g. "1.5% + $0.50 per ticket". The
+ *                    ORGANIZER chooses per event who pays it (owner,
+ *                    2026-12-05): themselves (the default — taken from their
+ *                    share) or the BUYER, who then sees it, with its tax, as
+ *                    its own "Booking fee" line. Free tickets carry none, and it
+ *                    never exceeds the price. A door sale is always the
+ *                    organizer's: the price at the door is theirs to set.
  *   4. PAYMENT FEE   % + fixed, set by the admin. The ORGANIZER chooses per
  *                    event whether the BUYER or the ORGANIZER bears it.
  *
@@ -79,7 +83,7 @@ const CHARGE_MODEL = Object.freeze({ DIRECT: 'direct', DESTINATION: 'destination
 
 /** The event columns every fee calculation reads. Select these, then `feesFromEvent`. */
 const EVENT_FEE_COLUMNS = 'commission_pct, commission_fixed_cents, commission_tax_pct, event_tax_pct, '
-  + 'payment_fee_mode, payment_fee_pct, payment_fee_fixed_cents, fee_bearer';
+  + 'payment_fee_mode, payment_fee_pct, payment_fee_fixed_cents, fee_bearer, commission_bearer';
 
 const NO_CARD = Object.freeze({ pct: 0, fixedCents: 0 });
 
@@ -111,24 +115,36 @@ function commissionCents({ subtotalCents, paidTickets = 1, pct = 0, fixedCents =
  * on both sides of its own equation:
  *   T = (subtotal + tax + s_fixed) / (1 − s_pct)
  */
-function solvePaymentFeeCents({ subtotalCents, eventTaxCents = 0, stripe }) {
+function solvePaymentFeeCents({ subtotalCents, eventTaxCents = 0, bookingFeeCents = 0, stripe }) {
   assertCents(subtotalCents, 'subtotalCents');
   assertCents(eventTaxCents, 'eventTaxCents');
+  assertCents(bookingFeeCents, 'bookingFeeCents');
   if (subtotalCents <= 0) return 0;
-  const base = subtotalCents + eventTaxCents + stripe.fixedCents;
+  // A booking fee the buyer pays is part of the charge, so Stripe takes its
+  // percentage of it too (2026-12-05).
+  const base = subtotalCents + eventTaxCents + bookingFeeCents + stripe.fixedCents;
   const totalCents = Math.round(base / (1 - Number(stripe.pct) / 100));
-  return totalCents - subtotalCents - eventTaxCents;
+  return totalCents - subtotalCents - eventTaxCents - bookingFeeCents;
 }
 
 /** The fee that recovers Stripe's cost exactly, for a given bearer. */
-function autoPaymentFeeCents({ subtotalCents, eventTaxCents, feeBearer, stripe }) {
+function autoPaymentFeeCents({ subtotalCents, eventTaxCents, bookingFeeCents = 0, feeBearer, stripe }) {
   if (subtotalCents <= 0) return 0;
   return feeBearer === FEE_BEARER.BUYER
-    ? solvePaymentFeeCents({ subtotalCents, eventTaxCents, stripe })
-    : stripeCostCents(subtotalCents + eventTaxCents, stripe);
+    ? solvePaymentFeeCents({ subtotalCents, eventTaxCents, bookingFeeCents, stripe })
+    : stripeCostCents(subtotalCents + eventTaxCents + bookingFeeCents, stripe);
 }
 
-function checkInputs({ faceCents, quantity, paymentFeeFixedCents, discountCents, feeBearer }) {
+/**
+ * THE BOOKING FEE: Eventsli's commission and the tax on it, when the BUYER
+ * pays them (owner, 2026-12-05). Zero when the organizer does — then it comes
+ * out of their share, exactly as before this choice existed.
+ */
+function bookingFeeCents({ commission, commissionTaxCents, commissionBearer }) {
+  return commissionBearer === FEE_BEARER.BUYER ? commission + commissionTaxCents : 0;
+}
+
+function checkInputs({ faceCents, quantity, paymentFeeFixedCents, discountCents, feeBearer, commissionBearer = FEE_BEARER.ORGANIZER }) {
   assertCents(faceCents, 'faceCents');
   assertCents(paymentFeeFixedCents, 'paymentFeeFixedCents');
   assertCents(discountCents, 'discountCents');
@@ -138,11 +154,15 @@ function checkInputs({ faceCents, quantity, paymentFeeFixedCents, discountCents,
   if (feeBearer !== FEE_BEARER.BUYER && feeBearer !== FEE_BEARER.ORGANIZER) {
     throw new TypeError(`feeBearer must be "buyer" or "organizer", got "${feeBearer}"`);
   }
+  if (commissionBearer !== FEE_BEARER.BUYER && commissionBearer !== FEE_BEARER.ORGANIZER) {
+    throw new TypeError(`commissionBearer must be "buyer" or "organizer", got "${commissionBearer}"`);
+  }
 }
 
 /**
  * The order, priced as a DIRECT charge on the organizer's own account.
- *   buyerTotal      subtotal + event tax (+ the service fee, when the buyer bears it)
+ *   buyerTotal      subtotal + event tax (+ the booking fee and the card fee,
+ *                   each when the buyer bears it)
  *   applicationFee  commission + commission tax          → Eventsli
  *   stripeCost      Stripe's processing fee              → the ORGANIZER
  *   organizerNet    buyerTotal − applicationFee − stripeCost
@@ -150,7 +170,7 @@ function checkInputs({ faceCents, quantity, paymentFeeFixedCents, discountCents,
 function describeDirectOrder(o) {
   const {
     faceCents, quantity, eventTaxPct, commissionPct, commissionFixedCents, paidTickets, commissionTaxPct,
-    paymentFeeMode, paymentFeePct, paymentFeeFixedCents, feeBearer, stripe, discountCents,
+    paymentFeeMode, paymentFeePct, paymentFeeFixedCents, feeBearer, commissionBearer, stripe, discountCents,
   } = o;
   checkInputs(o);
 
@@ -161,15 +181,16 @@ function describeDirectOrder(o) {
   const commission = commissionCents({ subtotalCents, paidTickets, pct: commissionPct, fixedCents: commissionFixedCents });
   const commissionTaxCents = pctOf(commission, commissionTaxPct);
   const isFree = subtotalCents === 0;
+  const bookingFee = isFree ? 0 : bookingFeeCents({ commission, commissionTaxCents, commissionBearer });
 
   let paymentFeeCents = 0;
   if (!isFree && feeBearer === FEE_BEARER.BUYER) {
     paymentFeeCents = paymentFeeMode === PAYMENT_FEE_MODE.AUTO
-      ? solvePaymentFeeCents({ subtotalCents, eventTaxCents, stripe })
+      ? solvePaymentFeeCents({ subtotalCents, eventTaxCents, bookingFeeCents: bookingFee, stripe })
       : pctOf(subtotalCents, paymentFeePct) + paymentFeeFixedCents;
   }
 
-  const buyerTotalCents = subtotalCents + eventTaxCents + paymentFeeCents;
+  const buyerTotalCents = subtotalCents + eventTaxCents + bookingFee + paymentFeeCents;
   const applicationFeeCents = isFree ? 0 : commission + commissionTaxCents;
   const stripeCost = isFree ? 0 : stripeCostCents(buyerTotalCents, stripe);
   // Never below zero: orders.organizer_net_cents is constrained >= 0.
@@ -189,6 +210,8 @@ function describeDirectOrder(o) {
     paymentFeeCents,
     paymentFeeMode,
     feeBearer,
+    commissionBearer,
+    bookingFeeCents: bookingFee,
     buyerTotalCents,
     applicationFeeCents,
     organizerNetCents,
@@ -218,6 +241,8 @@ function describeDirectOrder(o) {
  * @param {number}  o.paymentFeeFixedCents  admin-set, per ORDER — it mirrors
  *                                          Stripe's per-CHARGE fixed cost
  * @param {string}  o.feeBearer             FEE_BEARER.BUYER | FEE_BEARER.ORGANIZER
+ * @param {string} [o.commissionBearer]     who pays the commission (the buyer's
+ *                                          "Booking fee"); ORGANIZER by default
  * @param {object}  o.stripe                { pct, fixedCents } — real cost model
  * @param {number} [o.discountCents=0]      promo discount, applied to the subtotal
  */
@@ -233,6 +258,7 @@ function describeOrder({
   paymentFeePct = 0,
   paymentFeeFixedCents = 0,
   feeBearer = FEE_BEARER.BUYER,
+  commissionBearer = FEE_BEARER.ORGANIZER,
   stripe = NO_CARD,
   discountCents = 0,
   chargeModel = CHARGE_MODEL.DESTINATION,
@@ -242,7 +268,7 @@ function describeOrder({
     ? (faceCents > 0 ? quantity : 0) : paidTickets;
   const args = {
     faceCents, quantity, paidTickets: tickets, eventTaxPct, commissionPct, commissionFixedCents: fixed,
-    commissionTaxPct, paymentFeeMode, paymentFeePct, paymentFeeFixedCents, feeBearer, stripe, discountCents,
+    commissionTaxPct, paymentFeeMode, paymentFeePct, paymentFeeFixedCents, feeBearer, commissionBearer, stripe, discountCents,
   };
   if (chargeModel === CHARGE_MODEL.DIRECT) return describeDirectOrder(args);
   checkInputs(args);
@@ -260,20 +286,22 @@ function describeOrder({
   // Free tickets carry no fees at all (BRD §14), and a promo that zeroes the
   // subtotal counts as free.
   const isFree = subtotalCents === 0;
+  // The booking fee joins the buyer's total only when they pay it (2026-12-05).
+  const bookingFee = isFree ? 0 : bookingFeeCents({ commission, commissionTaxCents, commissionBearer });
 
   let paymentFeeCents;
   if (isFree) {
     paymentFeeCents = 0;
   } else if (paymentFeeMode === PAYMENT_FEE_MODE.AUTO) {
-    paymentFeeCents = autoPaymentFeeCents({ subtotalCents, eventTaxCents, feeBearer, stripe });
+    paymentFeeCents = autoPaymentFeeCents({ subtotalCents, eventTaxCents, bookingFeeCents: bookingFee, feeBearer, stripe });
   } else {
     paymentFeeCents = pctOf(subtotalCents, paymentFeePct) + paymentFeeFixedCents;
   }
 
   // The buyer only ever sees the payment fee when they are the one bearing it.
   const buyerTotalCents = feeBearer === FEE_BEARER.BUYER
-    ? subtotalCents + eventTaxCents + paymentFeeCents
-    : subtotalCents + eventTaxCents;
+    ? subtotalCents + eventTaxCents + bookingFee + paymentFeeCents
+    : subtotalCents + eventTaxCents + bookingFee;
 
   const applicationFeeCents = isFree ? 0 : commission + commissionTaxCents + paymentFeeCents;
   const organizerNetCents = buyerTotalCents - applicationFeeCents;
@@ -296,6 +324,8 @@ function describeOrder({
     paymentFeeCents,
     paymentFeeMode,
     feeBearer,
+    commissionBearer,
+    bookingFeeCents: bookingFee,
     buyerTotalCents,
     applicationFeeCents,
     organizerNetCents,
@@ -317,6 +347,9 @@ function describeOrder({
  *   'door'     the organizer took the money themselves: no card, so no
  *              payment fee to recover, borne by nobody. Commission and tax
  *              are unchanged in every channel.
+ * Who pays the commission (`commission_bearer`, 2026-12-05) applies to the
+ * card checkout and to a reservation paid to the organizer online; at the door
+ * the organizer set the price themselves, so the commission is theirs.
  */
 function feesFromEvent(event = {}, { channel = 'card' } = {}) {
   const noCard = channel !== 'card';
@@ -329,6 +362,7 @@ function feesFromEvent(event = {}, { channel = 'card' } = {}) {
     paymentFeePct: noCard ? 0 : Number(event.payment_fee_pct) || 0,
     paymentFeeFixedCents: noCard ? 0 : Number(event.payment_fee_fixed_cents) || 0,
     feeBearer: noCard || event.fee_bearer === 'organizer' ? FEE_BEARER.ORGANIZER : FEE_BEARER.BUYER,
+    commissionBearer: channel !== 'door' && event.commission_bearer === 'buyer' ? FEE_BEARER.BUYER : FEE_BEARER.ORGANIZER,
     noCard,
   };
 }
@@ -354,6 +388,7 @@ function priceSale({ fees, subtotalCents, paidTickets, discountCents = 0, stripe
     paymentFeePct: fees.paymentFeePct,
     paymentFeeFixedCents: fees.paymentFeeFixedCents,
     feeBearer: fees.feeBearer,
+    commissionBearer: fees.commissionBearer || FEE_BEARER.ORGANIZER,
     stripe: fees.noCard ? NO_CARD : stripe,
     discountCents,
     // No card, no card charge: the plain breakdown with every card cost at zero.
@@ -371,6 +406,8 @@ function shapeEventFees(event = {}) {
     paymentFeePct: Number(event.payment_fee_pct) || 0,
     paymentFeeFixedCents: Number(event.payment_fee_fixed_cents) || 0,
     feeBearer: event.fee_bearer,
+    // Who pays Eventsli's commission, the buyer's "Booking fee" (2026-12-05).
+    commissionBearer: event.commission_bearer === 'buyer' ? 'buyer' : 'organizer',
     eventTaxPct: Number(event.event_tax_pct) || 0,
   };
 }
@@ -389,16 +426,17 @@ function describeFeeConfig({
   commissionTaxPct = 0,
   eventTaxPct = 0,
   feeBearer = FEE_BEARER.BUYER,
+  commissionBearer = FEE_BEARER.ORGANIZER,
   stripe,
   samplePricesCents = [1000, 2500, 5000, 10000, 25000],
 }) {
   const rows = samplePricesCents.map((faceCents) => {
     const r = describeOrder({
       faceCents, eventTaxPct, commissionPct, commissionFixedCents, commissionTaxPct,
-      paymentFeeMode: mode, paymentFeePct, paymentFeeFixedCents, feeBearer, stripe,
+      paymentFeeMode: mode, paymentFeePct, paymentFeeFixedCents, feeBearer, commissionBearer, stripe,
     });
     const recommendedFeeCents = autoPaymentFeeCents({
-      subtotalCents: r.subtotalCents, eventTaxCents: r.eventTaxCents, feeBearer, stripe,
+      subtotalCents: r.subtotalCents, eventTaxCents: r.eventTaxCents, bookingFeeCents: r.bookingFeeCents, feeBearer, stripe,
     });
     return {
       faceCents,
@@ -407,6 +445,7 @@ function describeFeeConfig({
       recommendedFeeCents,
       feeGapCents: recommendedFeeCents - r.paymentFeeCents,
       commissionCents: r.commissionCents,
+      bookingFeeCents: r.bookingFeeCents,
       stripeCostCents: r.stripeCostCents,
       platformNetCents: r.platformNetCents,
       marginGapCents: r.intendedMarginCents - r.platformNetCents,
@@ -417,6 +456,7 @@ function describeFeeConfig({
   return {
     mode,
     feeBearer,
+    commissionBearer,
     rows,
     anyBelowCost: rows.some((r) => r.belowCost),
     anyLossMaking: rows.some((r) => r.lossMaking),

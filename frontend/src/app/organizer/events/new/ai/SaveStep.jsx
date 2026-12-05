@@ -5,7 +5,7 @@ import NavIcon from '../../../../components/shell/NavIcon';
 import Field from '../../../../components/forms/Field';
 import FormError from '../../../../components/forms/FormError';
 import { Notice } from '../../../../components/Feedback';
-import { FEE_BEARERS, PAYMENT_OPTIONS } from '../wizardModel';
+import { FEE_BEARERS, COMMISSION_BEARERS, PAYMENT_OPTIONS } from '../wizardModel';
 import { AiStepper, ActionBar } from './AiParts';
 import CommissionPreview from '../../../../components/fees/CommissionPreview';
 
@@ -124,6 +124,15 @@ export default function SaveStep({
               </div>
             </fieldset>
           )}
+          {/* Who pays Eventsli's commission, apart from the card fee (2026-12-05). */}
+          <fieldset className="es-ai-group">
+            <legend className="es-ai-label">Eventsli booking fee</legend>
+            <div className="es-ai-opts">
+              {COMMISSION_BEARERS.map(([value, title, desc]) => (
+                <Option key={value} name="commissionBearer" value={value} current={form.commissionBearer || 'organizer'} onChange={() => set({ commissionBearer: value })} icon="percent" title={title} desc={desc} />
+              ))}
+            </div>
+          </fieldset>
           <CommissionPreview country={form.country} compact />
           <Field
             label="Most tickets in one order" type="number" name="maxTicketsPerOrder" required min={1} max={100} inputMode="numeric"

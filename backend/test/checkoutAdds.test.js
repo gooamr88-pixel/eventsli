@@ -22,7 +22,7 @@ const base = {
 };
 
 test('buyers paying the card fee: the checkout adds it', () => {
-  assert.deepEqual(discovery.shape(base).payments, { card: true, manual: false, cardFee: true, tax: false });
+  assert.deepEqual(discovery.shape(base).payments, { card: true, manual: false, cardFee: true, bookingFee: false, tax: false });
 });
 
 test('the organizer paying the card fee: the checkout adds nothing for it', () => {
@@ -36,4 +36,10 @@ test('no card payments: no card fee, whoever was set to pay it', () => {
 test('an event tax is added at the checkout; none is not', () => {
   assert.equal(discovery.shape({ ...base, event_tax_pct: '13.00' }).payments.tax, true);
   assert.equal(discovery.shape({ ...base, event_tax_pct: '0.00' }).payments.tax, false);
+});
+
+test('buyers paying the Eventsli booking fee: the checkout adds it, apart from the card fee (2026-12-05)', () => {
+  assert.equal(discovery.shape({ ...base, commission_bearer: 'buyer' }).payments.bookingFee, true);
+  assert.equal(discovery.shape({ ...base, commission_bearer: 'organizer' }).payments.bookingFee, false);
+  assert.equal(discovery.shape(base).payments.bookingFee, false, 'the organizer pays it unless they choose otherwise');
 });

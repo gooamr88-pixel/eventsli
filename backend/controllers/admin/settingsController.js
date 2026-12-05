@@ -126,6 +126,9 @@ async function previewFees(req, res, next) {
       eventTaxPct: num(req.query.eventTaxPct, event.event_tax_pct),
       feeBearer: (req.query.feeBearer || event.fee_bearer) === 'organizer'
         ? FEE_BEARER.ORGANIZER : FEE_BEARER.BUYER,
+      // Who pays the commission (2026-12-05): the organizer's choice, priced as set.
+      commissionBearer: (req.query.commissionBearer || event.commission_bearer) === 'buyer'
+        ? FEE_BEARER.BUYER : FEE_BEARER.ORGANIZER,
       stripe: await stripeCostModel(),
     });
 
@@ -133,6 +136,7 @@ async function previewFees(req, res, next) {
       currency: event.currency,
       mode: cfg.mode,
       feeBearer: cfg.feeBearer,
+      commissionBearer: cfg.commissionBearer,
       // Painted red by the admin screen, in the row that causes it — rather
       // than discovered in a monthly total three weeks later.
       anyBelowCost: cfg.anyBelowCost,

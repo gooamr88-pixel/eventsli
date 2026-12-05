@@ -24,9 +24,10 @@
  * response of its own PATCH.
  *
  * Money rates are absent by design (BRD §05, §06) — an organizer who could set
- * their own commission would set it to zero. `feeBearer` is the one financial
- * field they own (BRD §04): it changes who pays the payment fee, never how much
- * the platform collects.
+ * their own commission would set it to zero. `feeBearer` and
+ * `commissionBearer` are the financial fields they own (BRD §04; owner,
+ * 2026-12-05): they change who pays the card fee and the Eventsli commission,
+ * never how much the platform collects.
  */
 const ORGANIZER_EDITABLE = Object.freeze({
   title: 'title',
@@ -68,6 +69,8 @@ const ORGANIZER_EDITABLE = Object.freeze({
    */
   venuePlaceId: 'venue_place_id',
   feeBearer: 'fee_bearer',                      // BRD §04
+  // Who pays Eventsli's commission, the buyer's "Booking fee" (owner, 2026-12-05).
+  commissionBearer: 'commission_bearer',
   maxTicketsPerOrder: 'max_tickets_per_order',  // BRD §11
   allowTicketTransfer: 'allow_ticket_transfer', // BRD §10
   // Buyers may have their tickets emailed again (2026-12-03, per event, on by default).
@@ -241,6 +244,9 @@ const LIVE_EDITABLE = Object.freeze([
   // collects, and it applies only to sales made after the change — orders
   // already placed keep what they paid. Not locked after a sale either.
   'fee_bearer',
+  // Who pays the Eventsli booking fee (owner, 2026-12-05): the same terms as
+  // the card fee — new sales only, Eventsli collects the same either way.
+  'commission_bearer',
   // Content, not terms. Highlights and a pin on a map describe the event an
   // admin already approved; they do not change what anybody bought, and
   // correcting "doors at 7" on a live listing is exactly the kind of fix that

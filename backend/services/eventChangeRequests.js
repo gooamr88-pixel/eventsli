@@ -41,7 +41,8 @@ const LABELS = Object.freeze({
   listing_type: 'Listing type',
   admission_type: 'How tickets work',
   purchase_mode: 'How buyers choose',
-  fee_bearer: 'Who pays the booking fee',
+  fee_bearer: 'Who pays the card fee',
+  commission_bearer: 'Who pays the booking fee',
   // Live-editable, EXCEPT when the new text trips the content rule
   // (eventController.update, 2026-12-04): then they wait here too.
   description: 'Description',

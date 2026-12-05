@@ -54,10 +54,15 @@ function Fact({ term, value }) {
 
 const CHOOSE = PURCHASE_MODE_LABELS;
 
-// Only the card fee: Eventsli's commission is always the organizer's.
+// Two separate choices (owner, 2026-12-05): Stripe's card fee, and
+// Eventsli's commission, which a buyer who pays it sees as a "Booking fee".
 const FEE_BEARER_OPTIONS = [
   ['buyer', 'Buyers — added to their total at checkout'],
   ['organizer', 'You — taken from your payout'],
+];
+const COMMISSION_BEARER_OPTIONS = [
+  ['organizer', 'You — taken from your ticket price'],
+  ['buyer', 'Buyers — added at checkout as a booking fee'],
 ];
 
 export function BasicSection({ f }) {
@@ -268,7 +273,7 @@ export function FormatSection({ f }) {
   const cardFee = !free && form.acceptsStripe !== false;
   return (
     <section className="es-dcard" aria-label="Tickets and format">
-      <CardHead icon="ticket" title="Tickets & format" lede="How tickets work, who pays the card fee, and the order limit." />
+      <CardHead icon="ticket" title="Tickets & format" lede="How tickets work, who pays each fee, and the order limit." />
 
       {live ? (
         <dl className="es-facts rounded-(--es-radius-md) bg-bg-sunken p-4">
@@ -325,13 +330,22 @@ export function FormatSection({ f }) {
           never when the event takes no card payments. The stored value is
           kept, so turning cards back on finds the old choice. */}
       {cardFee ? (
-        <SelectField label="Who pays the card processing fee" required value={form.feeBearer} onChange={set('feeBearer')}
+        <SelectField label="Who pays the card processing fee (Stripe)" required value={form.feeBearer} onChange={set('feeBearer')}
           options={FEE_BEARER_OPTIONS}
           hint={`Stripe’s charge for taking the card payment. Eventsli’s commission is separate and always yours.${live ? ' A change applies to tickets sold from now on; orders already placed keep what they paid.' : ''}`} />
       ) : (
         <p className="text-sm text-muted">
           No card processing fee: {free ? 'every ticket on this event is free.' : 'this event does not take card payments.'}
         </p>
+      )}
+
+      {/* Eventsli's commission, a separate choice (2026-12-05). No commission
+          on free tickets, so not asked on a free event. Door sales are always
+          the organizer's: the price at the door is theirs. */}
+      {!free && (
+        <SelectField label="Who pays the Eventsli booking fee" required value={form.commissionBearer} onChange={set('commissionBearer')}
+          options={COMMISSION_BEARER_OPTIONS}
+          hint={`Eventsli’s commission, shown to buyers who pay it as its own “Booking fee” line, apart from the card fee. Door sales are always yours.${live ? ' A change applies to tickets sold from now on.' : ''}`} />
       )}
 
       <Field label="Most tickets in one order" type="number" name="maxTicketsPerOrder" min={1} max={100} required

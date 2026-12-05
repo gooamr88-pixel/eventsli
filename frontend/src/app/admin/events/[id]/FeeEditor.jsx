@@ -52,7 +52,7 @@ const toPayload = (form, currency) => ({
 });
 
 const PERCENT_FIELDS = [
-  ['commissionPct', 'Eventsli commission', 'Eventsli’s own fee. Of the ticket price, always paid by the organizer, never by the buyer.'],
+  ['commissionPct', 'Eventsli commission', 'Eventsli’s own fee, of the ticket price. Who pays it is the organizer’s choice (shown below).'],
   ['commissionTaxPct', 'Tax on the commission', 'Charged on our commission, and remitted by us.'],
   ['eventTaxPct', 'Event tax', 'Added to the buyer’s total; the organizer remits it.'],
 ];
@@ -153,6 +153,7 @@ export default function FeeEditor({ event, onSaved }) {
           <p className="text-xs text-subtle">
             Stripe’s cost of the card payment, separate from the commission above.
             On this event it is paid by <b className="text-ink">{event.fees.feeBearer === 'organizer' ? 'the organizer' : 'buyers'}</b> (the organizer’s choice).
+            {' '}The commission (the buyer’s “Booking fee”) is paid by <b className="text-ink">{event.fees.commissionBearer === 'buyer' ? 'buyers' : 'the organizer'}</b>, also the organizer’s choice.
           </p>
           {[
             ['auto', 'Automatic — matched to what the card costs'],

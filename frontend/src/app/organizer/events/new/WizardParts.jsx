@@ -280,6 +280,7 @@ export function Review({ form, ticketed, startIso, endIso = null, choices, onEdi
         : []),
       ['tickets', 'Card processing fee', form.paymentOption === 'manual' ? 'None — no card payments'
         : form.feeBearer === 'buyer' ? 'Paid by buyers' : 'Paid by you'],
+      ['tickets', 'Eventsli booking fee', form.commissionBearer === 'buyer' ? 'Paid by buyers' : 'Paid by you'],
       ['payment', 'Payments', choices.includes(form.paymentOption) ? PAYMENT_OPTIONS[form.paymentOption][0] : 'None yet — add one before going on sale'],
     ] : [
       ['basics', 'Tickets', 'None — display only'],

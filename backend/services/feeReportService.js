@@ -47,9 +47,21 @@ const n = (v) => Number(v) || 0;
 
 function emptyBucket() {
   return {
-    orders: 0, tickets: 0, buyersPaidCents: 0, eventTaxCents: 0, buyerFeeCents: 0,
+    orders: 0, tickets: 0, buyersPaidCents: 0, eventTaxCents: 0, buyerFeeCents: 0, buyerBookingFeeCents: 0,
     refundedCents: 0, processingCents: 0, eventsliCents: 0, keepCents: 0,
   };
+}
+
+/**
+ * The Eventsli booking fee THE BUYER paid on top (2026-12-05): whatever of
+ * their total is neither the tickets, the tax nor a card fee they bore. Zero
+ * on every order where the organizer pays the commission — then the total is
+ * exactly those three — so no stored flag is needed, and orders from before
+ * the choice existed read as zero.
+ */
+function buyerBookingFeeOf(o) {
+  const cardFee = o.channel !== 'manual' && o.fee_bearer === 'buyer' ? n(o.payment_fee_cents) : 0;
+  return Math.max(0, n(o.buyer_total_cents) - n(o.subtotal_cents) - n(o.event_tax_cents) - cardFee);
 }
 
 /** One paid order, into its bucket. */
@@ -59,6 +71,7 @@ function add(bucket, o) {
   bucket.tickets += n(o.quantity);
   bucket.buyersPaidCents += n(o.buyer_total_cents);
   bucket.eventTaxCents += n(o.event_tax_cents);
+  bucket.buyerBookingFeeCents += buyerBookingFeeOf(o);
 
   if (o.channel === 'manual') {
     // No card. The commission is owed on top of what the buyer paid them.
@@ -89,6 +102,7 @@ function totals(card, offline) {
     keepCents: card.keepCents + offline.keepCents,
     eventTaxCents: card.eventTaxCents + offline.eventTaxCents,
     buyerFeeCents: card.buyerFeeCents,
+    buyerBookingFeeCents: card.buyerBookingFeeCents + offline.buyerBookingFeeCents,
   };
 }
 
@@ -136,6 +150,7 @@ function ratesOf(event, stripe) {
     commissionTaxPct: n(event.commission_tax_pct),
     eventTaxPct: n(event.event_tax_pct),
     feeBearer: event.fee_bearer === 'organizer' ? 'organizer' : 'buyer',
+    commissionBearer: event.commission_bearer === 'buyer' ? 'buyer' : 'organizer',
     stripePct: n(stripe.pct),
     stripeFixedCents: n(stripe.fixedCents),
   };

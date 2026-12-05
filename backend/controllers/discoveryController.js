@@ -39,7 +39,7 @@ const SELECT = `
   country, timezone, starts_at, ends_at, currency,
   listing_type, purchase_mode, admission_type, category, cover_url, logo_url,
   highlights, venue_lat, venue_lng, max_tickets_per_order,
-  accepts_stripe, accepts_manual, fee_bearer, event_tax_pct, coming_soon, organizer_id,
+  accepts_stripe, accepts_manual, fee_bearer, commission_bearer, event_tax_pct, coming_soon, organizer_id,
   is_private, access_password_set_at, access_password_min, access_password_max,
   locked_preview, locked_reveal,
   updated_at, spam_screen,
@@ -615,7 +615,7 @@ async function eventBySlug(req, res, next) {
       const content = await eventContent.publicBundle(event.id);
       return sendOk(res, {
         ...shape(event),
-        payments: { card: false, manual: false, cardFee: false, tax: false },
+        payments: { card: false, manual: false, cardFee: false, bookingFee: false, tax: false },
         purchasable: false,
         description: event.description,
         venueAddress: null,
@@ -678,6 +678,7 @@ async function eventBySlug(req, res, next) {
         card: ways.card,
         manual: ways.offline,
         cardFee: Boolean(ways.card) && event.fee_bearer !== 'organizer',
+        bookingFee: shaped.payments.bookingFee,
         tax: shaped.payments.tax,
       },
       purchasable: ways.online,
@@ -951,14 +952,15 @@ function shape(e) {
     // `cardFee` and `tax` (2026-12-05) say what the checkout ADDS on top of
     // the ticket prices, for the "before …" line under a running total: the
     // card fee only when card payments are on and buyers pay it, tax only when
-    // the event has one. Eventsli's commission is never the buyer's, so it is
-    // never here.
+    // the event has one, and `bookingFee` when the organizer passes Eventsli's
+    // commission to buyers (2026-12-05) — its own line at checkout.
     payments: teaser
-      ? { card: false, manual: false, cardFee: false, tax: false }
+      ? { card: false, manual: false, cardFee: false, bookingFee: false, tax: false }
       : {
         card: e.accepts_stripe !== false,
         manual: e.accepts_manual === true,
         cardFee: e.accepts_stripe !== false && e.fee_bearer !== 'organizer',
+        bookingFee: e.commission_bearer === 'buyer',
         tax: Number(e.event_tax_pct) > 0,
       },
     // The name only. An organizer's email, country of registration and Stripe

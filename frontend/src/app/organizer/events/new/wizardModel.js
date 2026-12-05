@@ -138,6 +138,16 @@ export const FEE_BEARERS = [
   ['organizer', 'I pay the card fee', 'Stripe’s card processing fee comes out of your payout. Buyers see one price.'],
 ];
 
+/**
+ * Who pays Eventsli's commission (owner, 2026-12-05), a choice apart from the
+ * card fee. The organizer by default; a buyer who pays it sees it as its own
+ * "Booking fee" line, never mixed into the card fee.
+ */
+export const COMMISSION_BEARERS = [
+  ['organizer', 'I pay the booking fee', 'Eventsli’s commission comes out of your ticket price. Buyers do not see it.'],
+  ['buyer', 'Buyers pay the booking fee', 'Eventsli’s commission is added at checkout as its own “Booking fee” line.'],
+];
+
 export const PAYMENT_OPTIONS = {
   both: ['Stripe + manual', 'Buyers pay by card online, or by your manual methods.', 'card'],
   stripe: ['Stripe only', 'Buyers pay by card at checkout.', 'card'],
@@ -181,7 +191,7 @@ export function initialForm(type, organizer, { ignoreDraft = false } = {}) {
      */
     venuePlaceId: '', venueLat: '', venueLng: '',
     admissionType: 'reserved',
-    purchaseMode: 'seat_only', feeBearer: 'buyer', maxTicketsPerOrder: '10', allowTicketTransfer: true,
+    purchaseMode: 'seat_only', feeBearer: 'buyer', commissionBearer: 'organizer', maxTicketsPerOrder: '10', allowTicketTransfer: true,
     paymentOption: organizer?.payments?.choices?.[0] || '',
   };
 

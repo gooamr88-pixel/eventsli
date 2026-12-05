@@ -677,6 +677,10 @@ export default function CheckoutClient({ reservationId }) {
                     {line.basis && cardFeeNote(line.basis, quote.currency) && (
                       <dd className="es-co__fee-note">{cardFeeNote(line.basis, quote.currency)}</dd>
                     )}
+                    {/* Eventsli's commission, when the buyer pays it (2026-12-05). */}
+                    {line.kind === 'booking_fee' && (
+                      <dd className="es-co__fee-note">Eventsli’s fee for this booking, separate from the card processing fee.</dd>
+                    )}
                   </div>
                 ))}
               </dl>

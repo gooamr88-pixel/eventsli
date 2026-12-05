@@ -134,6 +134,8 @@ router.post(
   body('description').optional({ values: 'null' }).isString().isLength({ max: 5000 })
     .withMessage('A description is at most 5,000 characters.'),
   body('feeBearer').optional().isIn(['buyer', 'organizer']),
+  // Who pays the Eventsli booking fee (2026-12-05).
+  body('commissionBearer').optional().isIn(['buyer', 'organizer']),
   // Which of the organizer's payment methods the event takes. Checked against
   // what they have set up in the controller; absent means "none yet".
   body('paymentOption').optional({ values: 'falsy' }).isIn(['both', 'stripe', 'manual'])
@@ -200,6 +202,8 @@ router.patch(
     .withMessage('Choose a time zone from the list, e.g. America/Toronto.'),
   body('country').optional().isString().trim().isLength({ min: 2, max: 2 }),
   body('feeBearer').optional().isIn(['buyer', 'organizer']),
+  // Who pays the Eventsli booking fee (2026-12-05).
+  body('commissionBearer').optional().isIn(['buyer', 'organizer']),
   body('listingType').optional().isIn(['ticketed', 'display_only']),
   body('purchaseMode').optional().isIn(['seat_only', 'table_only', 'seat_and_table', 'table_places']),
   body('admissionType').optional().isIn(['reserved', 'general']),
