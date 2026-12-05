@@ -6,10 +6,11 @@ import Animated, { FadeIn } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { messageFor } from '@/api/client';
-import { categories, eventsNear, listEvents } from '@/api/endpoints';
+import { eventsNear, listEvents } from '@/api/endpoints';
 import type { EventCard } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
 import { upcomingQuery, usePrefer } from '@/hooks/useCategoryCovers';
+import { useCategoryCounts } from '@/hooks/useCategoryCounts';
 import { useNearMe } from '@/hooks/useNearMe';
 import { useSaved } from '@/hooks/useSaved';
 import { countryName } from '@/lib/format';
@@ -22,6 +23,8 @@ import { WhyLine } from '@/ui/WhyLine';
 import { trackClick, trackImpressions } from '@/lib/discoveryTrack';
 import { EventRail } from '@/ui/EventRail';
 import { FilterSheet } from '@/ui/FilterSheet';
+import { PostEventPromo } from '@/ui/PostEventPromo';
+import { Flag } from '@/ui/Flag';
 import { Icon } from '@/ui/Icon';
 import { Container, useLayout } from '@/ui/layout';
 import { Pressy, RowSkeleton, Skeleton } from '@/ui/motion';
@@ -109,21 +112,8 @@ export default function Explore() {
     return () => clearTimeout(t);
   }, [text]);
 
-  const cats = useQuery({ queryKey: ['categories'], queryFn: categories, staleTime: 3_600_000 });
-  // Which categories have something on, and how much (Home's own list of the
-  // next 30 events, already cached): those come first with a count; the rest
-  // sit under "More categories" — twenty identical dark tiles, most of them
-  // empty, were the whole screen before (2026-12-02).
   const prefer = usePrefer();
   const upcoming = useQuery(upcomingQuery(city?.city, token, prefer));
-  const counts = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const e of upcoming.data ?? []) if (!e.isPast && e.category) m.set(e.category, (m.get(e.category) ?? 0) + 1);
-    return m;
-  }, [upcoming.data]);
-  const allCats = cats.data ?? [];
-  const liveCats = allCats.filter((c) => counts.get(c.slug)).sort((a, b) => (counts.get(b.slug) ?? 0) - (counts.get(a.slug) ?? 0));
-  const quietCats = allCats.filter((c) => !counts.get(c.slug));
   const extraOn = Boolean(extra.venue || extra.place || extra.country || extra.when || extra.onSale);
   const browsing = Boolean(category || q || extraOn || everything);
   const current: Filters = { name: text, category, ...extra };
@@ -131,6 +121,18 @@ export default function Explore() {
   const homeCity = anywhere ? null : city?.city ?? null;
   // A place or country chosen in the filters wins over the city (eventQueryFor).
   const cityShown = Boolean(city && !extra.place && !extra.country);
+
+  // ONLY CATEGORIES WITH EVENTS (owner, 2026-12-05: "hide empty ones so people
+  // never land on No events found"), counted for the place the list is asked
+  // for — the same city / country rule as eventQueryFor. The chosen one stays
+  // as a chip even when its count is 0, so it can be seen and switched off.
+  const catScope = { city: extra.place || (extra.country ? null : homeCity), country: extra.country };
+  const cats = useCategoryCounts(catScope, catScope.city === (city?.city ?? null) && !catScope.country ? upcoming.data : undefined);
+  const allCats = cats.all;
+  const liveCats = cats.shown;
+  const chipCats = category && !liveCats.some((c) => c.slug === category)
+    ? [...allCats.filter((c) => c.slug === category), ...liveCats]
+    : liveCats;
 
   const list = useInfiniteQuery({
     queryKey: ['events', 'explore', category, q, homeCity, extra, prefer ?? null],
@@ -221,7 +223,7 @@ export default function Explore() {
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={[styles.chips, { paddingHorizontal: gutter }]} style={{ flexGrow: 0, flexShrink: 0 }}>
         {/* All, then the categories. Near you is a section of its own below. */}
         <Chip label="All" active={!near && !category} onPress={showAll} />
-        {(cats.data ?? []).map((c) => (
+        {chipCats.map((c) => (
           <Chip key={c.slug} label={c.label} active={!near && category === c.slug} onPress={() => { setNear(null); setCategory(c.slug); }} />
         ))}
       </ScrollView>
@@ -255,6 +257,7 @@ export default function Explore() {
       {nearNote ? <Container><Text variant="small" color={colors.warning} style={{ marginBottom: space.sm }}>{nearNote}</Text></Container> : null}
       {extraOn && !near ? (
         <Container style={styles.applied}>
+          {extra.country ? <Flag code={extra.country} width={24} /> : null}
           <Text variant="small" color={colors.muted} numberOfLines={2} style={{ flex: 1 }} onPress={() => setSheet(true)}>{extraWords}</Text>
           <Text variant="small" weight="semibold" color={colors.accent} accessibilityRole="button" onPress={() => setExtra(NO_EXTRA)}>Clear</Text>
         </Container>
@@ -264,7 +267,7 @@ export default function Explore() {
         <ScrollView contentContainerStyle={{ paddingBottom: space.xxl }} showsVerticalScrollIndicator={false}>
           <NearSection nearMe={nearMe} onSeeAll={openNear} isSaved={isSaved} flip={flip} />
           <Container style={{ paddingTop: space.xl }}>
-            {cats.isLoading ? (
+            {cats.loading ? (
               <View style={styles.tiles}>{[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} width={tileW} height={Math.round(tileW * 0.8)} round={18} />)}</View>
             ) : (
               <>
@@ -273,21 +276,14 @@ export default function Explore() {
                     <Section title="Happening soon" />
                     <View style={styles.tiles}>
                       {liveCats.map((c) => (
-                        <CatTile key={c.slug} slug={c.slug} label={c.label} index={allCats.indexOf(c)} width={tileW} count={counts.get(c.slug) ?? 0} onPress={() => setCategory(c.slug)} />
+                        <CatTile key={c.slug} slug={c.slug} label={c.label} index={allCats.findIndex((a) => a.slug === c.slug)} width={tileW} count={c.count} onPress={() => setCategory(c.slug)} />
                       ))}
                     </View>
                   </>
                 ) : null}
-                {quietCats.length ? (
-                  <>
-                    <Section title={liveCats.length ? 'More categories' : 'Categories'} style={liveCats.length ? { marginTop: space.xxl } : undefined} />
-                    <View style={styles.tiles}>
-                      {quietCats.map((c) => (
-                        <CatTile key={c.slug} slug={c.slug} label={c.label} index={allCats.indexOf(c)} width={tileW} count={0} onPress={() => setCategory(c.slug)} />
-                      ))}
-                    </View>
-                  </>
-                ) : null}
+                {/* Categories with nothing on are not shown at all (2026-12-05). */}
+                {/* Hosting something? The way in to Post an event (2026-12-05). */}
+                <View style={{ marginTop: space.xxl }}><PostEventPromo compact /></View>
               </>
             )}
           </Container>

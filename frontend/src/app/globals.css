@@ -22636,3 +22636,28 @@ button.es-vb-doc__tile:focus-visible { outline: 3px solid var(--es-accent); outl
   .es-anh-empty p { margin: 0; max-width: 26rem; }
   .es-anh-empty__icon { display: grid; place-items: center; width: 3.5rem; height: 3.5rem; margin-bottom: 0.5rem; border-radius: 999px; background: var(--es-accent-wash); color: var(--es-accent); }
 }
+
+/* Organizer › Logos & badges (2026-12-05): the www.eventsli.com badges shown
+   large on a soft stage, then the logo files in the cover screen's cards. */
+@layer components {
+  .es-logokit__preview--soft { background: var(--es-bg-sunken); }
+  .es-brandkit-badges { display: grid; gap: 1rem; margin: 0; padding: 0; list-style: none; }
+  @media (width >= theme(--breakpoint-xl)) {
+    .es-brandkit-badges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .es-brandkit-badge {
+    display: grid; gap: 0.875rem; padding: 0.875rem; min-width: 0;
+    border: 1px solid var(--es-border); border-radius: var(--es-radius-lg); background: var(--es-surface);
+  }
+  .es-brandkit-badge__stage {
+    display: flex; align-items: center; justify-content: center; min-height: 8rem; padding: 1.5rem;
+    border-radius: var(--es-radius-md); background: #f3f3f6;
+  }
+  .es-brandkit-badge__stage img { display: block; width: 100%; max-width: 32rem; height: auto; }
+  @media (width < theme(--breakpoint-sm)) {
+    .es-brandkit-badge__stage { min-height: 0; padding: 1rem 0.75rem; }
+  }
+  .es-brandkit-badge__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
+  .es-brandkit-badge__foot .es-logokit__name, .es-brandkit-badge__foot .es-logokit__use { display: block; }
+  .es-brandkit-badge__foot .es-logokit__links { margin-top: 0; padding-top: 0; }
+}

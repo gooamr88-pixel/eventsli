@@ -111,11 +111,19 @@ async function cities(req, res, next) {
       else byKey.set(key, { city: name, country: row.country, events: 1 });
     }
 
-    const list = [...byKey.values()]
-      .sort((a, b) => b.events - a.events || a.city.localeCompare(b.city))
-      .slice(0, 60);
+    const all = [...byKey.values()]
+      .sort((a, b) => b.events - a.events || a.city.localeCompare(b.city));
 
-    return sendOk(res, { cities: list });
+    // EVERY country with something on (2026-12-05, the app's Country filter:
+    // "show every country that has events"), counted before the city list is
+    // cut to 60 — a country whose cities fall past the cut still appears.
+    const byCountry = new Map();
+    for (const c of all) if (c.country) byCountry.set(c.country, (byCountry.get(c.country) || 0) + c.events);
+    const countries = [...byCountry.entries()]
+      .map(([country, events]) => ({ country, events }))
+      .sort((a, b) => b.events - a.events || a.country.localeCompare(b.country));
+
+    return sendOk(res, { cities: all.slice(0, 60), countries });
   } catch (err) { return next(err); }
 }
 

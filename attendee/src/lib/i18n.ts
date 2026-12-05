@@ -69,6 +69,11 @@ const en = {
   tonightIn: 'Tonight in {city}',
   tomorrowIn: 'Tomorrow in {city}',
   comingUpIn: 'Coming up in {city}',
+  // Home's band with no place chosen, or around the phone (2026-12-05: "Coming
+  // up in Everywhere" read wrong).
+  comingUp: 'Coming up',
+  tomorrowNearYou: 'Tomorrow near you',
+  comingUpNearYou: 'Coming up near you',
   tonightLede: 'What’s on now, tonight and this weekend. Book in a tap.',
   seeAll: 'See all',
   all: 'All',
@@ -193,6 +198,9 @@ const ar: Record<Key, string> = {
   tonightIn: 'الليلة في {city}',
   tomorrowIn: 'غدًا في {city}',
   comingUpIn: 'قريبًا في {city}',
+  comingUp: 'قريبًا',
+  tomorrowNearYou: 'غدًا بالقرب منك',
+  comingUpNearYou: 'قريبًا بالقرب منك',
   tonightLede: 'ما يحدث الآن والليلة وفي عطلة نهاية الأسبوع. احجز بلمسة.',
   seeAll: 'عرض الكل',
   all: 'الكل',

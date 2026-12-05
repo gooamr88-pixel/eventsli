@@ -85,10 +85,10 @@ export default function Checkout() {
   const [methodId, setMethodId] = useState<string | null>(null);
   const opts = useQuery({
     queryKey: ['offline-options', reservationId, q.data?.totalCents],
-    enabled: Boolean(q.data && q.data.totalCents > 0),
+    enabled: Boolean(q.data && q.data.totalCents > 0 && mine?.reservationToken),
     queryFn: async (): Promise<OfflineOptions> => {
       try {
-        return (await offlineOptions(reservationId, token)) ?? { card: true, available: false };
+        return (await offlineOptions(reservationId, mine!.reservationToken, token)) ?? { card: true, available: false };
       } catch {
         return { card: true, available: false };
       }

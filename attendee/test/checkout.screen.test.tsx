@@ -205,6 +205,8 @@ it('pays the organizer directly: picks a method, reserves, and opens the payment
   });
   await renderCheckout();
   await fireEvent.press(await screen.findByRole('radio', { name: /Pay the organizer directly/ }));
+  // The HOLD's token is what the server checks — the login alone was refused (2026-12-05).
+  expect(api.offlineOptions).toHaveBeenCalledWith('res-1', 'HOLD', null);
   await fillAndAgree();
   // No method yet: refused, nothing reserved.
   await fireEvent.press(screen.getByRole('button', { name: 'Reserve and get payment details' }));

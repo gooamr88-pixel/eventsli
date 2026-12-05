@@ -115,15 +115,47 @@ router.get(
 // the frontend was deriving "Food & drink" from `food_drink` through a map that
 // was a second copy of this table. `labels` is kept alongside for any caller
 // still reading the old shape.
+//
+// `?withCounts=true` (2026-12-05, the app: "show only categories that have at
+// least one event … so people never land on No events found") adds `counts`:
+// upcoming events per category, slug → number, counted exactly as
+// GET /events?category= lists them (published, public, not ended). `city`
+// narrows it the same way that listing's `city` does, so a tile tapped in
+// Toronto opens a list with that many events in it; `country` likewise.
 router.get('/event-categories', publicListCache, async (req, res, next) => {
   try {
     const categories = await categoryService.list({ enabledOnly: true });
-    return sendOk(res, {
+    const out = {
       categories: categories.map((cat) => cat.slug),
       labelled: categories.map(({ slug, label, blurb, imageUrl }) => ({ slug, label, blurb, imageUrl })),
-    });
+    };
+    if (req.query.withCounts === 'true') out.counts = await upcomingCategoryCounts(req.query.city, req.query.country);
+    return sendOk(res, out);
   } catch (err) { return next(err); }
 });
+
+/** Upcoming public events per category — the rows GET /events?category= would list. */
+async function upcomingCategoryCounts(city, country) {
+  const { supabase } = require('../config/supabase');
+  const { fetchAll } = require('../utils/fetchAll');
+  const { safeSearch } = require('../utils/search');
+  const now = new Date().toISOString();
+  const safeCity = city ? safeSearch(city) : '';
+  const rows = await fetchAll(({ from, to }, first) => {
+    let q = supabase.from('events')
+      .select('id, category', first ? { count: 'exact' } : undefined)
+      .eq('status', 'published')
+      .eq('is_private', false)
+      .not('category', 'is', null)
+      .gte('ends_at', now);
+    if (country && /^[A-Za-z]{2}$/.test(String(country))) q = q.eq('country', String(country).toUpperCase());
+    if (safeCity) q = q.or(`city.ilike.${safeCity},and(coming_soon.eq.false,venue_address.ilike.%${safeCity}%)`);
+    return q.order('id').range(from, to);
+  }, { what: 'category counts' });
+  const counts = {};
+  for (const row of rows || []) counts[row.category] = (counts[row.category] || 0) + 1;
+  return counts;
+}
 
 /**
  * Eventsli's own partners — the admin-published sponsors the homepage shows —

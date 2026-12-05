@@ -1,4 +1,6 @@
+import Link from 'next/link';
 import NavIcon from '../../../components/shell/NavIcon';
+import { BADGES, LOGOS, LOGO_RULES, KIT_ZIP } from '../../../components/brand/logoFiles';
 
 /**
  * ─────────────────────────────────────────────────────────────────────────────
@@ -20,51 +22,9 @@ import NavIcon from '../../../components/shell/NavIcon';
  * It is a stated rule, as the terms are.
  * ─────────────────────────────────────────────────────────────────────────────
  */
-const FILES = [
-  {
-    key: 'white',
-    title: 'White logo',
-    use: 'For photos and dark covers — the one most covers need.',
-    tone: 'dark',
-    preview: '/brand/eventsli-logo-white-no-tagline.svg',
-    png: '/brand/eventsli-logo-white-no-tagline.png',
-    svg: '/brand/eventsli-logo-white-no-tagline.svg',
-  },
-  {
-    key: 'colour',
-    title: 'Full-colour logo',
-    use: 'For white and light covers.',
-    tone: 'light',
-    preview: '/brand/eventsli-logo-full-colour-no-tagline.svg',
-    png: '/brand/eventsli-logo-full-colour-no-tagline.png',
-    svg: '/brand/eventsli-logo-full-colour-no-tagline.svg',
-  },
-  {
-    key: 'mark',
-    title: 'E mark',
-    use: 'For small corners, where the full logo would be too small to read.',
-    tone: 'light',
-    preview: '/brand/eventsli-mark.svg',
-    png: '/brand/eventsli-mark.png',
-    svg: '/brand/eventsli-mark.svg',
-  },
-  {
-    key: 'black',
-    title: 'Black logo',
-    use: 'For one-colour printing only.',
-    tone: 'light',
-    preview: '/brand/eventsli-logo-black.svg',
-    png: '/brand/eventsli-logo-black.png',
-    svg: '/brand/eventsli-logo-black.svg',
-  },
-];
-
-const RULES = [
-  'Place it in a corner, at least a sixth of the cover’s width, so it can be read on a phone.',
-  'Leave clear space around it as wide as the yellow ticket — no text or faces inside it.',
-  'White logo on photos and dark designs, full-colour on light ones. On a busy photo, put it on a solid patch.',
-  'Don’t stretch, rotate, recolour it or add shadows or outlines.',
-];
+/* The files and rules are shared with Organizer › Logos & badges (2026-12-05). */
+const FILES = [...BADGES, ...LOGOS];
+const RULES = LOGO_RULES;
 
 export default function LogoKit() {
   return (
@@ -110,12 +70,13 @@ export default function LogoKit() {
       </ul>
 
       <div className="es-logokit__foot">
-        <a href="/brand/eventsli-logo-kit.zip" download className="es-btn es-btn--primary es-btn--sm">
+        <a href={KIT_ZIP} download className="es-btn es-btn--primary es-btn--sm">
           <NavIcon name="download" size={16} />Download all (.zip)
         </a>
         <span className="text-xs text-subtle">
           PNG for Canva, Photoshop and phone apps; SVG for designers and print. Transparent backgrounds.
         </span>
+        <Link href="/organizer/brand" className="es-logokit__svg">All logos &amp; badges</Link>
       </div>
     </section>
   );

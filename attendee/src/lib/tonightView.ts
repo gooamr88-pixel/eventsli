@@ -119,6 +119,21 @@ export function bandPick(feed: TonightFeed | undefined, max = 8): { title: Key; 
   return null;
 }
 
+/**
+ * The band's heading (owner, 2026-12-05): "Coming up in Everywhere" read
+ * wrong. No place chosen → "Coming up" / "Tonight" / "Tomorrow"; a city or
+ * country → "Coming up in Toronto"; around the phone → "Coming up near you".
+ */
+export function bandTitle(title: Key, feed: TonightFeed | undefined, lang: Lang, place?: string | null): string {
+  const near = feed?.scope.kind === 'near';
+  const named = feed?.scope.kind === 'city' ? feed.scope.city : place?.trim() || null;
+  const plain: Record<string, Key> = { tonightIn: 'tonight', tomorrowIn: 'tomorrow', comingUpIn: 'comingUp' };
+  const nearKey: Record<string, Key> = { tonightIn: 'tonightNearYou', tomorrowIn: 'tomorrowNearYou', comingUpIn: 'comingUpNearYou' };
+  if (near) return translate(lang, nearKey[title] ?? title);
+  if (named) return translate(lang, title, { city: named });
+  return translate(lang, plain[title] ?? title);
+}
+
 /** Where the person is looking: the chosen city, "Near you", or everywhere. */
 export function placeName(feed: TonightFeed | undefined, lang: Lang, city?: string | null): string {
   if (feed?.scope.kind === 'city') return feed.scope.city;

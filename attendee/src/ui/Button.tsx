@@ -18,6 +18,11 @@ type Props = {
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityHint?: string;
+  /**
+   * Keep the label on one line, shrinking it a little first (buttons side by
+   * side: Event Day's "Show my tickets" + "Directions", 2026-12-05).
+   */
+  oneLine?: boolean;
 };
 
 /**
@@ -30,7 +35,7 @@ type Props = {
  * tap is felt before the next screen arrives.
  */
 export function Button({
-  label, onPress, variant = 'primary', size = 'md', icon, iconRight, busy = false, disabled = false, style, accessibilityHint,
+  label, onPress, variant = 'primary', size = 'md', icon, iconRight, busy = false, disabled = false, style, accessibilityHint, oneLine = false,
 }: Props) {
   const off = disabled || busy;
   const p = PALETTE[variant];
@@ -54,7 +59,8 @@ export function Button({
       <View style={styles.row}>
         {busy ? <ActivityIndicator color={p.fg} /> : icon ? <Icon name={icon} size={size === 'sm' ? 17 : 20} color={p.fg} /> : null}
         {/* Two lines at the largest text sizes, rather than a label cut to "Show 12 ev…". */}
-        <Text variant={size === 'sm' ? 'small' : 'label'} weight="bold" color={p.fg} numberOfLines={2} align="center" style={{ flexShrink: 1 }}>{label}</Text>
+        <Text variant={size === 'sm' ? 'small' : 'label'} weight="bold" color={p.fg} numberOfLines={oneLine ? 1 : 2} align="center" style={{ flexShrink: 1 }}
+          {...(oneLine ? { adjustsFontSizeToFit: true, minimumFontScale: 0.75 } : null)}>{label}</Text>
         {iconRight && !busy ? <Icon name={iconRight} size={size === 'sm' ? 17 : 20} color={p.fg} /> : null}
       </View>
     </Pressy>

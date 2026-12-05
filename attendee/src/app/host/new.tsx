@@ -19,18 +19,22 @@ import {
   joinLocal, minutesBetween, nowIn, splitLocal, dayLabel, timeLabel, whenLabel, whenProblems, whereProblems, zoneCity,
   type ContentAnswers, type Draft, type Problems,
 } from '@/lib/listing';
-import { Chip, Empty, Header, Loading } from '@/ui/bits';
+import { Empty, Header, Loading } from '@/ui/bits';
 import { BottomBar } from '@/ui/BottomBar';
 import { Button } from '@/ui/Button';
 import { CalendarSheet, TimeSheet } from '@/ui/DateTimeSheets';
 import { Field } from '@/ui/Field';
 import { HostProfileStep, type HostForm } from '@/ui/host/HostProfileStep';
 import { VenueStep } from '@/ui/host/VenueStep';
-import { Icon } from '@/ui/Icon';
+import { Icon, type IconName } from '@/ui/Icon';
+import { categoryLook } from '@/ui/categoryLook';
+import { fieldBox } from '@/ui/inputLook';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeInDown, ZoomIn } from 'react-native-reanimated';
 import { Container } from '@/ui/layout';
 import { haptic } from '@/ui/motion';
 import { Text } from '@/ui/Text';
-import { colors, radius, space } from '@/ui/theme';
+import { colors, fonts, gradients, radius, space } from '@/ui/theme';
 
 /**
  * POST AN EVENT (2026-12-05) — a display-only listing, made in the app.
@@ -51,6 +55,11 @@ import { colors, radius, space } from '@/ui/theme';
  * `?id=` edits a listing that is not live yet; the same steps without kind/host.
  */
 type Step = 'kind' | 'host' | 'details' | 'where' | 'when' | 'photo' | 'check' | 'done';
+
+/** What the header says for each step (2026-12-05 redesign). */
+const STEP_NAME: Record<Step, string> = {
+  kind: 'Start', host: 'Host', details: 'Details', where: 'Place', when: 'Date & time', photo: 'Poster', check: 'Review', done: 'Sent',
+};
 
 const EMPTY_HOST: HostForm = { displayName: '', legalName: '', description: '', country: '', agreed: false };
 
@@ -295,11 +304,8 @@ function Flow({ token, start: startData, existing, editingId }: {
   if (step === 'kind') {
     body = (
       <View style={{ gap: space.lg }}>
-        <View style={{ gap: space.xs }}>
-          <Text variant="heading" accessibilityRole="header">What are you posting?</Text>
-          <Text variant="body" color={colors.muted}>The app is for sharing events. Ticket sales are set up on the website.</Text>
-        </View>
-        <Choice icon="calendarPlus" title="An event to show" tag="In the app"
+        <StepTitle icon="sparkle" title="What are you posting?" body="Share an event here in a few minutes. Ticket sales are set up on the website." />
+        <Choice icon="calendarPlus" title="An event to share" tag="Free · in the app" featured
           body="A free event, a meetup or anything people should know about. Shown for information, no tickets."
           onPress={() => go(nextOf('kind'))} />
         <Choice icon="ticket" title="An event with tickets" tag="On eventsli.com"
@@ -320,27 +326,22 @@ function Flow({ token, start: startData, existing, editingId }: {
   if (step === 'details') {
     body = (
       <View style={{ gap: space.lg }}>
-        <View style={{ gap: space.xs }}>
-          <Text variant="heading" accessibilityRole="header">About the event</Text>
-          <Text variant="body" color={colors.muted}>What people will see first.</Text>
-        </View>
+        <StepTitle icon="pencil" title="About the event" body="What people see first. Keep it clear and inviting." />
         <Field label="Event name" placeholder="e.g. Saturday book swap" value={draft.title} onChangeText={(v) => patch({ title: v })}
           error={problems.title} maxLength={limits.title.max} autoCapitalize="sentences" />
         <View style={{ gap: space.sm }}>
           <Text variant="small" weight="semibold">Kind of event</Text>
-          <View style={styles.chips}>
-            {(cats.data ?? []).map((c) => (
-              <Chip key={c.slug} label={c.label} active={draft.category === c.slug} onPress={() => patch({ category: c.slug })} />
+          <View style={styles.chips} accessibilityRole="radiogroup" accessibilityLabel="Kind of event">
+            {(cats.data ?? []).map((c, i) => (
+              <CategoryPill key={c.slug} slug={c.slug} label={c.label} index={i} on={draft.category === c.slug} onPress={() => patch({ category: c.slug })} />
             ))}
           </View>
           {problems.category ? <Text variant="caption" color={colors.danger}>{problems.category}</Text> : null}
         </View>
         <Field label="What is it?" placeholder="What happens, who it is for, anything to bring or know."
           value={draft.description} onChangeText={(v) => patch({ description: v })} error={problems.description}
-          multiline maxLength={limits.description.max} style={{ minHeight: 140 }} textAlignVertical="top" />
-        <Text variant="caption" color={colors.muted} align="right" style={{ marginTop: -space.md }}>
-          {draft.description.trim().length} / {limits.description.max}
-        </Text>
+          multiline maxLength={limits.description.max} style={{ minHeight: 150 }} textAlignVertical="top"
+          hint={`${draft.description.trim().length} / ${limits.description.max} characters`} />
       </View>
     );
     primary = { label: 'Continue', onPress: () => check(detailsProblems(draft, limits), () => go('where')) };
@@ -367,18 +368,16 @@ function Flow({ token, start: startData, existing, editingId }: {
     const canPick = photoPickerAvailable();
     body = (
       <View style={{ gap: space.lg }}>
-        <View style={{ gap: space.xs }}>
-          <Text variant="heading" accessibilityRole="header">Add a photo</Text>
-          <Text variant="body" color={colors.muted}>A poster or a photo of the event. Events with a picture get noticed far more.</Text>
-        </View>
+        <StepTitle icon="image" title="Add a poster" body="A poster or a photo of the event. Events with a picture get noticed far more." />
         <Pressable accessibilityRole="button" accessibilityLabel={shown ? 'Change the photo' : 'Choose a photo'}
           onPress={() => { if (canPick) void choosePhoto(); }} disabled={!canPick || busy} style={styles.poster}>
           {shown ? (
             <Image source={{ uri: shown }} style={StyleSheet.absoluteFill} contentFit="cover" />
           ) : (
             <View style={styles.posterEmpty}>
-              <Icon name="image" size={36} color={colors.muted} />
-              <Text variant="small" color={colors.muted} align="center">{canPick ? 'Tap to choose from your photos' : 'Add a photo on eventsli.com'}</Text>
+              <View style={styles.posterIcon}><Icon name="plus" size={28} color={colors.accent} strokeWidth={2.4} /></View>
+              <Text variant="label" weight="bold" align="center">{canPick ? 'Add your poster' : 'Add a photo on eventsli.com'}</Text>
+              {canPick ? <Text variant="caption" color={colors.muted} align="center">Tall (4:5) looks best</Text> : null}
             </View>
           )}
         </Pressable>
@@ -398,30 +397,34 @@ function Flow({ token, start: startData, existing, editingId }: {
     const category = cats.data?.find((c) => c.slug === draft.category)?.label;
     body = (
       <View style={{ gap: space.xl }}>
-        <View style={{ gap: space.xs }}>
-          <Text variant="heading" accessibilityRole="header">Check and send</Text>
-          <Text variant="body" color={colors.muted}>Our team looks at every event before it appears.</Text>
-        </View>
+        <StepTitle icon="eye" title="Check and send" body="This is how people will see it. Our team looks at every event before it appears." />
 
         <View style={styles.preview}>
           <View style={styles.previewPoster}>
             {cover ? <Image source={{ uri: cover }} style={StyleSheet.absoluteFill} contentFit="cover" />
-              : <Icon name="image" size={24} color={colors.subtle} />}
+              : <Icon name="image" size={28} color={colors.subtle} />}
+            <DateChip local={draft.startLocal} />
           </View>
-          <View style={{ flex: 1, gap: 4 }}>
+          <View style={{ flex: 1, gap: 6 }}>
             {category ? <Text variant="overline" color={colors.accent}>{category.toUpperCase()}</Text> : null}
-            <Text variant="label" weight="semibold" numberOfLines={3}>{draft.title}</Text>
-            <Text variant="caption" color={colors.muted}>{whenLabel(draft.startLocal, draft.endLocal)}</Text>
-            <Text variant="caption" color={colors.muted} numberOfLines={2}>{[draft.venueName, draft.city].filter(Boolean).join(' · ')}</Text>
-            <Text variant="caption" color={colors.muted}>Info only · no tickets</Text>
+            <Text variant="label" weight="bold" numberOfLines={3}>{draft.title}</Text>
+            <View style={styles.previewLine}>
+              <Icon name="clock" size={13} color={colors.accent} strokeWidth={2.2} />
+              <Text variant="caption" color={colors.muted} style={{ flex: 1 }}>{whenLabel(draft.startLocal, draft.endLocal)}</Text>
+            </View>
+            <View style={styles.previewLine}>
+              <Icon name="pin" size={13} color={colors.accent} strokeWidth={2.2} />
+              <Text variant="caption" color={colors.muted} numberOfLines={2} style={{ flex: 1 }}>{[draft.venueName, draft.city].filter(Boolean).join(' · ')}</Text>
+            </View>
+            <View style={styles.infoTag}><Text variant="caption" weight="semibold" color={colors.text}>Info only · no tickets</Text></View>
           </View>
         </View>
 
         <View style={{ gap: space.md }}>
-          <Text variant="label" weight="semibold">Is the event built around any of these?</Text>
+          <Text variant="label" weight="bold">Is the event built around any of these?</Text>
           <Text variant="small" color={colors.muted}>Eventsli doesn’t carry events built around alcohol, gambling, adult content or drugs. Answer each one.</Text>
           {CONTENT_QUESTIONS.map((q) => (
-            <View key={q.key} style={styles.question}>
+            <View key={q.key} style={[styles.question, answers[q.key] !== undefined && styles.questionDone]}>
               <Text variant="small" style={{ flex: 1 }}>{q.ask}</Text>
               <View style={styles.yesNo}>
                 {([false, true] as const).map((v) => {
@@ -449,7 +452,7 @@ function Flow({ token, start: startData, existing, editingId }: {
           ) : null}
         </View>
 
-        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} onPress={() => setAgreed((v) => !v)} style={styles.agree}>
+        <Pressable accessibilityRole="checkbox" accessibilityState={{ checked: agreed }} onPress={() => { haptic.select(); setAgreed((v) => !v); }} style={[styles.agree, agreed && styles.agreeOn]}>
           <View style={[styles.box, agreed && styles.boxOn]}>
             {agreed ? <Icon name="tick" size={16} color={colors.onAccent} strokeWidth={2.6} /> : null}
           </View>
@@ -467,14 +470,25 @@ function Flow({ token, start: startData, existing, editingId }: {
   if (step === 'done') {
     body = (
       <View style={styles.done}>
-        <View style={styles.doneIcon}><Icon name="check" size={36} color={colors.success} strokeWidth={2.4} /></View>
-        <Text variant="heading" align="center" accessibilityRole="header">Sent for review</Text>
-        <Text variant="body" color={colors.muted} align="center">
-          {result?.heldForContentCheck
-            ? 'Our team will take a closer look before it appears. We’ll email you when it’s decided.'
-            : 'We check every event before it appears, usually within a day. We’ll email you when it’s live.'}
-        </Text>
-        <Button label="See your events" onPress={() => router.replace('/host')} style={{ alignSelf: 'stretch', marginTop: space.lg }} />
+        <Animated.View entering={ZoomIn.springify().damping(12)} style={styles.doneBadge}>
+          <LinearGradient colors={[...gradients.sunset]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
+          <Icon name="check" size={44} color={colors.white} strokeWidth={2.8} />
+          <View style={[styles.spark, { left: 6, top: 4 }]}><Icon name="sparkle" size={18} color={colors.highlight} /></View>
+        </Animated.View>
+        <Animated.View entering={FadeInDown.delay(150).duration(300)} style={{ alignItems: 'center', gap: space.sm }}>
+          <Text variant="heading" align="center" accessibilityRole="header">You’re all set!</Text>
+          <Text variant="body" color={colors.muted} align="center">
+            {result?.heldForContentCheck
+              ? 'Our team will take a closer look before it appears. We’ll email you when it’s decided.'
+              : `“${draft.title.trim()}” is with our team. We check every event before it appears, usually within a day.`}
+          </Text>
+        </Animated.View>
+        <Animated.View entering={FadeInDown.delay(260).duration(300)} style={styles.next}>
+          <NextRow icon="check" done title="Sent" body="Your event is in the queue." />
+          <NextRow icon="clock" title="In review" body="Usually within a day." />
+          <NextRow icon="mail" title="Live on Eventsli" body="We’ll email you the moment it’s up." last />
+        </Animated.View>
+        <Button label="See your events" iconRight="arrow" onPress={() => router.replace('/host')} style={{ alignSelf: 'stretch', marginTop: space.lg }} />
         <Button label="Done" variant="ghost" onPress={() => router.back()} />
       </View>
     );
@@ -486,8 +500,14 @@ function Flow({ token, start: startData, existing, editingId }: {
       <Header title={title} backIcon="close" />
       {position >= 0 ? (
         <Container>
-          <View style={styles.progress} accessibilityLabel={`Step ${position + 1} of ${counted.length}`}>
-            {counted.map((s, i) => <View key={s} style={[styles.bar, i <= position && styles.barOn]} />)}
+          <View accessible accessibilityLabel={`Step ${position + 1} of ${counted.length}: ${STEP_NAME[step]}`} style={styles.stepper}>
+            <View style={styles.stepperHead}>
+              <Text variant="caption" weight="bold" color={colors.accent}>STEP {position + 1} OF {counted.length}</Text>
+              <Text variant="caption" weight="semibold" color={colors.muted}>{STEP_NAME[step]}</Text>
+            </View>
+            <View style={styles.progress}>
+              {counted.map((s, i) => <View key={s} style={[styles.bar, i < position && styles.barDone, i === position && styles.barOn]} />)}
+            </View>
           </View>
         </Container>
       ) : null}
@@ -515,8 +535,9 @@ function Flow({ token, start: startData, existing, editingId }: {
       {primary ? (
         <BottomBar>
           <View style={styles.barRow}>
-            {steps.indexOf(step) > 0 ? <Button variant="soft" label="Back" onPress={back} disabled={busy} /> : null}
-            <Button label={primary.label} onPress={primary.onPress} busy={busy} disabled={primary.disabled} style={{ flex: 1 }} />
+            {steps.indexOf(step) > 0 ? <Button variant="soft" icon="chevronLeft" label="Back" onPress={back} disabled={busy} style={styles.backBtn} oneLine /> : null}
+            <Button label={primary.label} onPress={primary.onPress} busy={busy} disabled={primary.disabled} style={{ flex: 1 }}
+              iconRight={step === 'check' ? 'send' : 'arrow'} oneLine />
           </View>
         </BottomBar>
       ) : null}
@@ -524,22 +545,84 @@ function Flow({ token, start: startData, existing, editingId }: {
   );
 }
 
-function Choice({ icon, title, tag, body, onPress, external = false }: {
-  icon: 'calendarPlus' | 'ticket'; title: string; tag: string; body: string; onPress: () => void; external?: boolean;
+/** A step's heading: an icon in a soft coral square, the question, one line under it. */
+function StepTitle({ icon, title, body }: { icon: IconName; title: string; body: string }) {
+  return (
+    <View style={styles.stepTitle}>
+      <View style={styles.stepIcon}><Icon name={icon} size={22} color={colors.accent} strokeWidth={2.2} /></View>
+      <View style={{ gap: space.xs }}>
+        <Text variant="heading" accessibilityRole="header">{title}</Text>
+        <Text variant="body" color={colors.muted}>{body}</Text>
+      </View>
+    </View>
+  );
+}
+
+function Choice({ icon, title, tag, body, onPress, external = false, featured = false }: {
+  icon: 'calendarPlus' | 'ticket'; title: string; tag: string; body: string; onPress: () => void; external?: boolean; featured?: boolean;
 }) {
   return (
-    <Pressable accessibilityRole={external ? 'link' : 'button'} onPress={onPress}
-      style={({ pressed }) => [styles.choice, pressed && { opacity: 0.7 }]}>
-      <View style={styles.choiceIcon}><Icon name={icon} size={24} color={colors.accent} /></View>
-      <View style={{ flex: 1, gap: 4 }}>
-        <View style={styles.choiceHead}>
-          <Text variant="label" weight="semibold">{title}</Text>
-          <Text variant="caption" weight="semibold" color={colors.muted}>{tag}</Text>
+    <Pressable accessibilityRole={external ? 'link' : 'button'} accessibilityLabel={`${title}, ${tag}. ${body}`} onPress={onPress}
+      style={({ pressed }) => [styles.choice, featured && styles.choiceFeatured, pressed && { opacity: 0.8 }]}>
+      <View style={[styles.choiceIcon, featured && { backgroundColor: colors.accent }]}>
+        <Icon name={icon} size={24} color={featured ? colors.white : colors.accent} />
+      </View>
+      <View style={{ flex: 1, gap: 6 }}>
+        <View style={[styles.choiceTag, featured && { backgroundColor: colors.highlight }]}>
+          <Text variant="caption" weight="bold" color={featured ? colors.onHighlight : colors.muted}>{tag}</Text>
         </View>
+        <Text variant="label" weight="bold">{title}</Text>
         <Text variant="small" color={colors.muted}>{body}</Text>
       </View>
-      <Icon name={external ? 'external' : 'chevronRight'} size={18} color={colors.subtle} />
+      <Icon name={external ? 'external' : 'chevronRight'} size={20} color={featured ? colors.accent : colors.subtle} strokeWidth={2.2} />
     </Pressable>
+  );
+}
+
+/** A kind of event: its icon and name in a pill; chosen = coral with a tick. */
+function CategoryPill({ slug, label, index, on, onPress }: { slug: string; label: string; index: number; on: boolean; onPress: () => void }) {
+  const look = categoryLook(slug, index);
+  return (
+    <Pressable accessibilityRole="radio" accessibilityState={{ checked: on, selected: on }} accessibilityLabel={label}
+      onPress={() => { haptic.select(); onPress(); }}
+      style={({ pressed }) => [styles.catPill, on ? styles.catPillOn : null, pressed && !on && { backgroundColor: colors.bgSunken }]}>
+      <View style={[styles.catIcon, { backgroundColor: on ? 'rgba(255,255,255,0.22)' : look.bg }]}>
+        <Icon name={on ? 'tick' : look.icon} size={14} color={on ? colors.white : look.ink} strokeWidth={2.4} />
+      </View>
+      <Text variant="small" weight="semibold" color={on ? colors.white : colors.text}>{label}</Text>
+    </Pressable>
+  );
+}
+
+/** "12 / DEC" on the preview's poster, as the event cards show it. */
+function DateChip({ local }: { local: string }) {
+  const { date } = splitLocal(local);
+  const [y, m, d] = date.split('-').map(Number);
+  if (!y || !m || !d) return null;
+  const month = new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-US', { month: 'short', timeZone: 'UTC' }).toUpperCase();
+  return (
+    <View style={styles.dateChip}>
+      <Text style={styles.dateDay}>{String(d).padStart(2, '0')}</Text>
+      <Text style={styles.dateMonth}>{month}</Text>
+    </View>
+  );
+}
+
+/** What happens next, on the "sent" screen. */
+function NextRow({ icon, title, body, done = false, last = false }: { icon: IconName; title: string; body: string; done?: boolean; last?: boolean }) {
+  return (
+    <View style={styles.nextRow}>
+      <View style={{ alignItems: 'center', width: 32 }}>
+        <View style={[styles.nextIcon, done && styles.nextDone]}>
+          <Icon name={icon} size={15} color={done ? colors.white : colors.accent} strokeWidth={2.4} />
+        </View>
+        {!last ? <View style={styles.nextLine} /> : null}
+      </View>
+      <View style={{ flex: 1, gap: 1, paddingBottom: last ? 0 : space.md }}>
+        <Text variant="label" weight="bold">{title}</Text>
+        <Text variant="small" color={colors.muted}>{body}</Text>
+      </View>
+    </View>
   );
 }
 
@@ -558,10 +641,7 @@ function WhenStep({ draft, onChange, problems }: { draft: Draft; onChange: (p: P
 
   return (
     <View style={{ gap: space.xl }}>
-      <View style={{ gap: space.xs }}>
-        <Text variant="heading" accessibilityRole="header">When is it?</Text>
-        <Text variant="body" color={colors.muted}>{zoneCity(draft.timezone)} time, where the event is.</Text>
-      </View>
+      <StepTitle icon="calendar" title="When is it?" body={`${zoneCity(draft.timezone)} time, where the event is.`} />
       <View style={{ gap: space.sm }}>
         <Text variant="small" weight="semibold">Starts</Text>
         <View style={styles.pickRow}>
@@ -578,6 +658,15 @@ function WhenStep({ draft, onChange, problems }: { draft: Draft; onChange: (p: P
         </View>
         {problems.endLocal ? <Text variant="caption" color={colors.danger}>{problems.endLocal}</Text> : null}
       </View>
+      {length > 0 && !problems.startLocal && !problems.endLocal ? (
+        <View style={styles.span}>
+          <Icon name="clock" size={18} color={colors.accent} strokeWidth={2.2} />
+          <Text variant="small" style={{ flex: 1 }}>
+            <Text variant="small" weight="bold">{lengthWords(length)}</Text>
+            {' · '}{whenLabel(draft.startLocal, draft.endLocal)}
+          </Text>
+        </View>
+      ) : null}
 
       <CalendarSheet visible={open === 'startDate'} value={s.date} min={today} title="Start date"
         onPick={(d) => moveStart(joinLocal(d, s.time))} onClose={() => setOpen(null)} />
@@ -591,48 +680,76 @@ function WhenStep({ draft, onChange, problems }: { draft: Draft; onChange: (p: P
   );
 }
 
+/** "3 hours", "1 h 30 min", "2 days". */
+function lengthWords(min: number): string {
+  if (min >= 24 * 60) { const d = Math.round(min / (24 * 60)); return `${d} ${d === 1 ? 'day' : 'days'}`; }
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (!h) return `${m} min`;
+  if (!m) return `${h} ${h === 1 ? 'hour' : 'hours'}`;
+  return `${h} h ${m} min`;
+}
+
+/** A date or a time that opens its picker: the field look, the icon, what is chosen. */
 function PickBox({ icon, label, onPress, wide = false }: { icon: 'calendar' | 'clock'; label: string; onPress: () => void; wide?: boolean }) {
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
-      style={({ pressed }) => [styles.pick, wide && { flex: 1.4 }, pressed && { opacity: 0.7 }]}>
-      <Icon name={icon} size={18} color={colors.muted} />
-      <Text variant="body" numberOfLines={1}>{label}</Text>
+      style={({ pressed }) => [styles.pick, wide && { flex: 1.4 }, pressed && { borderColor: colors.accent }]}>
+      <Icon name={icon} size={19} color={colors.accent} strokeWidth={2.2} />
+      <Text variant="body" weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }}>{label}</Text>
+      <View style={{ marginLeft: 'auto' }}><Icon name="chevronDown" size={16} color={colors.subtle} /></View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
-  progress: { flexDirection: 'row', gap: 6, paddingTop: space.sm },
-  bar: { flex: 1, height: 4, borderRadius: 2, backgroundColor: colors.border },
+  stepper: { gap: 8, paddingTop: space.sm },
+  stepperHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  progress: { flexDirection: 'row', gap: 6 },
+  bar: { flex: 1, height: 6, borderRadius: 3, backgroundColor: colors.border },
+  barDone: { backgroundColor: colors.coral300 },
   barOn: { backgroundColor: colors.accent },
   barRow: { flexDirection: 'row', gap: space.md, alignItems: 'center' },
+  backBtn: { paddingHorizontal: space.lg },
+  stepTitle: { gap: space.md },
+  stepIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
+  catPill: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingLeft: 6, paddingRight: 14, borderRadius: 999, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.white },
+  catPillOn: { backgroundColor: colors.accent, borderColor: colors.accent },
+  catIcon: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },
   choice: {
     flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg,
-    borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
+    borderRadius: 20, borderWidth: 1.5, borderColor: colors.border, backgroundColor: colors.surface,
   },
-  choiceIcon: { width: 48, height: 48, borderRadius: 24, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
-  choiceHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm, flexWrap: 'wrap' },
+  choiceFeatured: { borderWidth: 2, borderColor: colors.accent, backgroundColor: colors.coral50 },
+  choiceIcon: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center', alignSelf: 'flex-start' },
+  choiceTag: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.bgSunken },
   pickRow: { flexDirection: 'row', gap: space.sm },
-  pick: {
-    flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52, paddingHorizontal: space.md,
-    borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.field,
-  },
+  pick: { ...fieldBox, flex: 1, flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingHorizontal: 14 },
+  span: { flexDirection: 'row', alignItems: 'center', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.coral50 },
   poster: {
-    width: '72%', alignSelf: 'center', aspectRatio: 4 / 5, borderRadius: radius.lg, overflow: 'hidden',
-    backgroundColor: colors.bgSunken, borderWidth: 1, borderColor: colors.border, borderStyle: 'dashed',
+    width: '72%', alignSelf: 'center', aspectRatio: 4 / 5, borderRadius: 20, overflow: 'hidden',
+    backgroundColor: colors.coral50, borderWidth: 2, borderColor: colors.coral300, borderStyle: 'dashed',
   },
-  posterEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.sm, padding: space.lg },
+  posterEmpty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space.xs, padding: space.lg },
+  posterIcon: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.white, alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
   preview: {
-    flexDirection: 'row', gap: space.md, padding: space.md, borderRadius: radius.lg,
+    flexDirection: 'row', gap: space.md, padding: space.md, borderRadius: 20,
     borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,
+    shadowColor: '#111018', shadowOpacity: 0.08, shadowRadius: 14, shadowOffset: { width: 0, height: 4 }, elevation: 2,
   },
   previewPoster: {
-    width: 88, aspectRatio: 4 / 5, borderRadius: radius.md, overflow: 'hidden', backgroundColor: colors.bgSunken,
+    width: 110, aspectRatio: 4 / 5, borderRadius: 14, overflow: 'hidden', backgroundColor: colors.bgSunken,
     alignItems: 'center', justifyContent: 'center',
   },
-  question: { flexDirection: 'row', alignItems: 'center', gap: space.md, paddingVertical: space.xs },
+  previewLine: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
+  infoTag: { alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: colors.bgSunken },
+  dateChip: { position: 'absolute', top: 6, left: 6, minWidth: 40, paddingVertical: 3, borderRadius: 8, backgroundColor: colors.white, alignItems: 'center' },
+  dateDay: { fontFamily: fonts.displayBlack, fontSize: 15, lineHeight: 17, color: colors.text },
+  dateMonth: { fontFamily: fonts.bold, fontSize: 11, lineHeight: 13, letterSpacing: 0.4, color: colors.accent },
+  questionDone: { borderColor: colors.borderStrong },
+  question: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md, borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface },
   yesNo: { flexDirection: 'row', gap: 6 },
   yn: {
     minWidth: 56, minHeight: 44, borderRadius: 999, borderWidth: 1, borderColor: colors.borderStrong,
@@ -641,10 +758,17 @@ const styles = StyleSheet.create({
   ynNo: { backgroundColor: colors.night, borderColor: colors.night },
   ynYes: { backgroundColor: colors.dangerStrong, borderColor: colors.dangerStrong },
   stop: { flexDirection: 'row', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.dangerSoft },
-  agree: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
+  agree: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 56, padding: space.md, borderRadius: radius.md, borderWidth: 1.5, borderColor: colors.border },
+  agreeOn: { borderColor: colors.accent, backgroundColor: colors.coral50 },
   box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
-  done: { alignItems: 'center', gap: space.sm, paddingTop: space.xxl },
-  doneIcon: { width: 80, height: 80, borderRadius: 40, backgroundColor: colors.successSoft, alignItems: 'center', justifyContent: 'center', marginBottom: space.md },
+  done: { alignItems: 'center', gap: space.md, paddingTop: space.xxl },
+  doneBadge: { width: 104, height: 104, borderRadius: 52, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', marginBottom: space.sm },
+  spark: { position: 'absolute' },
+  next: { alignSelf: 'stretch', padding: space.lg, borderRadius: 20, backgroundColor: colors.bgSunken, marginTop: space.sm },
+  nextRow: { flexDirection: 'row', gap: space.md },
+  nextIcon: { width: 32, height: 32, borderRadius: 16, backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.coral200, alignItems: 'center', justifyContent: 'center' },
+  nextDone: { backgroundColor: colors.success, borderColor: colors.success },
+  nextLine: { flex: 1, width: 2, marginTop: 2, backgroundColor: colors.coral100 },
   note: { flexDirection: 'row', gap: space.sm, padding: space.md, borderRadius: radius.md, backgroundColor: colors.bgSunken, marginBottom: space.lg },
 });

@@ -2,14 +2,17 @@ import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 
-import { categories as fetchCategories, cities as fetchCities, listEvents } from '@/api/endpoints';
+import { listEvents, places as fetchPlaces } from '@/api/endpoints';
+import { useCategoryCounts } from '@/hooks/useCategoryCounts';
 import { useSession, useToken } from '@/auth/session';
 import { countryName } from '@/lib/format';
+import { countriesWithEvents } from '@/lib/home';
 import {
-  DATE_CHOICES, dateHint, dayKey, eventQueryFor, filterCount, flagOf, NO_FILTERS, type DateChoice, type Filters,
+  DATE_CHOICES, dateHint, dayKey, eventQueryFor, filterCount, NO_FILTERS, type DateChoice, type Filters,
 } from '@/lib/filters';
 
 import { Button } from './Button';
+import { Flag } from './Flag';
 import { Icon, type IconName } from './Icon';
 import { haptic } from './motion';
 import { Sheet } from './Sheet';
@@ -66,15 +69,16 @@ export function FilterSheet({ visible, initial, onClose, onApply }: {
   }
   const set = (patch: Partial<Filters>) => setF((cur) => ({ ...cur, ...patch }));
 
-  const cats = useQuery({ queryKey: ['categories'], queryFn: fetchCategories, staleTime: 3_600_000 });
-  const places = useQuery({ queryKey: ['cities'], queryFn: fetchCities, staleTime: 600_000, enabled: visible });
+  const places = useQuery({ queryKey: ['places'], queryFn: fetchPlaces, staleTime: 600_000, enabled: visible });
 
+  // EVERY COUNTRY WITH EVENTS (owner, 2026-12-05: "do not limit it to CA and
+  // US"): the server's full list, not only the countries of the top 60 cities.
+  // The one chosen stays offered even if its events have since ended.
   const countries = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const c of places.data ?? []) counts.set(c.country, (counts.get(c.country) ?? 0) + c.events);
-    return [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([code]) => code);
-  }, [places.data]);
-  const cityChips = (places.data ?? []).filter((c) => !f.country || c.country === f.country).slice(0, CITY_CHIPS);
+    const list = countriesWithEvents(places.data);
+    return f.country && !list.some((c) => c.country === f.country) ? [{ country: f.country, events: 0 }, ...list] : list;
+  }, [places.data, f.country]);
+  const cityChips = (places.data?.cities ?? []).filter((c) => !f.country || c.country === f.country).slice(0, CITY_CHIPS);
 
   const days = useMemo(() => {
     const today = new Date();
@@ -95,6 +99,13 @@ export function FilterSheet({ visible, initial, onClose, onApply }: {
     const t = setTimeout(() => setSettled(queryKey), COUNT_DELAY_MS);
     return () => clearTimeout(t);
   }, [queryKey, settled]);
+  // ONLY CATEGORIES WITH EVENTS (2026-12-05) where the list will look — the
+  // place or country chosen here, else Home's city — once typing has settled.
+  const scope = JSON.parse(settled) as { city?: string; country?: string };
+  const cats = useCategoryCounts({ city: scope.city, country: scope.country }, undefined, visible);
+  const catChoices = f.category && !cats.shown.some((c) => c.slug === f.category)
+    ? [...cats.all.filter((c) => c.slug === f.category), ...cats.shown]
+    : cats.shown;
   const count = useQuery({
     queryKey: ['events', 'count', settled],
     enabled: visible,
@@ -159,11 +170,15 @@ export function FilterSheet({ visible, initial, onClose, onApply }: {
         {/* ── Country ── */}
         {countries.length ? (
           <Section icon="globe" title="Country" onClear={f.country ? () => set({ country: null }) : undefined}>
-            <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel="Country">
-              <Option label="Anywhere" selected={!f.country} onPress={() => set({ country: null })} />
-              {countries.map((code) => (
-                <Option key={code} label={countryName(code)} lead={flagOf(code)} a11yLabel={countryName(code)} selected={f.country === code}
-                  onPress={() => set({ country: f.country === code ? null : code, place: '' })} />
+            {/* Real flags, two across (owner, 2026-12-05: "all countries with
+                their amazing and professional flags"), each with how much is on. */}
+            <View style={styles.dateGrid} accessibilityRole="radiogroup" accessibilityLabel="Country">
+              <CountryTile code={null} name="Anywhere" hint="Every country" selected={!f.country} onPress={() => set({ country: null })} />
+              {countries.map((c) => (
+                <CountryTile key={c.country} code={c.country} name={countryName(c.country)}
+                  hint={c.events ? `${c.events} ${c.events === 1 ? 'event' : 'events'}` : 'Nothing on now'}
+                  selected={f.country === c.country}
+                  onPress={() => set({ country: f.country === c.country ? null : c.country, place: '' })} />
               ))}
             </View>
           </Section>
@@ -186,11 +201,11 @@ export function FilterSheet({ visible, initial, onClose, onApply }: {
         </Section>
 
         {/* ── Category ── */}
-        {cats.data?.length ? (
+        {catChoices.length ? (
           <Section icon="sparkle" title="Category" onClear={f.category ? () => set({ category: null }) : undefined}>
             <View style={styles.wrap} accessibilityRole="radiogroup" accessibilityLabel="Category">
               <Option label="All" selected={!f.category} onPress={() => set({ category: null })} />
-              {cats.data.map((c) => (
+              {catChoices.map((c) => (
                 <Option key={c.slug} label={c.label} selected={f.category === c.slug} onPress={() => set({ category: f.category === c.slug ? null : c.slug })} />
               ))}
             </View>
@@ -299,6 +314,28 @@ function Option({ label, selected, onPress, lead, a11yLabel }: {
   );
 }
 
+/** A country: its flag, its name, how many events — or the globe for "Anywhere". */
+function CountryTile({ code, name, hint, selected, onPress }: { code: string | null; name: string; hint: string; selected: boolean; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={() => { haptic.select(); onPress(); }}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected, selected }}
+      accessibilityLabel={`${name}, ${hint}`}
+      style={({ pressed }) => [styles.countryTile, selected ? styles.tileOn : styles.tileOff, pressed && !selected && { backgroundColor: colors.bgSunken }]}
+    >
+      {code ? <Flag code={code} width={36} /> : (
+        <View style={styles.globe}><Icon name="globe" size={18} color={colors.accent} strokeWidth={2} /></View>
+      )}
+      <View style={{ flex: 1, gap: 1 }}>
+        <Text variant="label" weight="semibold" numberOfLines={2}>{name}</Text>
+        <Text variant="caption" color={colors.muted} numberOfLines={1}>{hint}</Text>
+      </View>
+      {selected ? <View style={styles.tick}><Icon name="check" size={16} color={colors.onAccent} strokeWidth={2.4} /></View> : null}
+    </Pressable>
+  );
+}
+
 /** A quick date: a tile with an icon, the choice, and the days it covers ("Fri 4 – Sun 6 Dec"). */
 function DateTile({ label, hint, icon, selected, onPress }: { label: string; hint: string; icon: IconName; selected: boolean; onPress: () => void }) {
   return (
@@ -368,6 +405,8 @@ const styles = StyleSheet.create({
   dateTileHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 },
   tileOn: { backgroundColor: colors.wash, borderWidth: 2, borderColor: colors.accent },
   tileOff: { backgroundColor: colors.white, borderWidth: 1.5, borderColor: colors.border },
+  countryTile: { flexBasis: '47%', flexGrow: 1, flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 64, paddingHorizontal: space.md, paddingVertical: space.sm, borderRadius: radius.lg },
+  globe: { width: 36, height: 24, borderRadius: 4, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.wash },
   tick: { width: 22, height: 22, borderRadius: 11, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.accent },
 
   days: { gap: space.sm, paddingVertical: 2 },

@@ -49,7 +49,24 @@ export const trending = () =>
 export const categories = () =>
   api<{ categories: string[]; labelled: Category[] }>('/public/event-categories').then((d) => d.labelled);
 
+/**
+ * Upcoming events per category (slug → number), for one city or everywhere —
+ * the app shows only categories with something on (2026-12-05). `null` from a
+ * server older than `withCounts`: the caller counts what it has loaded.
+ */
+export const categoryCounts = (city?: string | null, country?: string | null) =>
+  api<{ counts?: Record<string, number> }>('/public/event-categories', {
+    query: { withCounts: 'true', ...(city ? { city } : {}), ...(country ? { country } : {}) },
+  }).then((d) => d.counts ?? null);
+
 export const cities = () => api<{ cities: City[] }>('/public/cities').then((d) => d.cities);
+
+/**
+ * The cities with events, and EVERY country with events (2026-12-05: the
+ * Country filter is not CA and US only). An older server sends no
+ * `countries`; they are then added up from the cities.
+ */
+export const places = () => api<{ cities: City[]; countries?: { country: string; events: number }[] }>('/public/cities');
 
 /** Eventsli's own sponsors, the ones the website's homepage shows. */
 export const sponsors = () => api<{ sponsors: Sponsor[] }>('/public/sponsors').then((d) => d.sponsors);
@@ -296,8 +313,13 @@ export type OfflinePayment = {
   organizer: { name: string } | null;
 };
 
-export const offlineOptions = (reservationId: string, token?: string | null) =>
-  api<OfflineOptions>(`/public/reservations/${reservationId}/offline-options`, { token });
+/**
+ * The server checks the HOLD's own token (x-access-token), not the login.
+ * Sending only the login token was refused as "not yours", so the app fell
+ * back to card only and the choice never showed (fixed 2026-12-05).
+ */
+export const offlineOptions = (reservationId: string, reservationToken: string, token?: string | null) =>
+  api<OfflineOptions>(`/public/reservations/${reservationId}/offline-options`, { reservationToken, token });
 
 /** Reserve and pay the organizer: the same buyer details as the card checkout, plus the method. */
 export const reserveOffline = (reservationId: string, reservationToken: string, buyer: Buyer & { methodId: string }, token?: string | null) =>

@@ -88,14 +88,14 @@ export function cardPrice(e: Event): string {
  * The event card — the WEBSITE's card (2026-11-28, owner: "as website"):
  * see ui/SiteCard.tsx. Kept under this name so every list in the app follows.
  */
-export function EventPoster({ event, saved, onHeart, width, style, distance, onOpen }: {
-  event: Event; saved: boolean; onHeart: () => void; width?: number; style?: ViewStyle;
+export function EventPoster({ event, saved, onHeart, width, style, distance, onOpen, tall }: {
+  event: Event; saved: boolean; onHeart: () => void; width?: number; style?: ViewStyle; tall?: boolean;
   /** "2.3 km away" — on Home's Near You row. */
   distance?: string;
   /** Called as the event opens (discovery tracking, 2026-12-05). */
   onOpen?: () => void;
 }) {
-  return <SiteCard event={event} saved={saved} onHeart={onHeart} onPress={() => { onOpen?.(); openEvent(event); }} width={width} style={style} distance={distance} />;
+  return <SiteCard event={event} saved={saved} onHeart={onHeart} onPress={() => { onOpen?.(); openEvent(event); }} width={width} style={style} distance={distance} tall={tall} />;
 }
 
 /**

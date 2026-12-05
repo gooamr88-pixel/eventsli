@@ -9,17 +9,19 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, G, LinearGradient as SvgGradient, Path, RadialGradient, Rect, Stop } from 'react-native-svg';
 
 import { messageFor } from '@/api/client';
-import { categories, notifications, sponsors, trending } from '@/api/endpoints';
+import { notifications, sponsors, trending } from '@/api/endpoints';
 import type { EventCard } from '@/api/types';
 import { useSession, useToken } from '@/auth/session';
 import { upcomingQuery, usePrefer } from '@/hooks/useCategoryCovers';
+import { useCategoryCounts } from '@/hooks/useCategoryCounts';
 import { useNearMe } from '@/hooks/useNearMe';
 import { useTonight } from '@/hooks/useTonight';
 import { useSaved } from '@/hooks/useSaved';
 import { isUpcoming, useTickets } from '@/hooks/useTickets';
 import { NO_FILTERS, toParams, type Filters } from '@/lib/filters';
 import { eventDate } from '@/lib/format';
-import { categoriesWithEvents } from '@/lib/home';
+import { feedWithout, oncePerPage } from '@/lib/home';
+import { bandPick } from '@/lib/tonightView';
 import { imageUrl } from '@/lib/images';
 import { distanceText } from '@/lib/location';
 import { registerForPush } from '@/lib/push';
@@ -36,8 +38,9 @@ import { Container, useLayout } from '@/ui/layout';
 import { MARK_FRAME, MARK_INITIAL } from '@/ui/brandPaths';
 import { Logo, Mark } from '@/ui/Logo';
 import { NextEventPass } from '@/ui/NextEventPass';
+import { PostEventPromo } from '@/ui/PostEventPromo';
 import { Pressy, Skeleton } from '@/ui/motion';
-import { SiteCard } from '@/ui/SiteCard';
+import { priceBlock, SiteCard } from '@/ui/SiteCard';
 import { SponsorStrip } from '@/ui/SponsorStrip';
 import { TonightBand } from '@/ui/TonightBand';
 import { Text } from '@/ui/Text';
@@ -91,7 +94,6 @@ export default function Home() {
 
   const where = city?.city;
   const hot = useQuery({ queryKey: ['trending'], queryFn: trending });
-  const cats = useQuery({ queryKey: ['categories'], queryFn: categories, staleTime: 3_600_000 });
   const partners = useQuery({ queryKey: ['sponsors'], queryFn: sponsors, staleTime: 3_600_000 });
   const prefer = usePrefer();
   const upcoming = useQuery(upcomingQuery(where, token, prefer));
@@ -103,14 +105,28 @@ export default function Home() {
   });
 
   const all = useMemo(() => (upcoming.data ?? []).filter((e) => !e.isPast), [upcoming.data]);
-  const vip = (hot.data?.events ?? []).filter((e) => !e.isPast).slice(0, 5);
-  const shownCats = categoriesWithEvents(cats.data ?? [], all);
+  const vip = useMemo(() => (hot.data?.events ?? []).filter((e) => !e.isPast).slice(0, 5), [hot.data]);
+  // Only categories with something on in this city (owner, 2026-12-05).
+  const cats = useCategoryCounts({ city: where }, all);
+  const shownCats = cats.shown;
   const cols = tablet ? 3 : 2;
   // POPULAR EVENTS IS A SLIDER (owner, 2026-12-02: "only 4 events then
   // slider"): two rows of cards to a page — 4 on a phone, 6 on a tablet — and
   // a swipe to the next page, dots under it like the hero's.
   const perPage = cols * 2;
-  const popular = all.slice(0, perPage * 4);
+  // EACH EVENT ONCE ON HOME (owner, 2026-12-05: the banner's event came back
+  // in "Coming up near you"). Top to bottom — banner, Tonight band, Popular,
+  // Near You, Recently Viewed — an event stays where it first appears.
+  const nearEvents = nearMe.near.data?.events;
+  const page = useMemo(() => {
+    const heroIds = new Set(vip.map((e) => e.id));
+    const bandFeed = feedWithout(tonightFeed.data, heroIds);
+    const band = bandPick(bandFeed)?.events ?? [];
+    const popular = oncePerPage(vip, band, all)[2].slice(0, perPage * 4);
+    const [, , , near, recentShown] = oncePerPage(vip, band, popular, nearEvents ?? [], recent.map(asCard));
+    return { bandFeed, popular, near, recent: recentShown };
+  }, [vip, tonightFeed.data, all, perPage, nearEvents, recent]);
+  const popular = page.popular;
   const cardW = Math.floor((inner - space.md * (cols - 1)) / cols);
   // Discovery engagement (2026-12-05): what Popular showed and what was opened.
   const trackCtx = useMemo(() => ({ ...(prefer ? { prefer } : {}), ...(where ? { nearCity: where } : {}) }), [prefer, where]);
@@ -120,7 +136,7 @@ export default function Home() {
   const tileW = Math.floor((inner - space.md * 4) / 4.4);
   const name = user?.fullName?.trim() || user?.email?.split('@')[0] || '';
 
-  const refresh = () => { void hot.refetch(); void upcoming.refetch(); void cats.refetch(); void partners.refetch(); void tonightFeed.refetch(); };
+  const refresh = () => { void hot.refetch(); void upcoming.refetch(); cats.refetch(); void partners.refetch(); void tonightFeed.refetch(); };
   const toExplore = (params?: Record<string, string>) => router.push({ pathname: '/(tabs)/explore', params });
   // The filter button: the website's filters in a sheet (owner, 2026-12-02);
   // "Show events" opens Explore with them. `n` makes the same choice twice
@@ -171,7 +187,7 @@ export default function Home() {
 
         {/* ── The hero slider ── */}
         {hot.isLoading ? (
-          <Container style={{ marginTop: space.xl }}><Skeleton height={Math.round(inner * 0.56)} round={26} /></Container>
+          <Container style={{ marginTop: space.xl }}><Skeleton height={heroHeight(tablet ? inner : inner - 32)} round={28} /></Container>
         ) : vip.length ? (
           <Hero events={vip} width={inner} gutter={gutter} />
         ) : null}
@@ -182,7 +198,7 @@ export default function Home() {
 
         {/* ── Tonight near you (2026-12-04, Live Guide plan §5): what's on now,
             tonight and tomorrow, each with its booking button. ── */}
-        <TonightBand feed={tonightFeed.data} loading={tonightFeed.isLoading} city={where} gutter={gutter}
+        <TonightBand feed={page.bandFeed} loading={tonightFeed.isLoading} city={where} gutter={gutter}
           width={Math.min(190, Math.floor((inner - space.md * 2) / 2.3))} />
 
         {/* ── Explore Categories ── */}
@@ -208,22 +224,28 @@ export default function Home() {
 
         {/* ── The events, straight after the categories: what people came for
             comes before any request of ours (2026-12-02). ── */}
+        {upcoming.isError || upcoming.isLoading || popular.length || !all.length ? (
         <Container style={styles.section}>
           <Heading title={where ? `Popular in ${where}` : 'Popular Events'} action="See all" onAction={() => toExplore()} />
           {upcoming.isError ? (
             <Failed message={messageFor(upcoming.error)} onRetry={() => { void upcoming.refetch(); }} />
           ) : upcoming.isLoading ? (
             <View style={styles.grid}>{[0, 1, 2, 3].map((i) => <Skeleton key={i} width={cardW} height={cardW + 120} round={18} />)}</View>
-          ) : popular.length ? null : (
+          ) : popular.length || all.length ? null : (
             <Empty icon="calendar" title={where ? `Nothing on in ${where} yet` : 'Nothing on yet'} body="Try another city." action="Change city" onAction={() => router.push('/city')} />
           )}
         </Container>
+        ) : null}
         {!upcoming.isError && !upcoming.isLoading && popular.length ? (
           <PopularPages events={popular} perPage={perPage} width={inner} gutter={gutter} cardW={cardW} isSaved={isSaved} flip={flip} onOpen={openPopular} />
         ) : null}
 
+        {/* ── Hosting an event? The way in to posting one, for everyone
+            (owner, 2026-12-05: not only in the Profile menu). ── */}
+        <Container style={styles.section}><PostEventPromo /></Container>
+
         {/* ── Near you ── */}
-        <NearYou nearMe={nearMe} isSaved={isSaved} flip={flip} />
+        <NearYou nearMe={nearMe} events={page.near} isSaved={isSaved} flip={flip} />
 
         {/* ── Never Miss an Event — for people NOT signed in only, where it
             leads to sign-in (owner, 2026-12-02: not wanted once signed in;
@@ -247,7 +269,7 @@ export default function Home() {
           </Container>
         ) : null}
 
-        <EventRail title="Recently Viewed" events={recent.length >= 2 ? recent.map(asCard) : []} isSaved={isSaved} flip={flip} width={190}
+        <EventRail title="Recently Viewed" events={page.recent.length >= 2 ? page.recent : []} isSaved={isSaved} flip={flip} width={190}
           action="Clear" onAction={() => useRecent.getState().clear()} />
 
         {/* ── Our Sponsors: Eventsli's own, as at the foot of the website's homepage.
@@ -270,10 +292,29 @@ function Heading({ title, action, onAction }: { title: string; action?: string; 
   return <Section title={title} action={action} onAction={onAction} />;
 }
 
-/** The navy slider: the words left, the artwork right, "1 / 3", yellow dots. */
+/**
+ * FEATURED — the slider at the top of Home, redone 2026-12-05 (owner: "bigger,
+ * more premium and professional: the poster more prominent, strong
+ * typography, a clear Get Tickets button and a polished carousel").
+ *
+ *   · the next card peeks in from the side, so it reads as a carousel
+ *   · the flyer WHOLE (they carry their own lettering), sharp, over a soft
+ *     blurred glow of itself — never cropped
+ *   · "★ Featured" and "1 / 5" on the glass at the top
+ *   · the name big and bold, the date and the venue, then the price and a
+ *     yellow Get Tickets as the one obvious button
+ *   · dots under it that follow the finger, the current one a long yellow bar
+ *
+ * A tablet sets the flyer on the left and the words on the right.
+ */
 function Hero({ events, width, gutter }: { events: EventCard[]; width: number; gutter: number }) {
   const [page, setPage] = useState(0);
-  const step = width + gutter;
+  const many = events.length > 1;
+  const cardW = many ? width - 32 : width;
+  const step = cardW + space.md;
+  const wide = cardW >= 560;
+  const height = heroHeight(cardW);
+  const go = (x: number) => setPage(Math.min(events.length - 1, Math.max(0, Math.round(x / step))));
   return (
     <View style={{ marginTop: space.xl }}>
       <FlatList
@@ -282,12 +323,15 @@ function Hero({ events, width, gutter }: { events: EventCard[]; width: number; g
         keyExtractor={(e) => e.id}
         showsHorizontalScrollIndicator={false}
         snapToInterval={step}
+        snapToAlignment="start"
         decelerationRate="fast"
-        contentContainerStyle={{ paddingHorizontal: gutter, gap: gutter }}
-        onMomentumScrollEnd={(ev) => setPage(Math.min(events.length - 1, Math.max(0, Math.round(ev.nativeEvent.contentOffset.x / step))))}
-        renderItem={({ item, index }) => <HeroCard event={item} width={width} index={index} count={events.length} />}
+        disableIntervalMomentum
+        scrollEventThrottle={32}
+        onScroll={(ev) => go(ev.nativeEvent.contentOffset.x)}
+        contentContainerStyle={{ paddingHorizontal: gutter, gap: space.md }}
+        renderItem={({ item, index }) => <HeroCard event={item} width={cardW} height={height} wide={wide} index={index} count={events.length} />}
       />
-      {events.length > 1 ? (
+      {many ? (
         <View style={styles.dots} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
           {events.map((e, i) => <View key={e.id} style={[styles.dotOff, i === page && styles.dotOn]} />)}
         </View>
@@ -347,42 +391,88 @@ function PopularPages({ events, perPage, width, gutter, cardW, isSaved, flip, on
   );
 }
 
-function HeroCard({ event: e, width, index, count }: { event: EventCard; width: number; index: number; count: number }) {
-  const height = Math.round(width * 0.56);
-  const art = imageUrl(e.coverUrl, Math.round(width * 0.6));
+/**
+ * The card's height: on a phone the flyer's box (a little taller than wide, so
+ * a 4:5 poster fills it) plus the words under it; a tablet is landscape.
+ */
+function heroHeight(cardW: number): number {
+  if (cardW >= 560) return Math.round(Math.min(420, cardW * 0.56));
+  return Math.round(Math.min(460, cardW * 1.1)) + HERO_WORDS;
+}
+/** The room the words take under the flyer on a phone (they overlap its foot a little, over the fade). */
+const HERO_WORDS = 150;
+
+function HeroCard({ event: e, width, height, wide, index, count }: {
+  event: EventCard; width: number; height: number; wide: boolean; index: number; count: number;
+}) {
+  const art = imageUrl(e.coverUrl, Math.round(width * 1.2));
+  const showArt = Boolean(art && !e.blurredCover);
   const kicker = (e.categoryLabel || e.organizer?.name || '').toUpperCase();
-  const buy = !e.displayOnly && e.fromPriceCents !== null && e.fromPriceCents !== undefined;
+  const price = priceBlock(e);
+  const buy = !e.displayOnly && !e.isPrivate && e.fromPriceCents !== null && e.fromPriceCents !== undefined && !e.availability?.soldOut;
+  const place = e.venue || e.city;
+  const when = eventDate(e.startsAt, e.timezone);
+  // Phone: the flyer across the top, whole; the words under it, over a fade
+  // that starts on the flyer's foot. Tablet: the flyer left, the words right.
+  const posterH = height - HERO_WORDS;
+  const poster = wide
+    ? { left: 20, top: 20, bottom: 20, width: Math.round(width * 0.36) }
+    : { left: 0, right: 0, top: 0, height: posterH };
+  const label = [e.title, when, place, price && price.label !== 'Listing' ? `${price.label} ${price.value}` : '', count > 1 ? `${index + 1} of ${count}` : ''].filter(Boolean).join(', ');
   return (
-    <Pressy accessibilityRole="button" accessibilityLabel={`${e.title}, ${eventDate(e.startsAt, e.timezone)}`} onPress={() => openEvent(e)} scale={0.98}
-      style={[styles.hero, { width, height }]}>
+    <Pressy accessibilityRole="button" accessibilityLabel={label} accessibilityHint={buy ? 'Opens the event to get tickets' : 'Opens the event'}
+      onPress={() => openEvent(e)} scale={0.985} style={[styles.hero, { width, height }]}>
       <LinearGradient colors={[NAVY, NAVY_DEEP]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={StyleSheet.absoluteFill} />
-      {art && !e.blurredCover ? (
-        <View style={styles.heroArt}>
-          <Image source={{ uri: art }} style={StyleSheet.absoluteFill} contentFit="cover" contentPosition="top center" transition={200} />
-          <LinearGradient colors={[NAVY, 'rgba(20,26,60,0.55)', 'rgba(20,26,60,0)']} locations={[0, 0.35, 0.7]} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={StyleSheet.absoluteFill} />
-        </View>
+      {showArt ? (
+        <>
+          {/* The glow: the same flyer, blurred and darkened, behind everything. */}
+          <Image source={{ uri: art! }} style={[StyleSheet.absoluteFill, { opacity: 0.55 }]} contentFit="cover" blurRadius={40} transition={200} />
+          <View style={[StyleSheet.absoluteFill, { backgroundColor: 'rgba(13,18,48,0.35)' }]} />
+          <View style={[styles.heroPoster, poster, wide && { borderRadius: 16 }]}>
+            <Image source={{ uri: art! }} style={StyleSheet.absoluteFill} contentFit="contain" contentPosition={wide ? 'left center' : 'top center'} transition={250} recyclingKey={art!} />
+          </View>
+        </>
+      ) : (
+        <View style={[styles.heroPoster, poster, styles.heroNoArt, wide && { borderRadius: 16 }]}><Mark size={64} /></View>
+      )}
+      {/* Darkens the foot so the words read on any flyer. */}
+      {!wide ? (
+        <LinearGradient colors={['rgba(13,18,48,0)', 'rgba(13,18,48,0.9)', NAVY_DEEP]} locations={[0, 0.45, 1]}
+          style={[styles.heroFade, { height: HERO_WORDS + 110 }]} pointerEvents="none" />
       ) : null}
-      {/* The brand's yellow sweep across the artwork, as drawn. */}
-      <Svg width={width} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
-        <Path d={`M${width * 0.78} ${height + 6} C ${width * 0.92} ${height * 0.8}, ${width * 0.98} ${height * 0.62}, ${width + 6} ${height * 0.48}`} stroke={colors.highlight} strokeWidth={5} strokeLinecap="round" fill="none" opacity={0.9} />
-      </Svg>
-      {/* No "1 / 5" in the corner: the dots under the slider already say it. */}
-      <View style={styles.heroText} accessibilityLabel={count > 1 ? `${index + 1} of ${count}` : undefined}>
-        {kicker ? <Text style={styles.heroKicker} numberOfLines={1}>{kicker}</Text> : null}
-        <Text style={styles.heroTitle} numberOfLines={2}>{e.title}</Text>
-        <View style={styles.heroLine}>
-          <Icon name="calendar" size={16} color={colors.white} strokeWidth={2} />
-          <Text style={styles.heroMeta} numberOfLines={1}>{eventDate(e.startsAt, e.timezone)}</Text>
+
+      <View style={styles.heroBadges} pointerEvents="none">
+        <View style={styles.heroFeatured}>
+          <Icon name="star" size={13} color={colors.onHighlight} fill={colors.onHighlight} strokeWidth={2} />
+          <Text style={styles.heroFeaturedText}>Featured</Text>
         </View>
-        {e.venue || e.city ? (
+        {count > 1 ? <View style={styles.heroCount}><Text style={styles.heroCountText}>{index + 1} / {count}</Text></View> : null}
+      </View>
+
+      <View style={[styles.heroInfo, wide ? { left: Math.round(width * 0.36) + 44, top: 54, bottom: 24, right: 24, justifyContent: 'center' } : null]}>
+        {kicker ? <Text style={styles.heroKicker} numberOfLines={1}>{kicker}</Text> : null}
+        <Text style={[styles.heroTitle, wide && { fontSize: 32, lineHeight: 38 }]} numberOfLines={2}>{e.title}</Text>
+        <View style={styles.heroLine}>
+          <Icon name="calendar" size={15} color={colors.highlight} strokeWidth={2.2} />
+          <Text style={styles.heroMeta} numberOfLines={1}>{when}</Text>
+        </View>
+        {place ? (
           <View style={styles.heroLine}>
-            <Icon name="pin" size={16} color={colors.white} strokeWidth={2} />
-            <Text style={styles.heroMeta} numberOfLines={1}>{e.venue || e.city}</Text>
+            <Icon name="pin" size={15} color={colors.highlight} strokeWidth={2.2} />
+            <Text style={styles.heroMeta} numberOfLines={1}>{place}</Text>
           </View>
         ) : null}
-        <View style={styles.heroCta}>
-          <Text style={styles.heroCtaText}>{buy ? 'Get Tickets' : 'View Event'}</Text>
-          <Icon name="arrow" size={16} color={colors.onHighlight} strokeWidth={2.4} />
+        <View style={styles.heroFoot}>
+          {price && price.label !== 'Listing' ? (
+            <View style={{ flexShrink: 1 }}>
+              <Text style={styles.heroPriceLabel}>{price.label}</Text>
+              <Text style={styles.heroPrice} numberOfLines={1}>{price.value}</Text>
+            </View>
+          ) : <View />}
+          <View style={[styles.heroCta, !buy && styles.heroCtaQuiet]}>
+            <Text style={[styles.heroCtaText, !buy && { color: colors.white }]} numberOfLines={1}>{buy ? 'Get Tickets' : 'View Event'}</Text>
+            <Icon name="arrow" size={17} color={buy ? colors.onHighlight : colors.white} strokeWidth={2.4} />
+          </View>
         </View>
       </View>
     </Pressy>
@@ -398,13 +488,22 @@ function HeroCard({ event: e, width, index, count }: { event: EventCard; width: 
  * city picker is in Settings › Location). Owner, 2026-12-02: "he obligates
  * me to turn on the location, I can not say no".
  */
-function NearYou({ nearMe, isSaved, flip }: { nearMe: ReturnType<typeof useNearMe>; isSaved: (id: string) => boolean; flip: (id: string) => void }) {
+function NearYou({ nearMe, events, isSaved, flip }: {
+  nearMe: ReturnType<typeof useNearMe>;
+  /** The nearby events not already shown higher up Home. */
+  events: EventCard[];
+  isSaved: (id: string) => boolean; flip: (id: string) => void;
+}) {
   const { status, busy, enable, near } = nearMe;
   const hidden = useSession((s) => s.nearHidden);
   if (status === 'checking') return null;
   const answer = near.data;
   if (status === 'granted' && answer?.events.length) {
-    return <EventRail title="Near You" header={answer.nearest ? `Around ${answer.nearest.city}` : undefined} events={answer.events} isSaved={isSaved} flip={flip} width={190} distanceOf={(e) => distanceText(e.distanceKm)} />;
+    // Everything nearby is already on the page above: no second copy, and no
+    // "Nothing near you" either — there is something, just higher up.
+    if (!events.length) return null;
+    // Taller posters (owner, 2026-12-05): the flyer shows better.
+    return <EventRail title="Near You" header={answer.nearest ? `Around ${answer.nearest.city}` : undefined} events={events} isSaved={isSaved} flip={flip} width={190} tall distanceOf={(e) => distanceText(e.distanceKm)} />;
   }
   if (hidden) return null;
   const [title, body, action, onPress, icon] = status === 'ask'
@@ -532,18 +631,30 @@ const styles = StyleSheet.create({
   section: { marginTop: space.xxl },
   sectionTight: { marginTop: space.lg },
 
-  hero: { borderRadius: 24, overflow: 'hidden', backgroundColor: NAVY },
-  heroArt: { position: 'absolute', top: 0, bottom: 0, right: 0, width: '58%' },
-  heroText: { flex: 1, width: '60%', justifyContent: 'center', paddingLeft: 20, paddingVertical: 16, gap: 6 },
-  heroKicker: { fontFamily: fonts.semibold, fontSize: 12, letterSpacing: 1, color: colors.highlight },
-  heroTitle: { fontFamily: fonts.display, fontSize: 22, lineHeight: 27, color: colors.white, letterSpacing: -0.4, marginBottom: 2 },
+  // Featured (2026-12-05): see Hero.
+  hero: { borderRadius: 28, overflow: 'hidden', backgroundColor: NAVY_DEEP, shadowColor: '#0d1230', shadowOpacity: 0.28, shadowRadius: 18, shadowOffset: { width: 0, height: 10 }, elevation: 8 },
+  heroPoster: { position: 'absolute', overflow: 'hidden' },
+  heroNoArt: { alignItems: 'center', justifyContent: 'center', backgroundColor: 'rgba(255,255,255,0.06)' },
+  heroFade: { position: 'absolute', left: 0, right: 0, bottom: 0 },
+  heroBadges: { position: 'absolute', top: 14, left: 14, right: 14, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  heroFeatured: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999, backgroundColor: colors.highlight },
+  heroFeaturedText: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 0.4, color: colors.onHighlight },
+  heroCount: { paddingHorizontal: 10, paddingVertical: 5, borderRadius: 999, backgroundColor: 'rgba(13,18,48,0.55)', borderWidth: StyleSheet.hairlineWidth, borderColor: 'rgba(255,255,255,0.35)' },
+  heroCountText: { fontFamily: fonts.semibold, fontSize: 12, color: colors.white },
+  heroInfo: { position: 'absolute', left: 20, right: 20, bottom: 0, paddingBottom: 20, justifyContent: 'flex-end', gap: 6 },
+  heroKicker: { fontFamily: fonts.bold, fontSize: 12, letterSpacing: 1.4, color: colors.highlight },
+  heroTitle: { fontFamily: fonts.displayBlack, fontSize: 26, lineHeight: 31, color: colors.white, letterSpacing: -0.5 },
   heroLine: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  heroMeta: { flex: 1, fontFamily: fonts.regular, fontSize: 14, lineHeight: 19, color: 'rgba(255,255,255,0.9)' },
-  heroCta: { flexDirection: 'row', alignItems: 'center', alignSelf: 'flex-start', gap: 6, marginTop: 8, paddingHorizontal: 16, minHeight: 40, borderRadius: 999, backgroundColor: colors.highlight },
-  heroCtaText: { fontFamily: fonts.semibold, fontSize: 14, color: colors.onHighlight },
+  heroMeta: { flex: 1, fontFamily: fonts.medium, fontSize: 14, lineHeight: 19, color: 'rgba(255,255,255,0.92)' },
+  heroFoot: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, marginTop: 8 },
+  heroPriceLabel: { fontFamily: fonts.medium, fontSize: 12, color: 'rgba(255,255,255,0.7)' },
+  heroPrice: { fontFamily: fonts.displayBlack, fontSize: 20, lineHeight: 25, color: colors.white },
+  heroCta: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 50, paddingHorizontal: 22, borderRadius: 999, backgroundColor: colors.highlight, shadowColor: colors.highlight, shadowOpacity: 0.35, shadowRadius: 10, shadowOffset: { width: 0, height: 4 }, elevation: 3 },
+  heroCtaQuiet: { backgroundColor: 'rgba(255,255,255,0.14)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.5)', shadowOpacity: 0, elevation: 0 },
+  heroCtaText: { fontFamily: fonts.bold, fontSize: 15, color: colors.onHighlight },
   dots: { flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 6, marginTop: space.md },
-  dotOff: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#dcdce3' },
-  dotOn: { width: 20, backgroundColor: colors.highlight },
+  dotOff: { width: 8, height: 8, borderRadius: 4, backgroundColor: '#d9d9e1' },
+  dotOn: { width: 26, backgroundColor: colors.highlight },
 
   cats: { gap: space.md },
   catBox: { borderRadius: 18, alignItems: 'center', justifyContent: 'center' },

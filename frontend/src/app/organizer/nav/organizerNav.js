@@ -126,6 +126,9 @@ export function organizerNavGroups({
       { key: 'events', label: 'Your events', icon: 'calendar', href: '/organizer/events' },
       // Event templates (2026-11-19): theirs and Eventsli's.
       { key: 'templates', label: 'Templates', icon: 'copy', href: '/organizer/templates' },
+      // Logos & badges (2026-12-05): our logo and the www.eventsli.com badges,
+      // here so an organizer can design a poster before any event exists.
+      { key: 'brand', label: 'Logos & badges', icon: 'image', href: '/organizer/brand' },
       // VIP Services (2026-11-28): the Eventsli team runs part of the event,
       // planned with the organizer on WhatsApp.
       { key: 'vip', label: 'VIP Services', icon: 'crown', href: '/organizer/vip' },

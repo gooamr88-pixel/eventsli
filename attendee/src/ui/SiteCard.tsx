@@ -1,5 +1,5 @@
 import { Image } from 'expo-image';
-import { StyleSheet, View, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
 import type { EventCard as Event } from '../api/types';
 import { dateBlock, eventDay, listedTime, money } from '../lib/format';
@@ -88,7 +88,7 @@ const TAG_ICON: Partial<Record<Kind, IconName>> = { 'on-sale': 'ticket', soon: '
 
 /** The flyer, whole, over a blurred and darkened copy of itself (the site's phone rail). */
 export function PosterArt({ uri, blurred, size, style, children }: {
-  uri: string | null | undefined; blurred?: boolean; size: number; style?: ViewStyle; children?: React.ReactNode;
+  uri: string | null | undefined; blurred?: boolean; size: number; style?: StyleProp<ViewStyle>; children?: React.ReactNode;
 }) {
   const src = imageUrl(uri, size);
   return (
@@ -140,8 +140,10 @@ const TONE: Record<Kind, { bg: string; fg: string; border?: boolean }> = {
 };
 
 /** The grid / rail card (.es-evcard at the phone-rail sizes). */
-export function SiteCard({ event: e, saved, onHeart, onPress, width, style, distance }: {
+export function SiteCard({ event: e, saved, onHeart, onPress, width, style, distance, tall = false }: {
   event: Event; saved: boolean; onHeart: () => void; onPress: () => void; width?: number; style?: ViewStyle; distance?: string;
+  /** A portrait flyer (4:5) instead of a square — Home's Near You (owner, 2026-12-05). */
+  tall?: boolean;
 }) {
   const price = priceBlock(e);
   const place = e.isPrivate ? (e.organizer?.name ? `By ${e.organizer.name}` : '') : [e.venue, e.city].filter(Boolean).join(', ');
@@ -151,7 +153,7 @@ export function SiteCard({ event: e, saved, onHeart, onPress, width, style, dist
     <Pressy accessibilityRole="button" accessibilityLabel={`${cardLabel(e, place, time, distance)}${saved ? ", saved" : ""}`}
       {...cardActions(e, saved, onPress, onHeart)}
       onPress={onPress} scale={0.97} style={[styles.card, width ? { width } : null, style]}>
-      <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={artSize} style={styles.cardArt}>
+      <PosterArt uri={e.coverUrl} blurred={e.blurredCover} size={artSize} style={[styles.cardArt, tall && styles.cardArtTall]}>
         {!e.comingSoon ? <View style={styles.badgeAt}><DateBadge iso={e.startsAt} tz={e.timezone} /></View> : null}
         {!e.isPrivate ? <View style={styles.heartAt}><Heart saved={saved} onPress={onHeart} size={30} /></View> : null}
         <SaleTag e={e} style={styles.saleAt} />
@@ -247,6 +249,7 @@ const styles = StyleSheet.create({
 
   card: { padding: 10, borderRadius: 18, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.white },
   cardArt: { width: '100%', aspectRatio: 1, borderRadius: 12 },
+  cardArtTall: { aspectRatio: 0.8 },
   badgeAt: { position: 'absolute', left: 6, top: 6 },
   heartAt: { position: 'absolute', right: 6, top: 6 },
   saleAt: { position: 'absolute', left: 6, bottom: 6, maxWidth: '90%' },

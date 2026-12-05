@@ -210,8 +210,8 @@ export default function EventDayScreen() {
             </View>
 
             <View style={[styles.heroBody, { flexDirection: row }]}>
-              <Cover uri={ev.coverUrl} title={ev.title} style={styles.poster} size={84} />
-              <View style={{ flex: 1, gap: 4 }}>
+              <Cover uri={ev.coverUrl} title={ev.title} style={styles.poster} size={112} />
+              <View style={styles.heroWords}>
                 <PhasePill phase={phase} lang={lang} startsAt={ev.startsAt} tz={tz} now={now} />
                 <Text style={[styles.heroTitle, rtl && { textAlign: 'right' }]} numberOfLines={3}>{ev.title}</Text>
                 <Text variant="small" color="rgba(255,255,255,0.8)" rtl={rtl} numberOfLines={1}>
@@ -252,9 +252,12 @@ export default function EventDayScreen() {
                 ) : null
               ) : (
                 <>
-                  <Button label={['doors', 'live', 'today'].includes(phase) ? t('showQr') : t('showTickets')} icon="qr" variant="highlight" size="sm" style={{ flex: 1 }} onPress={openTickets} />
+                  {/* THE one way to the tickets on this page (2026-12-05: it was
+                      offered twice). Same height as Directions, each on one line. */}
+                  <Button label={['doors', 'live', 'today'].includes(phase) ? t('showQr') : t('showTickets')} icon="qr" variant="highlight" oneLine
+                    style={[styles.stepBtn, { flex: ['today', 'doors', 'soon'].includes(phase) ? 1.25 : 1 }]} onPress={openTickets} />
                   {['today', 'doors', 'soon'].includes(phase) ? (
-                    <Button label={t('directions')} icon="map" variant="secondary" size="sm" style={{ flex: 1 }} onPress={directions} />
+                    <Button label={t('directions')} icon="map" variant="secondary" oneLine style={[styles.stepBtn, { flex: 1 }]} onPress={directions} />
                   ) : null}
                 </>
               )}
@@ -276,8 +279,11 @@ export default function EventDayScreen() {
           {allTickets.length ? (
             <Block title={t('yourTickets')} rtl={rtl} action={allTickets.length > 1 ? t('ticketsN', { n: allTickets.length }) : t('ticketOne')}>
               <View style={styles.card}>
-                {allTickets.slice(0, 8).map(({ ticket }, i) => (
-                  <View key={ticket.id} style={[styles.ticketRow, { flexDirection: row }, i > 0 && styles.hair]}>
+                {allTickets.slice(0, 8).map(({ order, ticket }, i) => (
+                  <Pressy key={ticket.id} accessibilityRole="button" scale={0.99}
+                    accessibilityLabel={[ticket.attendeeName || ticket.tierName || t('yourTickets'), placeText(ticket, lang), ticket.scannedAt ? '✓' : ''].filter(Boolean).join(', ')}
+                    onPress={() => router.push({ pathname: '/ticket/[orderId]', params: { orderId: order.orderId } })}
+                    style={[styles.ticketRow, { flexDirection: row }, i > 0 && styles.hair]}>
                     <View style={[styles.ticketIcon, ticket.scannedAt ? styles.ticketIn : null]}>
                       <Icon name={ticket.scannedAt ? 'check' : 'ticket'} size={18} color={ticket.scannedAt ? colors.success : colors.accent} strokeWidth={2.2} />
                     </View>
@@ -287,7 +293,8 @@ export default function EventDayScreen() {
                         {[ticket.attendeeName ? ticket.tierName : null, placeText(ticket, lang)].filter(Boolean).join(' · ')}
                       </Text>
                     </View>
-                  </View>
+                    <Icon name={rtl ? 'chevronLeft' : 'chevronRight'} size={18} color={colors.subtle} strokeWidth={2.2} />
+                  </Pressy>
                 ))}
                 {entrance ? (
                   <View style={[styles.gate, { flexDirection: row }]}>
@@ -295,7 +302,6 @@ export default function EventDayScreen() {
                     <Text variant="small" weight="semibold" rtl={rtl} style={{ flex: 1 }}>{t('entrance')}: {entrance}</Text>
                   </View>
                 ) : null}
-                <Button label={t('showQr')} icon="qr" variant="dark" size="sm" onPress={openTickets} style={{ marginTop: space.md }} />
               </View>
             </Block>
           ) : null}
@@ -410,11 +416,12 @@ const PHASE_KEY: Record<DayPhase, Key> = {
 
 function PhasePill({ phase, lang, startsAt, tz, now }: { phase: DayPhase; lang: Lang; startsAt: string; tz: string | null; now: number }) {
   const t = (k: Key, v?: Record<string, string | number>) => translate(lang, k, v);
+  // The pill NAMES the moment ("Coming up", "This week", "Today"…); the
+  // countdown is said once, in the big line under the title (2026-12-05: "IN
+  // 6 DAYS" and "Starts in 6 d 13 h" said it twice). Tomorrow stays "Tomorrow".
   const days = Math.round((Date.parse(new Date(Date.parse(startsAt)).toLocaleDateString('en-CA', { timeZone: tz || undefined }))
     - Date.parse(new Date(now).toLocaleDateString('en-CA', { timeZone: tz || undefined }))) / 86_400_000);
-  const text = phase === 'ahead' || phase === 'soon'
-    ? (days === 1 ? t('inOneDay') : t('inDays', { n: days }))
-    : t(PHASE_KEY[phase]);
+  const text = (phase === 'ahead' || phase === 'soon') && days === 1 ? t('inOneDay') : t(PHASE_KEY[phase]);
   const hot = phase === 'doors' || phase === 'live';
   return (
     <View style={[styles.phase, hot && styles.phaseHot, phase === 'cancelled' && styles.phaseOff, lang === 'ar' && { alignSelf: 'flex-end' }]}>
@@ -539,10 +546,12 @@ const styles = StyleSheet.create({
   hero: { paddingBottom: space.xxl + space.xl, overflow: 'hidden' },
   heroTop: { alignItems: 'center', justifyContent: 'space-between' },
   langPill: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44, paddingHorizontal: 14, borderRadius: radius.pill, backgroundColor: 'rgba(255,255,255,0.14)' },
-  heroBody: { gap: space.md, marginTop: space.lg, alignItems: 'flex-start' },
-  poster: { width: 84, height: 105, borderRadius: 14 },
+  // A bigger flyer beside the words, both centred on one line (2026-12-05).
+  heroBody: { gap: space.lg, marginTop: space.xl, alignItems: 'center' },
+  poster: { width: 112, height: 140, borderRadius: 16, borderWidth: 2, borderColor: 'rgba(255,255,255,0.18)' },
+  heroWords: { flex: 1, minWidth: 0, gap: 6 },
   heroTitle: { fontFamily: fonts.display, fontSize: 21, lineHeight: 27, letterSpacing: -0.3, color: colors.white },
-  heroLine: { marginTop: space.lg, gap: 2 },
+  heroLine: { marginTop: space.xl, gap: 4, paddingTop: space.lg, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: 'rgba(255,255,255,0.22)' },
   heroBig: { fontFamily: fonts.display, fontSize: 26, lineHeight: 32, letterSpacing: -0.4, color: colors.highlight },
   phase: { alignSelf: 'flex-start', flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 10, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.highlight },
   phaseHot: { backgroundColor: colors.accent },
@@ -552,7 +561,8 @@ const styles = StyleSheet.create({
   stepCard: { gap: space.sm, padding: space.lg, borderRadius: 24, backgroundColor: colors.white, shadowColor: '#111018', shadowOpacity: 0.12, shadowRadius: 20, shadowOffset: { width: 0, height: 8 }, elevation: 6 },
   stepHead: { alignItems: 'center', gap: space.sm },
   stepIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center' },
-  stepActions: { gap: space.sm, marginTop: space.sm },
+  stepActions: { gap: space.sm, marginTop: space.sm, alignItems: 'stretch' },
+  stepBtn: { minHeight: 52, paddingHorizontal: space.md },
   block: { marginTop: space.xl },
   blockHead: { alignItems: 'center', justifyContent: 'space-between', gap: space.md, marginBottom: space.md },
   blockTitle: { alignItems: 'center', gap: 10, flexShrink: 1 },

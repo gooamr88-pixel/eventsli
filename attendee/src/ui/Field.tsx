@@ -3,8 +3,8 @@ import { Pressable, StyleSheet, TextInput, View, type TextInputInstance, type Te
 
 import { Icon, type IconName } from './Icon';
 import { Text } from './Text';
-import { colors, fonts, radius, space } from './theme';
-import { inputColors, inputText } from './inputLook';
+import { colors, fonts, space } from './theme';
+import { FIELD, fieldBox, fieldFocus, fieldTextStyle, inputColors, inputText } from './inputLook';
 
 type Props = TextInputProps & {
   label: string;
@@ -12,24 +12,35 @@ type Props = TextInputProps & {
   error?: string | null;
   /** A password: masked, with a show/hide button. */
   secret?: boolean;
+  /** A quiet line under the box ("Kept private", "120 / 2000"). */
+  hint?: string;
 };
 
-/** A labelled input. The label is real text above the box, not a placeholder that vanishes on typing. */
-export const Field = forwardRef<TextInputInstance, Props>(function Field({ label, icon, error, secret = false, style, ...rest }, ref) {
+/**
+ * A labelled input. The label is real text above the box, not a placeholder
+ * that vanishes on typing. The look (2026-12-05): a clear border, 56 tall,
+ * 17-point near-black text, a lighter placeholder, and a coral edge with a
+ * soft glow while typing (inputLook FIELD).
+ */
+export const Field = forwardRef<TextInputInstance, Props>(function Field({ label, icon, error, secret = false, hint, style, onFocus, onBlur, multiline, ...rest }, ref) {
   const [shown, setShown] = useState(false);
+  const [focused, setFocused] = useState(false);
   return (
     <View style={styles.wrap}>
-      <Text variant="small" weight="semibold">{label}</Text>
-      <View style={[styles.box, error ? styles.boxError : null]}>
-        {icon ? <Icon name={icon} size={20} color={colors.muted} /> : null}
+      <Text variant="small" weight="semibold" color={colors.text}>{label}</Text>
+      <View style={[styles.box, multiline && styles.boxMulti, focused && fieldFocus, error ? styles.boxError : null]}>
+        {icon ? <Icon name={icon} size={20} color={focused ? colors.accent : colors.muted} /> : null}
         <TextInput
           {...inputColors}
           ref={ref}
           accessibilityLabel={label}
-          placeholderTextColor={colors.placeholder}
+          placeholderTextColor={FIELD.placeholder}
           secureTextEntry={secret && !shown}
-          style={[styles.input, inputText, style]}
+          style={[styles.input, inputText, multiline && styles.inputMulti, style]}
           maxFontSizeMultiplier={1.6}
+          multiline={multiline}
+          onFocus={(e) => { setFocused(true); onFocus?.(e); }}
+          onBlur={(e) => { setFocused(false); onBlur?.(e); }}
           {...rest}
         />
         {secret ? (
@@ -43,24 +54,22 @@ export const Field = forwardRef<TextInputInstance, Props>(function Field({ label
           </Pressable>
         ) : null}
       </View>
-      {error ? <Text variant="caption" color={colors.danger} accessibilityLiveRegion="polite">{error}</Text> : null}
+      {error ? (
+        <View style={styles.errorRow}>
+          <Icon name="alert" size={14} color={colors.danger} strokeWidth={2.2} />
+          <Text variant="caption" color={colors.danger} accessibilityLiveRegion="polite" style={{ flex: 1 }}>{error}</Text>
+        </View>
+      ) : hint ? <Text variant="caption" color={colors.muted}>{hint}</Text> : null}
     </View>
   );
 });
 
 const styles = StyleSheet.create({
-  wrap: { gap: space.xs },
-  box: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space.sm,
-    minHeight: 52,
-    paddingHorizontal: space.lg,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.fieldBorder,
-    backgroundColor: colors.field,
-  },
-  boxError: { borderColor: colors.danger },
-  input: { flex: 1, fontFamily: fonts.regular, fontSize: 16, color: colors.text, paddingVertical: space.md },
+  wrap: { gap: 6 },
+  box: { ...fieldBox, flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  boxMulti: { alignItems: 'flex-start', paddingTop: 4 },
+  boxError: { borderColor: colors.danger, borderWidth: 2, backgroundColor: '#fffafa' },
+  input: { flex: 1, fontFamily: fonts.medium, ...fieldTextStyle, paddingVertical: 14 },
+  inputMulti: { minHeight: 120, textAlignVertical: 'top' },
+  errorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },
 });

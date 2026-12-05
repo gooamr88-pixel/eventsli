@@ -17,6 +17,12 @@ import { Text } from './Text';
 import { colors, radius, space } from './theme';
 
 /**
+ * The rail card's poster, height ÷ width. 1.4 since 2026-12-05 (owner: "make
+ * the card a bit taller so the event poster shows better"); it was 1.25.
+ */
+export const RAIL_POSTER = 1.4;
+
+/**
  * ONE TAP FROM TONIGHT TO BOOKING (2026-12-04). The card opens the event page;
  * its button goes straight to choosing tickets or seats — after one quick
  * check that the app can sell this event (card or pay-the-organizer, per its
@@ -39,13 +45,20 @@ export async function bookFrom(c: Card): Promise<void> {
 }
 
 /** The time chip: a pulsing dot for "On now", coral otherwise. */
-function When({ c, lang, now }: { c: Card; lang: Lang; now: number }) {
+/**
+ * The time chip: a pulsing dot for "On now", coral otherwise. It never runs
+ * past its card (2026-12-05: the first "Coming up" card's "Sat 12 Dec · 8:00
+ * PM" was cut by the edge): it is bounded by what holds it, and the words
+ * shrink a little to fit before they would be cut.
+ */
+function When({ c, lang, now, onPoster = false }: { c: Card; lang: Lang; now: number; onPoster?: boolean }) {
   const live = c.tonight.live;
   const { row } = tools(lang);
   return (
-    <View style={[styles.when, { flexDirection: row }, live && styles.whenLive]}>
+    <View style={[styles.when, { flexDirection: row }, onPoster && styles.whenOnPoster, live && styles.whenLive]}>
       {live ? <View style={styles.liveDot} /> : <Icon name="clock" size={13} color={colors.accent} strokeWidth={2.2} />}
-      <Text variant="caption" weight="bold" color={live ? colors.white : colors.accent} rtl={lang === 'ar'} numberOfLines={1}>{whenLabel(c, lang, now)}</Text>
+      <Text variant="caption" weight="bold" color={live ? colors.white : colors.accent} rtl={lang === 'ar'} numberOfLines={1}
+        adjustsFontSizeToFit minimumFontScale={0.75} maxFontSizeMultiplier={1.3} style={styles.whenText}>{whenLabel(c, lang, now)}</Text>
     </View>
   );
 }
@@ -83,8 +96,8 @@ export function TonightCard({ c, lang, shape = 'row', width }: { c: Card; lang: 
     const w = width ?? 168;
     return (
       <Pressy accessibilityRole="button" accessibilityLabel={label} onPress={() => openEvent(c)} scale={0.97} style={[styles.rail, { width: w }]}>
-        <Cover uri={c.coverUrl} title={c.title} blurred={c.blurredCover} style={{ width: w, height: Math.round(w * 1.25), borderRadius: 16 }} size={w} />
-        <View style={[styles.railChip, rtl ? { right: 8 } : { left: 8 }]}><When c={c} lang={lang} now={now} /></View>
+        <Cover uri={c.coverUrl} title={c.title} blurred={c.blurredCover} style={{ width: w, height: Math.round(w * RAIL_POSTER), borderRadius: 16 }} size={w} />
+        <View style={[styles.railChip, { alignItems: rtl ? 'flex-end' : 'flex-start' }]}><When c={c} lang={lang} now={now} onPoster /></View>
         <View style={{ gap: 2, paddingTop: space.sm }}>
           <Text variant="label" numberOfLines={2} style={rtl ? { textAlign: 'right' } : null}>{c.title}</Text>
           {where ? <Text variant="caption" color={colors.subtle} numberOfLines={1} rtl={rtl}>{where}</Text> : null}
@@ -128,8 +141,11 @@ const styles = StyleSheet.create({
   body: { flex: 1, minWidth: 0, gap: 4 },
   foot: { marginTop: 'auto', alignItems: 'flex-end', justifyContent: 'space-between', gap: space.sm, paddingTop: 4 },
   rail: { gap: 0 },
-  railChip: { position: 'absolute', top: 8 },
-  when: { alignSelf: 'flex-start', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.coral50 },
+  // Both edges set, so the chip can never be wider than the poster.
+  railChip: { position: 'absolute', top: 8, left: 8, right: 8 },
+  when: { alignSelf: 'flex-start', maxWidth: '100%', alignItems: 'center', gap: 5, paddingHorizontal: 9, paddingVertical: 4, borderRadius: radius.pill, backgroundColor: colors.coral50 },
+  whenOnPoster: { alignSelf: 'auto', backgroundColor: colors.white, shadowColor: '#111018', shadowOpacity: 0.16, shadowRadius: 6, shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  whenText: { flexShrink: 1 },
   whenLive: { backgroundColor: colors.accent },
   liveDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.highlight },
   cta: { minHeight: 44, paddingHorizontal: 16, borderRadius: radius.pill, backgroundColor: colors.highlight, alignItems: 'center', justifyContent: 'center' },

@@ -5,7 +5,8 @@ import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native
 import { countryName } from '@/lib/format';
 import { Field } from '@/ui/Field';
 import { Icon } from '@/ui/Icon';
-import { inputColors, inputText } from '@/ui/inputLook';
+import { Flag } from '@/ui/Flag';
+import { FIELD, fieldBox, inputColors, inputText } from '@/ui/inputLook';
 import { Sheet } from '@/ui/Sheet';
 import { Text } from '@/ui/Text';
 import { colors, radius, space } from '@/ui/theme';
@@ -29,15 +30,18 @@ export function HostProfileStep({ form, onChange, countries, askCountry, errors,
   const [picking, setPicking] = useState(false);
   return (
     <View style={{ gap: space.lg }}>
-      <View style={{ gap: space.xs }}>
-        <Text variant="heading" accessibilityRole="header">Who’s hosting?</Text>
-        <Text variant="body" color={colors.muted}>Asked once. People see the host name on your events.</Text>
+      <View style={{ gap: space.md }}>
+        <View style={styles.stepIcon}><Icon name="users" size={22} color={colors.accent} strokeWidth={2.2} /></View>
+        <View style={{ gap: space.xs }}>
+          <Text variant="heading" accessibilityRole="header">Who’s hosting?</Text>
+          <Text variant="body" color={colors.muted}>Asked once. People see the host name on your events.</Text>
+        </View>
       </View>
       <Field label="Host name" placeholder="e.g. Riverside Book Club" value={form.displayName}
         onChangeText={(v) => onChange({ displayName: v })} error={errors.displayName} maxLength={120} autoCapitalize="words" />
       <Field label="Your full name" placeholder="First and last name" value={form.legalName}
-        onChangeText={(v) => onChange({ legalName: v })} error={errors.legalName} maxLength={160} autoCapitalize="words" autoComplete="name" />
-      <Text variant="caption" color={colors.muted} style={{ marginTop: -space.sm }}>Kept private. Used only if we need to reach you about an event.</Text>
+        onChangeText={(v) => onChange({ legalName: v })} error={errors.legalName} maxLength={160} autoCapitalize="words" autoComplete="name"
+        hint="Kept private. Used only if we need to reach you about an event." />
       <Field label="About the host" placeholder="Who you are and what you organise, in a sentence or two."
         value={form.description} onChangeText={(v) => onChange({ description: v })} error={errors.description}
         multiline maxLength={2000} style={styles.multi} textAlignVertical="top" />
@@ -47,8 +51,8 @@ export function HostProfileStep({ form, onChange, countries, askCountry, errors,
           <Text variant="small" weight="semibold">Country</Text>
           <Pressable accessibilityRole="button" accessibilityLabel={`Country, ${form.country ? countryName(form.country) : 'not chosen'}`}
             onPress={() => setPicking(true)} style={[styles.select, errors.country ? { borderColor: colors.danger } : null]}>
-            <Icon name="globe" size={20} color={colors.muted} />
-            <Text variant="body" style={{ flex: 1 }} color={form.country ? colors.text : colors.placeholder}>
+            {form.country ? <Flag code={form.country} width={26} /> : <Icon name="globe" size={20} color={colors.muted} />}
+            <Text variant="body" weight={form.country ? 'semibold' : undefined} style={{ flex: 1 }} color={form.country ? colors.text : FIELD.placeholder}>
               {form.country ? countryName(form.country) : 'Where you are based'}
             </Text>
             <Icon name="chevronDown" size={18} color={colors.muted} />
@@ -98,6 +102,7 @@ function CountrySheet({ visible, countries, value, onPick, onClose }: {
         {rows.map((r) => (
           <Pressable key={r.code} accessibilityRole="button" accessibilityState={{ selected: r.code === value }}
             onPress={() => { onPick(r.code); onClose(); }} style={styles.countryRow}>
+            <Flag code={r.code} width={28} />
             <Text variant="body" style={{ flex: 1 }}>{r.name}</Text>
             {r.code === value ? <Icon name="tick" size={18} color={colors.accent} /> : null}
           </Pressable>
@@ -108,11 +113,9 @@ function CountrySheet({ visible, countries, value, onPick, onClose }: {
 }
 
 const styles = StyleSheet.create({
-  multi: { minHeight: 96 },
-  select: {
-    flexDirection: 'row', alignItems: 'center', gap: space.sm, minHeight: 52, paddingHorizontal: space.lg,
-    borderRadius: radius.md, borderWidth: 1, borderColor: colors.fieldBorder, backgroundColor: colors.field,
-  },
+  multi: { minHeight: 110 },
+  select: { ...fieldBox, flexDirection: 'row', alignItems: 'center', gap: space.sm },
+  stepIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
   agree: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 44 },
   box: { width: 24, height: 24, borderRadius: 6, borderWidth: 2, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   boxOn: { backgroundColor: colors.accent, borderColor: colors.accent },
@@ -121,5 +124,5 @@ const styles = StyleSheet.create({
     borderRadius: radius.md, backgroundColor: colors.bgSunken, marginBottom: space.sm,
   },
   searchInput: { flex: 1, fontSize: 16, color: colors.text },
-  countryRow: { flexDirection: 'row', alignItems: 'center', minHeight: 48, paddingHorizontal: space.sm },
+  countryRow: { flexDirection: 'row', alignItems: 'center', gap: space.md, minHeight: 52, paddingHorizontal: space.sm },
 });

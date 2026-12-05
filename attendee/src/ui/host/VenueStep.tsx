@@ -85,9 +85,12 @@ export function VenueStep({ token, draft, onChange, problems, placesEnabled, hos
 
   return (
     <View style={{ gap: space.lg }}>
-      <View style={{ gap: space.xs }}>
-        <Text variant="heading" accessibilityRole="header">Where is it?</Text>
-        <Text variant="body" color={colors.muted}>Search for the venue, or type the address. Not sure yet? The city is enough.</Text>
+      <View style={{ gap: space.md }}>
+        <View style={styles.stepIcon}><Icon name="pin" size={22} color={colors.accent} strokeWidth={2.2} /></View>
+        <View style={{ gap: space.xs }}>
+          <Text variant="heading" accessibilityRole="header">Where is it?</Text>
+          <Text variant="body" color={colors.muted}>Search for the venue, or type the address. Not sure yet? The city is enough.</Text>
+        </View>
       </View>
 
       {chosen ? (
@@ -155,6 +158,7 @@ export function VenueStep({ token, draft, onChange, problems, placesEnabled, hos
 }
 
 const styles = StyleSheet.create({
+  stepIcon: { width: 48, height: 48, borderRadius: 16, backgroundColor: colors.coral50, alignItems: 'center', justifyContent: 'center' },
   chosen: {
     flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.md,
     borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface,

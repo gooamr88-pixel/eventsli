@@ -17,7 +17,7 @@ const W = 200;
  * while it loads, and nothing at all when there is nothing to show (an empty
  * shelf with a title is worse than no shelf).
  */
-export function EventRail({ title, events, loading = false, action, onAction, isSaved, flip, width = W, distanceOf, header }: {
+export function EventRail({ title, events, loading = false, action, onAction, isSaved, flip, width = W, distanceOf, header, tall = false }: {
   title: string;
   events: EventCard[] | undefined;
   loading?: boolean;
@@ -30,6 +30,8 @@ export function EventRail({ title, events, loading = false, action, onAction, is
   distanceOf?: (e: EventCard) => string | undefined;
   /** A line under the title: "Around Nasr City, Cairo". */
   header?: string;
+  /** Portrait (4:5) flyers instead of square ones (Home's Near You, 2026-12-05). */
+  tall?: boolean;
 }) {
   const { gutter } = useLayout();
   if (!loading && !events?.length) return null;
@@ -43,7 +45,7 @@ export function EventRail({ title, events, loading = false, action, onAction, is
         <View style={{ flexDirection: 'row', gap: space.md, paddingHorizontal: gutter }}>
           {[0, 1].map((i) => (
             <View key={i} style={{ width, gap: 8 }}>
-              <Skeleton height={Math.round(width * 1.25)} round={14} />
+              <Skeleton height={Math.round((width - 20) * (tall ? 1.25 : 1)) + 20} round={14} />
               <Skeleton height={14} width="80%" />
               <Skeleton height={12} width="55%" />
             </View>
@@ -58,7 +60,7 @@ export function EventRail({ title, events, loading = false, action, onAction, is
           contentContainerStyle={{ paddingHorizontal: gutter, gap: space.md }}
           snapToInterval={width + space.md}
           decelerationRate="fast"
-          renderItem={({ item }) => <EventPoster event={item} saved={isSaved(item.id)} onHeart={() => flip(item.id)} width={width} distance={distanceOf?.(item)} />}
+          renderItem={({ item }) => <EventPoster event={item} saved={isSaved(item.id)} onHeart={() => flip(item.id)} width={width} distance={distanceOf?.(item)} tall={tall} />}
         />
       )}
     </Animated.View>
