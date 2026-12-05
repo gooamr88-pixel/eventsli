@@ -207,6 +207,9 @@ const MIGRATIONS = [
   // writes spam_screen; conversion reads converted_from / converted_to.
   ['20270106090000_discovery_quality.sql', col('events', 'converted_to')],
   ['20270107090000_discovery_engagement.sql', fn('discovery_report')],
+  // Who pays the Eventsli booking fee (2026-12-05). utils/fees.js EVENT_FEE_COLUMNS
+  // selects it on every checkout, so this must be ON before that backend runs.
+  ['20270108090000_commission_bearer.sql', col('events', 'commission_bearer')],
 ].map(([file, check, options = {}]) => ({
   file, check, catchUp: Boolean(options.catchUp), needsStorage: Boolean(options.needsStorage),
 }));

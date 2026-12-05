@@ -10,6 +10,10 @@ if (!process.env.UV_THREADPOOL_SIZE) {
 // local .env flip NODE_ENV back to development and silently disable secure cookies.
 require('dotenv').config();
 
+// Sentry, BEFORE Express is required so it can instrument it. A no-op unless
+// SENTRY_DSN is set (instrument.js).
+require('./instrument');
+
 const app = require('./app');
 const logger = require('./utils/logger');
 
@@ -101,7 +105,11 @@ process.on('unhandledRejection', (reason) => {
 
 process.on('uncaughtException', (err) => {
   logger.fatal({ err }, 'Uncaught exception — shutting down');
-  server.close(() => process.exit(1));
+  // Sentry's own handler has already queued the report; give it up to 2 s to
+  // leave before the process goes.
+  require('./utils/monitoring').flush(2000).finally(() => {
+    server.close(() => process.exit(1));
+  });
   setTimeout(() => process.exit(1), 10_000).unref();
 });
 

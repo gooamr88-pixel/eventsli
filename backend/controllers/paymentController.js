@@ -176,6 +176,19 @@ async function sessionIsOurs(session, account) {
  *      Stripe redelivers it forever.
  * ─────────────────────────────────────────────────────────────────────────────
  */
+/**
+ * A paid session that needs a human (money taken, nothing recorded). Sent to
+ * Sentry tagged area:webhook, which the "money path" alert rule fires on
+ * immediately. Ids only (D2) — never the session object, which carries the
+ * buyer's email and name.
+ */
+function reportWebhook(message, event, session, code) {
+  require('../utils/monitoring').captureException(new Error(message), {
+    tags: { area: 'webhook', provider: 'stripe', needs_review: 'yes', code: String(code || 'unknown') },
+    extra: { stripeEventId: event?.id, sessionId: session?.id, account: event?.account || null },
+  });
+}
+
 async function webhook(req, res) {
   const signature = req.headers['stripe-signature'];
 
@@ -289,6 +302,7 @@ async function webhook(req, res) {
             await mark(event.id, paid.message || paid.error);
             logger.error({ stripeEventId: event.id, sessionId: session.id, error: paid.error, account: event.account || null },
               paid.permanent ? 'SPONSORSHIP PAYMENT NOT RECORDED — needs review' : 'sponsorship payment not recorded yet — Stripe will retry');
+            if (paid.permanent) reportWebhook('sponsorship payment not recorded — needs review', event, session, paid.error);
             return res.status(paid.permanent ? 200 : 500).json({ received: true, error: paid.error });
           }
           await mark(event.id, null);
@@ -301,6 +315,7 @@ async function webhook(req, res) {
             await mark(event.id, paid.message || paid.error);
             logger.error({ stripeEventId: event.id, sessionId: session.id, error: paid.error, account: event.account || null },
               paid.permanent ? 'VENDOR PAYMENT NOT RECORDED — needs review' : 'vendor payment not recorded yet — Stripe will retry');
+            if (paid.permanent) reportWebhook('vendor payment not recorded — needs review', event, session, paid.error);
             return res.status(paid.permanent ? 200 : 500).json({ received: true, error: paid.error });
           }
           await mark(event.id, null);
@@ -330,6 +345,7 @@ async function webhook(req, res) {
           if (STOPPED_EVENT.has(result.error)) {
             logger.error({ stripeEventId: event.id, sessionId: session.id, error: result.error },
               'PAYMENT TAKEN FOR AN EVENT THAT IS NO LONGER ON SALE — no tickets issued, needs review');
+            reportWebhook('payment taken for an event no longer on sale — needs review', event, session, result.error);
           }
           return res.status(permanent ? 200 : 500).json({ received: true, error: result.error });
         }
@@ -385,6 +401,10 @@ async function webhook(req, res) {
     }
   } catch (err) {
     logger.error({ err: err.message, id: event.id, type: event.type }, 'webhook handler threw');
+    require('../utils/monitoring').captureException(err, {
+      tags: { area: 'webhook', provider: 'stripe', stripe_event_type: event.type },
+      extra: { stripeEventId: event.id },
+    });
     // The message is recorded ON THE ROW, which is what now makes the retry
     // work: the duplicate branch at the top re-reads it, sees a non-null
     // `error`, and runs the handler again instead of acknowledging. A handler

@@ -347,6 +347,8 @@ export const config = {
    * secret rather than a cookie, so a session check there would break it.
    */
   matcher: [
-    '/((?!_next/static|_next/image|api/internal|favicon.ico|icon.svg|manifest.webmanifest|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|webp|svg|gif|ico|css|js|woff2?)$).*)',
+    // `monitoring`: the Sentry tunnel (src/sentry/options.js). The SDK answers it
+    // before the app; it carries error reports, needs no CSP or session.
+    '/((?!_next/static|_next/image|api/internal|monitoring|favicon.ico|icon.svg|manifest.webmanifest|robots.txt|sitemap.xml|.*\\.(?:png|jpg|jpeg|webp|svg|gif|ico|css|js|woff2?)$).*)',
   ],
 };

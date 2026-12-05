@@ -314,6 +314,13 @@ app.use((err, req, res, _next) => {
     });
   }
   logger.error({ err, path: req.path, method: req.method }, 'Unhandled error');
+  // Only this path reports: every client error above was answered 4xx and is
+  // not ours to fix. `area` lets the money-path alert rule fire on its own.
+  const p = req.originalUrl || req.path || '';
+  const area = /\/(payments\/webhook|sms\/webhooks|webhooks\/)/.test(p) ? 'webhook'
+    : /\/(checkout|reservations|payments|cart)\b/.test(p) ? 'money'
+      : 'api';
+  require('./utils/monitoring').captureException(err, { tags: { area, method: req.method } });
   // Never leak an internal message to a client: stack traces and driver errors
   // name tables and columns.
   return sendFail(res, {

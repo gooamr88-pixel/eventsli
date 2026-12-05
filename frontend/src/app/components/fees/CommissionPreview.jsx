@@ -68,7 +68,7 @@ export default function CommissionPreview({ country, compact = false }) {
         <span className="es-fees__icon" aria-hidden="true"><NavIcon name="percent" size={20} /></span>
         <div className="fx-min0">
           <h3 id={`${ids}-title`} className="es-fees__title">What Eventsli charges</h3>
-          <p className="es-fees__sub">Taken from your ticket sales — never added to the buyer’s price.</p>
+          <p className="es-fees__sub">Taken from your ticket sales, unless you choose to have buyers pay it as a booking fee.</p>
         </div>
       </div>
 

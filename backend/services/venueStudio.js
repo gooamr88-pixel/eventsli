@@ -384,5 +384,5 @@ function sanitizeLayout(eventId, layout) {
 
 module.exports = {
   sanitizeLayout, publicLayout, cleanLook, ownPath, MAX_LAYOUT_BYTES, MAX_VIEWS, VIEW_KINDS, ACCESS_FEATURES, VENUE_TYPES,
-  DEFAULT_WORLD, MAX_WORLD, cleanScreen, SLIDE_KINDS, MAX_SLIDES, STUDIO_KINDS: Object.freeze(['venue', 'panorama', 'screen', 'clip', 'soundtrack']),
+  DEFAULT_WORLD, MAX_WORLD, MIN_WORLD, cleanScreen, SLIDE_KINDS, MAX_SLIDES, STUDIO_KINDS: Object.freeze(['venue', 'panorama', 'screen', 'clip', 'soundtrack']),
 };

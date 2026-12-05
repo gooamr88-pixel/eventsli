@@ -1,5 +1,7 @@
 # Production-readiness plan: error tracking, uptime, backups, spend, rollback
 
+> **Your open tasks are tracked in [OWNER-NEXT-STEPS.md](OWNER-NEXT-STEPS.md)** (D4 decision, backup setup, Sentry, Better Stack).
+
 **Status:** proposal, 2026-12-05. Nothing in this plan has been done yet. No code, database, server or provider setting was changed while writing it. Nothing was committed, pushed, deployed or migrated.
 
 Each section has the same parts: **what I found**, **what I could not check** (and where you check it), **steps**, **cost**, **risks** and **done when** (the acceptance criteria).
@@ -162,6 +164,15 @@ The origin certificate behind Cloudflare is invisible to outside monitors. Keep 
 ---
 
 ## 4. Backups
+
+> **Answered 2026-12-05 (owner, from the dashboard and the server):**
+> - **Plan:** Supabase **Pro**.
+> - **Daily physical backups** at about 08:12 UTC, **7 kept** (28 Nov – 4 Dec listed).
+> - **Point-in-Time Recovery:** **off** (an add-on).
+> - **Database:** **25 MB** (largest table, `seats`, about 1 MB).
+> - **Storage:** `event-media` 53 files / 66 MB, `payment-proofs` 13 files / 3 MB, `site-media` 7 files / 12 MB; `vendor-documents` empty.
+>
+> **D4 recommendation: do not buy PITR now.** It costs about $115 a month to protect a 25 MB database. Instead, run our own encrypted dump **every 6 hours** (BACKUPS.md). That cuts the worst-case loss from 24 h to 6 h for $0: about 3 MB per copy, so 35 days of copies is well under R2's free 10 GB. It also restores into a separate project, which PITR can't (§4.6). Revisit PITR when card sales are steady every day, or before a large on-sale.
 
 ### 4.1 First, check the real situation (you, about 10 minutes, nothing changes)
 Supabase dashboard → the production project:
@@ -433,6 +444,62 @@ Your conditions, which apply to every phase:
 1. On the server: `git rev-parse HEAD`, then `node scripts/migration-gap.js` and `node scripts/migration-precheck.js` (both read-only). This needs the new scripts on the server, so either copy just these 3 files there or wait for the commit and deploy.
 2. §4.1 dashboard answers (Supabase plan, backups, PITR). `migration-precheck.js` also prints the database and Storage sizes.
 
-### Next phase proposed: commit split (local only, no push)
-1. Tooling commit first: the 4 migration-tool files plus the stale venue test fix.
-2. Then features A → F → B → C → D → E → G → H (§6.2). Each is tested on its own in a temporary worktree, and checked against the safety manifest that no file content changed while splitting.
+### Between the phases (owner, 2026-12-05)
+You committed and pushed everything as `95b1457` and deployed it, so the commit split no longer applies. I checked that the commit equals the safety copy plus my tooling: nothing was lost. Two later commits (`1ea48c6`, `3ac1e4e`, fees and commission) were pushed and **deployed at 02:26 UTC**. **Correction:** I first said they were not live, because I read the commit times (Cairo, UTC+2) as UTC. The server's checkout is `3ac1e4e`, and the API started one minute after that commit. Its migration `20270108090000_commission_bearer` was **confirmed applied** on production (owner, 2026-12-05), so checkout is safe. That migration's fingerprint was added by the other session and is proven; it reaches the server with the next commit.
+
+### Phase 2: the seven approved items (2026-12-05), done locally, nothing deployed
+
+| # | Item | Result |
+|---|---|---|
+| 1 | Stale venue test | Fixed. It now uses `MIN_WORLD` (exported), plus a smallest-size case |
+| 2 | Sentry, API + website | Built, inert until DSNs are set. Privacy proven with the real SDK (below) |
+| 3 | Encrypted backups + restore | Built and rehearsed end to end in Docker stand-ins. **Not "done"** until the real R2 + staging drill ([BACKUPS.md](BACKUPS.md)) |
+| 4 | `/ready` + scheduler heartbeat | Built; tested in unit tests and against the real local database |
+| 5 | `AI_GLOBAL_DAILY_CAP` | **100** recommended (below). Not set anywhere yet |
+| 6 | Deploy with instant rollback | Built; 21/21 scenario checks in a Linux + pm2 test bed. Not installed |
+| 7 | Release tags | `release-2026-12-05-2` → `3ac1e4e` (**live** since 02:26 UTC), `release-2026-12-05-1` → `95b1457` (live 01:30–02:26 UTC, the rollback point). Corrected after the server check. **Local only**: pushing needs your OK |
+
+**Sentry: what the tests proved**
+- `test/sentryEndToEnd.test.js` runs the **real v11 SDK** with the API's options and a capturing transport. A request carrying an email, phone, name, password, JWT cookie, auth header, Stripe key, IP and query string produces a report containing **none of them**, while keeping the order id (D2) and the `area` tag. A 4xx refusal produces no report.
+- The real API (`server.js`) booted with a DSN pointed at a local capture server. A real 500 (the local database is missing a migration) arrived tagged `area: api`, with the database error and the environment, and 0 leaks.
+- Website: a production build ships **0 public source maps**. The `/monitoring` relay forwards reports for our own Sentry project (200) and refuses any other (403). Without a DSN, visitors download only a 1.8 KB stub, not the 496 KB SDK.
+- Four v11 surprises, each handled:
+  - **v11 collects user info, cookies, headers, bodies and query strings by default.** Every category is now off explicitly.
+  - Its Express integration reported errors before our handler, untagged, and its duplicate filter then dropped our tagged report. That auto-capture is now off.
+  - Spans use a new shape. The scrubber handles both shapes.
+  - `tunnelRoute` is deprecated. We use `tunnel` + `serveTunnelIntegration` instead.
+- Alert rules, Sentry's own scrubbing settings and the privacy-policy line are still dashboard work for you (§2.3, §2.5).
+
+**Backups: what the rehearsal found** (all fixed in the scripts; details in [BACKUPS.md](BACKUPS.md))
+- **A plain restore would have opened every table to the public API**: 0 → 693 `anon` grants, because fresh Supabase databases grant by default. The restore now locks those roles first, and fails if they end up with more access than production.
+- A row breaking a foreign key (the local database has one orphan `email_verifications` row) made restores impossible. Such rows are now restored and reported as a DATA PROBLEM.
+- A failed file check didn't stop the restore. It now does.
+- Final rehearsal: 99 tables, **46,296 rows identical**; functions, indexes, triggers, constraints, RLS and grants identical; files byte-identical; production target, non-empty target and damaged file all refused.
+
+**AI cap (item 5).** `AI_GLOBAL_DAILY_CAP` counts successful organizer AI generations (event creator, poster reading, …) across everyone in a rolling 24 h. Each organizer already has 2 a day, super admins are exempt, and the homepage assistant has its own cap of 300. **Recommended value: `AI_GLOBAL_DAILY_CAP=100`.** That allows 50 organizers using their full daily allowance, far above today's numbers, and with Gemini's per-request prices it stays a few dollars a day at worst. Also set a daily request quota on the Gemini API in Google Cloud as the hard stop (§5).
+
+**Other findings**
+- **Dependency audit:** the API's Sentry package brought in a vulnerable `minimatch` (high). It's fixed with an override, so production advisories are back to the **7 that were already there before this work**: `ws` (high), plus `exceljs` → `archiver` → `glob` (moderate). Those keep CI's audit step red. They are a separate fix, which I recommend next.
+- Website tests on this machine must run from an uppercase `D:` folder (known Windows quirk; already in my notes).
+- Another session works in this repo at the same time. I changed only my own files.
+
+**Tests:** backend 1151/1151, website 1581/1581 (181 files), lint clean (2 old warnings), static checks pass, secret scan clean, website production build passes.
+
+**Waiting for your approval** (nothing here has been done):
+1. **Sentry accounts:** create projects `eventsli-api` and `eventsli-web` in the existing organization; set the data-scrubbing settings (§2.3); create a source-map upload token.
+2. **Server `.env` values** (`/var/www/eventsli/backend/.env` and `frontend/.env`, or the shared folder after the switch-over):
+   - backend: `SENTRY_DSN`, `SENTRY_ENVIRONMENT=production`, `HEARTBEAT_URL_SCHEDULER`, `AI_GLOBAL_DAILY_CAP=100`;
+   - frontend: `SENTRY_DSN` and `NEXT_PUBLIC_SENTRY_DSN` (the web project's DSN, same value), `SENTRY_ENVIRONMENT` and `NEXT_PUBLIC_SENTRY_ENVIRONMENT=production`, `SENTRY_ORG`, `SENTRY_PROJECT`, `SENTRY_AUTH_TOKEN`.
+3. **Better Stack monitors:** `/api/v1/health` (keyword `"status":"ok"` and `"paymentsEnabled":true`), `/api/v1/ready`, the homepage, a heartbeat for the scheduler (5 minutes) and one for backups (1 day + 2 h grace).
+4. **Backups:** the one-time setup in [BACKUPS.md](BACKUPS.md) (age key, R2 bucket with lifecycle and lock, Storage S3 key, server tools, cron). Then the real restore drill against a staging project.
+5. **Deploy switch-over** ([DEPLOY.md](DEPLOY.md), "Releases with instant rollback").
+6. Committing this work, pushing the two tags, and deploying, **in that order**. (`3ac1e4e` and its migration are already live; checked 2026-12-05.)
+
+### Phase 3: dependency advisories (2026-12-05), done locally, nothing pushed
+All 9 advisories cleared; **both CI audit steps now report 0** (they were red before this work began). Details and the reason for each pin: [SECURITY-ADVISORIES.md](SECURITY-ADVISORIES.md).
+- `ws` 8.21.3 → 8.23.1 (high; the API's own dependency, floor raised).
+- `cross-spawn` 7.0.6 → 7.1.2 (critical, dev only, in-range update).
+- `minimatch` → 11.0.8+ (high; the old override pointed at a now-vulnerable 11.0.5).
+- exceljs chain: `unzipper` 0.12 (drops `fstream`/`rimraf`/`inflight`) and `glob` 14 under `archiver-utils`. Moving `archiver` to 7 was tried and **rejected**: it breaks exceljs's streaming writer.
+- `next.config.mjs`: `serverExternalPackages: ['exceljs']`. exceljs only runs in the browser, and its Node code had started failing the server build.
+- Verified: exceljs round-trips through all four zip paths; backend 1151/1151, website 1581/1581, lint, static checks, production build, secret scan.

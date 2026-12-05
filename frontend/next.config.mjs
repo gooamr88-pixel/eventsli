@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { securityHeaders } from './config/csp.mjs';
+import { withSentryConfig } from '@sentry/nextjs/config';
 
 /**
  * @type {import('next').NextConfig}
@@ -60,6 +61,14 @@ const isDev = process.env.NODE_ENV !== 'production';
 
 const nextConfig = {
   reactStrictMode: true,
+
+  // exceljs runs only in the BROWSER (loaded on click, from its prebuilt
+  // `browser` file — lib/tableExport.js). Bundled for the server it dragged in
+  // its Node-only zip code, and unzipper 0.12 (pinned for an advisory, see
+  // docs/SECURITY-ADVISORIES.md) has an optional require('@aws-sdk/client-s3')
+  // that the bundler cannot resolve. Left to Node on the server instead, where
+  // it is never actually loaded.
+  serverExternalPackages: ['exceljs'],
 
   // No `X-Powered-By: Next.js` on every response. It tells a scanner which
   // framework to try first and does nothing for anybody else.
@@ -148,4 +157,29 @@ const nextConfig = {
   // CORS configuration that production actually depends on.
 };
 
-export default nextConfig;
+/**
+ * Sentry (docs/PRODUCTION-READINESS-PLAN.md §2). Runtime reporting is OFF
+ * without SENTRY_DSN / NEXT_PUBLIC_SENTRY_DSN (src/instrumentation*.js); this
+ * wrapper only handles the build:
+ *   · source maps go to Sentry when SENTRY_AUTH_TOKEN (+ SENTRY_ORG,
+ *     SENTRY_PROJECT) is set — frontend/.env on the box, never NEXT_PUBLIC_;
+ *   · they are DELETED from the build output either way (sourcemaps.delete),
+ *     so the public never gets them, with or without an upload;
+ *   · a failed upload never fails the build (errorHandler);
+ *   · no telemetry to Sentry about our build.
+ */
+export default withSentryConfig(nextConfig, {
+  org: process.env.SENTRY_ORG,
+  project: process.env.SENTRY_PROJECT,
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  silent: !process.env.CI,
+  telemetry: false,
+  widenClientFileUpload: true,
+  sourcemaps: {
+    upload: Boolean(process.env.SENTRY_AUTH_TOKEN),
+    delete: true,
+  },
+  errorHandler: (err) => {
+    console.warn(`[sentry] source map upload failed, build continues: ${err.message}`);
+  },
+});

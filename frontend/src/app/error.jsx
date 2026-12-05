@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import Link from 'next/link';
 import { describeBoundaryError } from './utils/errors';
 import NavIcon from './components/shell/NavIcon';
+import { reportBoundaryError } from '../sentry/report';
 
 /**
  * The last line of defence. Anything a page throws and does not handle lands
@@ -17,6 +18,8 @@ import NavIcon from './components/shell/NavIcon';
 export default function GlobalError({ error, reset }) {
   useEffect(() => {
     console.error(error);
+    // Sentry, scrubbed; a no-op unless NEXT_PUBLIC_SENTRY_DSN was set at build.
+    reportBoundaryError(error);
   }, [error]);
 
   // `describeBoundaryError`, not `describeError`. The latter falls back to

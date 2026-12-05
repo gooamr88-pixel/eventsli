@@ -16,7 +16,7 @@ const path = require('node:path');
   };
 }
 const {
-  sanitizeLayout, ownPath, MAX_VIEWS, DEFAULT_WORLD, MAX_WORLD,
+  sanitizeLayout, ownPath, MAX_VIEWS, DEFAULT_WORLD, MAX_WORLD, MIN_WORLD,
 } = require('../services/venueStudio');
 
 /**
@@ -94,8 +94,11 @@ test('unknown keys pass through untouched, and absent studio keys stay absent', 
 test('the venue size (layout.world) is kept, clamped and rounded, and an unreadable one is dropped', () => {
   // A stadium: kept as sent.
   assert.deepEqual(sanitizeLayout(EVENT, { world: { width: 8000, height: 5600 } }).world, { width: 8000, height: 5600 });
-  // Out of range either way: held to the default below and the maximum above.
-  assert.deepEqual(sanitizeLayout(EVENT, { world: { width: 200, height: 99999 } }).world, { width: DEFAULT_WORLD.width, height: MAX_WORLD.height });
+  // Out of range either way: held to the minimum below and the maximum above.
+  // (The minimum was the default, 1000, until 23f2333 lowered it to MIN_WORLD
+  // so small rooms can be drawn; this line was not updated then.)
+  assert.deepEqual(sanitizeLayout(EVENT, { world: { width: 200, height: 99999 } }).world, { width: MIN_WORLD.width, height: MAX_WORLD.height });
+  assert.deepEqual(sanitizeLayout(EVENT, { world: { width: 10, height: 10 } }).world, MIN_WORLD);
   assert.deepEqual(sanitizeLayout(EVENT, { world: { width: '4000.6', height: 2800.2 } }).world, { width: 4001, height: 2800 });
   // Unreadable: the key goes, and the map draws in the default world.
   for (const bad of [null, 'big', { width: 'x', height: 700 }, { width: 4000 }]) {

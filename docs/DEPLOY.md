@@ -767,6 +767,37 @@ anyone who hits it). Rebuild after changing any `NEXT_PUBLIC_*`. When `args` or 
 `sudo -u eventsli -H bash -c 'cd /var/www/eventsli && pm2 delete eventsli-backend eventsli-frontend && pm2 start ecosystem.config.js && pm2 save'`
 (a few seconds' gap).
 
+### Releases with instant rollback (built 2026-12-05, NOT installed yet)
+
+[`scripts/ops/deploy/deploy-eventsli.sh`](../scripts/ops/deploy/deploy-eventsli.sh) replaces the current `deploy-eventsli` once you approve the switch-over. What changes:
+
+- **Each deploy builds in its own folder** (`/var/www/eventsli-releases/<date>-<commit>`) while the site keeps serving the old one. Only a finished, successful build goes live, by an atomic switch of `/var/www/eventsli-current`.
+- **Automatic rollback:** after the switch, `/api/v1/health`, `/api/v1/ready` and the site must answer 200 within 90 s. If they don't, it switches back to the previous release by itself, marks the bad one `FAILED`, and exits non-zero.
+- **`deploy-eventsli rollback`** goes back to the previous good release in about a second: nothing is rebuilt.
+- **A failed build never touches the live site.**
+- `npm ci` (exact versions from the lock) instead of `npm install`.
+- `.env` files and logs live once in `/var/www/eventsli-shared`, linked into every release. The release's commit is written to `REVISION`, so Sentry names the release.
+- It never runs migrations. Apply them first, as always (§4).
+
+Tested in a Linux container with pm2 and a stand-in app shaped like this one: 21 of 21 checks passed. That covered the first switch-over, normal deploys, a deploy failing `/ready` being rolled back automatically, a build failure not touching the live site, a manual rollback (0.6 s), and pruning. One finding is built in: pm2 stores an app's real folder, so `pm2 reload` would keep running the OLD release. The script always stops and starts the apps instead, the same few-second gap fork mode already has.
+
+**One-time switch-over (as root, at a quiet moment; it causes one restart):**
+```bash
+install -d -o eventsli -g eventsli -m 750 /var/www/eventsli-shared /var/www/eventsli-shared/logs
+install -o eventsli -g eventsli -m 600 /var/www/eventsli/backend/.env  /var/www/eventsli-shared/backend.env
+install -o eventsli -g eventsli -m 600 /var/www/eventsli/frontend/.env /var/www/eventsli-shared/frontend.env
+cp /usr/local/sbin/deploy-eventsli /usr/local/sbin/deploy-eventsli.old     # keep the old one
+install -m 755 /var/www/eventsli/scripts/ops/deploy/deploy-eventsli.sh /usr/local/sbin/deploy-eventsli
+deploy-eventsli            # builds the first release and moves pm2 onto it
+deploy-eventsli list
+```
+From then on:
+- **Edit `.env` files in `/var/www/eventsli-shared/`**, not inside a release. Rebuild after changing any `NEXT_PUBLIC_*`.
+- **Run `backend/scripts/*.js` from `/var/www/eventsli-current/backend`.**
+- `/var/www/eventsli` stays the git checkout the script pulls into; nothing is built there any more.
+
+Optional settings go in `/etc/eventsli/deploy.env`: `KEEP` (releases kept, default 4), `HEALTH_TIMEOUT`, `ALERT_URL` (a URL called on a failed deploy), `NODE_DIR`.
+
 ### Rolling back
 
 ```bash

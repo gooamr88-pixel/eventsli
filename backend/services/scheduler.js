@@ -82,9 +82,16 @@ async function expireReservations() {
     const { data, error } = await supabase.rpc('expire_stale_reservations');
     if (error) {
       logger.error({ err: error.message }, 'reservation sweep failed');
+      // The one job whose silent failure takes seats off sale: report it.
+      require('../utils/monitoring').captureException(new Error(`reservation sweep failed: ${error.message}`), {
+        tags: { area: 'job', job: 'expire-reservations' },
+      });
       return 0;
     }
     if (data > 0) logger.info({ released: data }, 'expired holds released');
+    // Only after a SUCCESSFUL sweep: the uptime monitor alerts when these stop,
+    // which is exactly "abandoned seats are no longer going back on sale".
+    require('./heartbeat').beat('SCHEDULER');
     return data;
   });
 }
@@ -230,6 +237,7 @@ function start() {
         // A job that throws must never take the process with it — this runs
         // inside the API, and a crashed worker is an outage.
         logger.error({ err: err.message, job: job.name }, 'scheduled job threw');
+        require('../utils/monitoring').captureException(err, { tags: { area: 'job', job: job.name } });
       }
     };
 
